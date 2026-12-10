@@ -1,0 +1,43 @@
+name: Pi image
+
+# Builds the NESS Raspberry Pi SD card image (pi-image/build-ness-pi-image.sh) on GitHub's arm64
+# runner: native arm64, no QEMU (Quick EMUlator). On a version tag (v*) the image and its SHA-256
+# are attached to the GitHub release; otherwise they are a workflow artifact for 14 days.
+# Run by hand: Actions > "Pi image" > Run workflow.
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write     # attach the image to the release on a tag
+
+jobs:
+  image:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends curl xz-utils parted e2fsprogs mount fdisk mtools git
+
+      - name: Build the image
+        run: sudo NESS_IMG_WORK="$RUNNER_TEMP/ness-img" ./pi-image/build-ness-pi-image.sh
+
+      - name: Keep it (artifact)
+        uses: actions/upload-artifact@v4
+        with:
+          name: ness-pi-image
+          path: pi-image/out/*
+          retention-days: 14
+          compression-level: 0
+
+      - name: Attach to the release (tags)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: pi-image/out/*

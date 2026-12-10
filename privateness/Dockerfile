@@ -15,8 +15,9 @@ RUN apt-get update && apt-get install -y \
     ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
-# Clone Ness blockchain repository
-RUN git clone https://github.com/ness-network/ness
+# Clone Ness blockchain repository, at the commit the native install pins (privateness/ness-node-setup.sh)
+ARG NESS_COMMIT=9dd55e9ee8fec7de9e195cce7d8c98fb922ae648
+RUN git clone https://github.com/ness-network/ness && git -C ness -c advice.detachedHead=false checkout "$NESS_COMMIT"
 
 # Build Privateness blockchain
 WORKDIR /build/ness
@@ -52,16 +53,13 @@ RUN chmod +x /entrypoint.sh
 # Switch to ness user
 USER ness
 
-# Expose ports
-# 6006 - P2P
-# 6660 - RPC
-EXPOSE 6006 6660
+# Ports come from lib/ports.sh at run time (PRIVATENESS_PORT_P2P, PRIVATENESS_PORT_RPC: 466xx), see entrypoint.sh
 
 # Health check
 HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
-    CMD privateness-cli status || exit 1
+    CMD RPC_ADDR="http://127.0.0.1:${PRIVATENESS_PORT_RPC}" privateness-cli status || exit 1
 
 VOLUME /data
 
 ENTRYPOINT ["/entrypoint.sh"]
-CMD ["privateness"]
+CMD []

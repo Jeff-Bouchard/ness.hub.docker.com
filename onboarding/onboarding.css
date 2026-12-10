@@ -1,0 +1,28 @@
+:root { color-scheme: dark; }
+* { box-sizing: border-box; }
+body { margin: 0; background: #0b0e12; color: #c9d1d9; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+main { max-width: 920px; margin: 0 auto; padding: 28px 18px 40px; }
+h1 { margin: 0; font-size: 28px; } .ness { color: #4db3ff; }
+.sub { color: #8b96a3; margin: 4px 0 22px; }
+.steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; }
+.step { background: #151a20; border: 1px solid #2a323b; border-radius: 12px; padding: 16px 18px; }
+.step.dim { opacity: .75; border-style: dashed; }
+h2 { margin: 0 0 6px; font-size: 17px; } h2 em { font-style: normal; color: #6b7684; font-weight: 400; font-size: 13px; margin-left: 6px; }
+p { margin: 6px 0 10px; }
+code { font: 13px ui-monospace, "JetBrains Mono", monospace; background: #0d1115; padding: 1px 5px; border-radius: 4px; }
+.btn { display: inline-block; appearance: none; cursor: pointer; text-decoration: none; font: 600 14px/1 system-ui, sans-serif;
+  padding: 9px 14px; border-radius: 8px; border: 1px solid #2f6fa3; background: #123049; color: #cfe8ff; margin: 2px 6px 2px 0; }
+.btn:hover:not(:disabled) { background: #17405f; } .btn:disabled { opacity: .45; cursor: not-allowed; }
+.btn.ghost { background: transparent; border-color: #3a4652; color: #aab4bf; }
+.fine, .meta { color: #6b7684; font-size: 12px; }
+.meta.ok { color: #57e36b; } .meta.err, .nfline { color: #e3a157; }
+.nfline { font-size: 13px; }
+.qr-grid { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 16px; align-items: start; }
+textarea { width: 100%; background: #0d1115; color: #e6edf3; border: 1px solid #2a323b; border-radius: 8px; padding: 10px;
+  font: 13px/1.4 ui-monospace, "JetBrains Mono", monospace; resize: vertical; }
+select { background: #0d1115; color: #c9d1d9; border: 1px solid #2a323b; border-radius: 6px; padding: 4px; margin-left: 6px; }
+.row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 8px; }
+.qr-out { min-width: 140px; min-height: 140px; border-radius: 8px; background: #0d1115; display: grid; place-items: center; }
+.qr-out svg { display: block; max-width: min(380px, 80vw); height: auto; border-radius: 6px; }
+footer { margin-top: 22px; color: #5f6b78; font-size: 12px; } footer a { color: #8bb8e0; }
+@media (max-width: 680px) { .qr-grid { grid-template-columns: 1fr; } }

@@ -1,7 +1,31 @@
-# Réseau Privateness – Dépôts Docker Hub
+# Réseau Privateness — le hub NESS
 
-Images Docker prêtes pour la production, conçues pour des environnements hostiles (Umbrel, bare metal, clusters).
-Vous ne déployez pas une « app », vous déployez un composant d’infrastructure de sécurité.
+Une commande déploie la pile Privateness sur un PC, un serveur ou un Raspberry Pi : Emercoin, le
+plancher d'entropie, la NESS Suite, le nœud NESS, Skywire, Yggdrasil et LBRTYnet, en natif ou en conteneurs.
+
+### Raspberry Pi : flasher, démarrer, scanner
+
+Téléchargez `ness-pi-<date>.img.xz` dans les [Releases](https://github.com/Jeff-Bouchard/ness.hub.docker.com/releases),
+flashez-la avec Raspberry Pi Imager (réglez-y votre utilisateur et votre Wi-Fi), démarrez. L'écran affiche le
+code QR de la console ; la lumière verte reste allumée quand NESS tourne. Puis **Pair my phone** dans la
+console : votre téléphone joint ce nœud de partout par Skywire, sans rien installer. Voir [doc/PI-IMAGE.md](doc/PI-IMAGE.md).
+
+### Installer : une ligne
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Jeff-Bouchard/ness.hub.docker.com/master/get.sh | bash
+```
+
+C'est tout. Elle clone le hub (master) dans `~/ness.hub.docker.com` et lance `./deploy-ness.sh`, qui se met
+à jour, vérifie la machine et pose **une** question (Entrée = tout réparer), déploie (Docker ou Podman s'il
+tourne, sinon en natif : sans conteneurs, sans root), teste ce qui tourne et finit par l'adresse de la
+console. Sur un Pi sans écran, l'adresse vient avec un code QR : scannez-le avec votre téléphone.
+
+Hub décompressé à la main (sous Windows, ou avec un outil qui perd les permissions Unix) ? Lancez-le
+une fois avec `bash deploy-ness.sh` : il rend chaque script exécutable de nouveau, puis fait le reste.
+
+Vous avez déjà le hub ? `./deploy-ness.sh` fait la même chose, et c'est aussi la réparation : relancez-le
+dès que quelque chose cloche. Au quotidien : `./menu`. Votre propre nœud Emercoin est réutilisé s'il tourne. Voir [doc/NATIVE.md](doc/NATIVE.md).
 
 [English](README.md)
 
@@ -17,7 +41,7 @@ Sur des hôtes Linux correctement configurés, le service `pyuheprng` alimente `
 
 Pour ce profil, la configuration GRUB désactive la confiance explicite dans `/dev/urandom` pour la cryptographie et privilégie `/dev/random`. Il s’agit d’une politique **plus conservatrice que la pratique Linux standard**, à évaluer selon vos besoins ; ce n’est pas un jugement global sur `/dev/urandom`.
 
-Voir [CRYPTOGRAPHIC-SECURITY-FR.md](CRYPTOGRAPHIC-SECURITY-FR.md) et `SOURCES.md` pour tous les détails et références externes.
+Voir [CRYPTOGRAPHIC-SECURITY-FR.md](doc/CRYPTOGRAPHIC-SECURITY-FR.md) et [doc/SOURCES.md](doc/SOURCES.md) pour tous les détails et références externes.
 
 ## Équivalence binaire (objectif de conception)
 
@@ -29,7 +53,7 @@ Sans builds reproductibles et sans comparaison de hash, il devient plus difficil
 - Détecter des binaires compromis ou modifiés
 - Avoir confiance dans le comportement global du réseau
 
-Voir [REPRODUCIBLE-BUILDS-FR.md](REPRODUCIBLE-BUILDS-FR.md) pour les profils de build de référence et les idées de vérification.
+Voir [REPRODUCIBLE-BUILDS-FR.md](doc/REPRODUCIBLE-BUILDS-FR.md) pour les profils de build de référence et les idées de vérification.
 
 ### Principe de conception – Sun Tzu
 
@@ -41,30 +65,20 @@ Ce projet applique ce principe : on ne parie pas sur l’absence d’attaquant ;
 
 ## Documentation
 
-### Documentation cœur
-
-- **[SERVICES-FR.md](SERVICES-FR.md)** – Liste complète des services, dépendances, ports, cas d’usage
-- **[DEPLOY-FR.md](DEPLOY-FR.md)** – Instructions de déploiement Docker Hub (nessnetwork)
-- **[PORTAINER-FR.md](PORTAINER-FR.md)** – Guide de déploiement Portainer, gestion de stack
-
-### Architecture de sécurité
-
-- **[CRYPTOGRAPHIC-SECURITY-FR.md](CRYPTOGRAPHIC-SECURITY-FR.md)** – Architecture d’entropie, pyuheprng, configuration GRUB
-- **[REPRODUCIBLE-BUILDS-FR.md](REPRODUCIBLE-BUILDS-FR.md)** – Équivalence binaire, builds déterministes, vérification
-- **[INCENTIVE-SECURITY-FR.md](INCENTIVE-SECURITY-FR.md)** – Paiements sans confiance à des nœuds hostiles, théorie des jeux
-
-### Architecture réseau
-
-- **[NETWORK-ARCHITECTURE-FR.md](NETWORK-ARCHITECTURE-FR.md)** – Hopping de protocoles, routage MPLS, intraçabilité
-- **[ARCHITECTURE-FR.md](ARCHITECTURE-FR.md)** – Détails de build multi‑architecture
-
-### Documentation par service
-
-- **[ipfs/README-FR.md](ipfs/README-FR.md)** – Démon IPFS, intégration Emercoin
-- **[pyuheprng/README-FR.md](pyuheprng/README-FR.md)** – Documentation du service d’entropie
-- **[amneziawg/README-FR.md](amneziawg/README-FR.md)** – Configuration du VPN furtif
-- **[skywire-amneziawg/README-FR.md](skywire-amneziawg/README-FR.md)** – Intégration couche d’accès
-- **[CONCEPT-FR.md](CONCEPT-FR.md)** – Notes conceptuelles perception/réalité
+- **[NATIVE.md](doc/NATIVE.md)** – la pile native (sans conteneurs) : ce qui tourne, où, comment la réparer
+- **[PI-IMAGE.md](doc/PI-IMAGE.md)** – l'image Raspberry Pi : flasher, démarrer, scanner, jumeler son téléphone
+- **[DEPLOY-FR.md](doc/DEPLOY-FR.md)** – les conteneurs : construction, images, Docker Hub
+- **[SERVICES-FR.md](doc/SERVICES-FR.md)** – chaque service, ses dépendances et ses ports
+- **[CRYPTOGRAPHIC-SECURITY-FR.md](doc/CRYPTOGRAPHIC-SECURITY-FR.md)** – architecture d'entropie (UHE-PRNG, RC4OK), options du noyau
+- **[REPRODUCIBLE-BUILDS-FR.md](doc/REPRODUCIBLE-BUILDS-FR.md)** – équivalence binaire, builds déterministes, vérification
+- **[INCENTIVE-SECURITY-FR.md](doc/INCENTIVE-SECURITY-FR.md)** – paiements sans confiance à des nœuds hostiles, théorie des jeux
+- **[NETWORK-ARCHITECTURE-FR.md](doc/NETWORK-ARCHITECTURE-FR.md)** – saut de protocoles, routage de type MPLS
+- **[CONCEPT-FR.md](doc/CONCEPT-FR.md)** – notes conceptuelles perception/réalité
+- **[SOURCES.md](doc/SOURCES.md)** – références externes
+- Composants : [ness-suite](ness-suite/README.md), [pyuheprng-privatenesstools](pyuheprng-privatenesstools/README-FR.md),
+  [lbrtynet](lbrtynet/README.md), [i2p-yggdrasil](i2p-yggdrasil/README-FR.md), [doom](doom/README.md),
+  [skywire/testnet](skywire/testnet/README.md), [observationary](observationary/README.md),
+  [onboarding](onboarding/README.md), [ageless](ageless/README.md), [changement du portefeuille Skywire](upstream/skywire/README.md)
 
 ## Concept Perception → Réalité
 
@@ -75,225 +89,153 @@ Ce projet applique ce principe : on ne parie pas sur l’absence d’attaquant ;
 5. **Pipeline identité → config** : un orchestrateur externe lit les entrées Emercoin, dérive `wg.conf`, `xray config.json`, la config Skywire/Ygg, la politique DNS, et écrit tout cela dans chaque conteneur, qui ne contacte jamais directement une infrastructure non fiable.
 6. **Les sorties Amnezia** sont les seules surfaces visibles clearnet. La nouvelle image `amnezia-exit` construit `amnezia-xray-core`, installe `amneziawg-tools` et attend `wg.conf` + `config.json` dérivés de ces identités EmerDNS.
 
+## Le tronc : NESS Suite
+
+[`ness-suite/`](ness-suite/README.md) est l'application principale (TempMail, Burn, Pay,
+Storage, Wormhole, EmerSSH, Voice) et sa **Console**,
+`http://127.0.0.1:${SUITE_HTTP_PORT:-46601}/console`, qui montre chaque sous-système du hub
+sous sa couche OSI, observé et non supposé : LBRTYnet par son propre protocole UDP 42424,
+Emercoin par son RPC, UHE-PRNG + RC4OK par le fichier d'état du générateur d'entropie,
+DOOM par son relais. Ce qui manque est marqué **not found**. Option 16 du menu.
+
 ## Images
 
-### 1. emercoin-core
+Les conteneurs que `./deploy-ness.sh` construit (un seul `docker-compose.yml`, un contexte de build
+chacun). Tous partagent le réseau tenu par **lbrtynet**.
 
-Nœud blockchain Emercoin.
+| Service | Contexte | Ce que c'est |
+|---|---|---|
+| lbrtynet | `lbrtynet/` | maillage radio LBRTYnet (sources de Rat) ; tient le réseau partagé et tous les ports publiés |
+| emercoin-core | `emercoin-core/` | nœud Emercoin : EmerNVS, EmerDNS, RC4OK |
+| pyuheprng-privatenesstools | `pyuheprng-privatenesstools/` | plancher d'entropie : UHE-PRNG (Gibson) + RC4OK dans `/dev/random`, seulement quand Emercoin répond ; CLI PrivatenessTools inclus |
+| ness-suite | `ness-suite/` | la NESS Suite et sa console (le tronc, plus haut) |
+| privateness | `privateness/` | le nœud NESS (github.com/ness-network/ness, épinglé), API en boucle locale : lecture + injection |
+| skywire | `skywire/` | visor Skywire de Skycoin |
+| ssh-gateway | `.` (`ssh-gateway/Dockerfile`) | passerelle EmerSSH : emcssh (Emercoin, épinglé) + OpenSSH, clés publiques depuis NVS |
+| dns-reverse-proxy | `dns-reverse-proxy/` | DNS pour les noms EmerDNS, politique depuis NVS |
+| yggdrasil | `yggdrasil/` | Yggdrasil (profil `overlay` ou `full`) |
+| i2p-yggdrasil | `i2p-yggdrasil/` | I2P routé par Yggdrasil seulement (profil `overlay` ou `full`) |
+| doom | `doom/` | serveur Chocolate Doom + client WebAssembly, Freedoom (profil `doom` ou `full`) ; voir [doom/README.md](doom/README.md) |
 
-```bash
-docker build -t nessnetwork/emercoin-core ./emercoin-core
-docker run -v emercoin-data:/data -p 6661:6661 nessnetwork/emercoin-core
-```
+Dans un conteneur, les petits scripts à la racine lancent les outils : `./emercoin-cli`, `./privateness-cli`,
+`./skywire-cli`, `./yggdrasil-cli`, `./i2p-yggdrasil-shell`.
 
-### 2. ness-blockchain
+### Outils côté hôte (hors conteneurs)
 
-**Blockchain native Privateness** (github.com/ness-network/ness)
+- [observationary/](observationary/README.md) — NESS Observationary 1.1 et `ness.sh` 2.9
+  (assistant de nœud). Options 14 et 15 du menu.
+- [skywire/testnet/](skywire/testnet/README.md) — réseau Skywire privé, épinglé à `b6e3b2a`.
+- [lbrtynet/lbrtynet-setup.sh](lbrtynet/README.md) — LBRTYnet sans conteneurs.
+- `privateness/ness-node-setup.sh` — le nœud NESS sans conteneurs (plus bas).
+- [onboarding/](onboarding/README.md) et [ageless/](ageless/README.md) — options 18 et 17 du menu.
 
-```bash
-docker build -t nessnetwork/ness-blockchain ./ness-blockchain
-docker run -v ness-data:/data/ness -p 6006:6006 -p 6660:6660 nessnetwork/ness-blockchain
-```
+## Ports
 
-Architecture double‑chaîne avec Emercoin pour une sécurité renforcée.
+Chaque port ouvert par le hub est numéroté à **un seul endroit**, [`lib/ports.sh`](lib/ports.sh),
+dans le bloc 466xx. Aucun port par défaut : un port par défaut est le premier qu'un scanner essaie
+et le premier qu'un autre programme occupe déjà (5000 : Flask et AirPlay de macOS). Une valeur par
+défaut dans `.env` est réécrite vers son numéro 466xx au prochain `./deploy-ness.sh` ou `./menu`
+(copie : `.env.before-466xx`). Avant de démarrer les conteneurs, `./deploy-ness.sh` vérifie que
+chaque port est libre et nomme qui l'occupe ; `./resolve_port_conflicts.sh` donne le même rapport.
 
-### 3. privateness
+| Variable | Port | Lié à | Rôle |
+|---|---|---|---|
+| `SUITE_HTTP_PORT` | 46601 | 127.0.0.1, ou l'IP locale avec `--lan` | NESS Suite web + `/console` (mettez votre frontal HTTPS devant) |
+| `SUITE_SMTP_PORT` | 46602 | 127.0.0.1 | Réception SMTP TempMail |
+| `EMERCOIN_PORT_P2P` | 46661 | public | P2P Emercoin (emercoind tourne avec `-port=` ce port) |
+| `EMERCOIN_PORT_RPC` | 46662 | 127.0.0.1 | JSON-RPC Emercoin (`-rpcport=` ce port) |
+| `PRIVATENESS_PORT_RPC` | 46660 | 127.0.0.1 | API du nœud NESS : READ, STATUS, TXN (chaîne + injection ; ni portefeuille ni graine) |
+| `PRIVATENESS_PORT_P2P` | 46606 | sortant | P2P du nœud NESS (`-port=` ce port ; échange de pairs désactivé) |
+| `SUITE_MESH_PORT` | 46603 | 127.0.0.1, Skynet | la console par Skywire (propriétaire/invité par clé Skywire) |
+| `NESS_WALLET_MESH_PORT` | 46604 | 127.0.0.1, Skynet | le nœud NESS pour les portefeuilles Skywire dans l'onglet (lecture + injection, `NESS_WALLET_MESH`) |
+| `SSH_GATEWAY_PORT` | 46622 | public | Passerelle EmerSSH (clé publique seulement) |
+| `DNS_PORT` | 46653 | public | Résolveur DNS NVS (UDP + TCP) |
+| `DNS_API_PORT` | 46654 | 127.0.0.1 | API DNS |
+| `SKYWIRE_PORT` | 46680 | 127.0.0.1 | Interface du visor Skywire |
+| `YGGDRASIL_PORT` | 46691 | 127.0.0.1 | Yggdrasil |
+| `I2P_CONSOLE_PORT` | 46657 | 127.0.0.1 | Console I2P |
+| `I2P_HTTP_PROXY` | 46644 | 127.0.0.1 | Proxy HTTP I2P |
+| `DOOM_PORT` | 46666/udp | 127.0.0.1 | Serveur Chocolate Doom |
+| `DOOM_WEB_PORT` | 46687 | 127.0.0.1 | Lobby DOOM + relais WebSocket |
 
-Cœur du réseau Privateness.
+Deux exceptions fixes, des constantes de protocole et non des choix : **42424/udp** (découverte
+des pairs LBRTYnet : les pairs se trouvent dessus) et **25/tcp** (MX SMTP : les serveurs de courrier
+ne frappent qu'au 25 ; la suite ne le lie que si vous le publiez). Dans le réseau partagé des
+conteneurs, les démons amont gardent leurs ports internes ; seuls les numéros du hub sont visibles
+sur l'hôte.
 
-```bash
-docker build -t ness-network/privateness ./privateness
-docker run -p 6006:6006 -p 6660:6660 ness-network/privateness
-```
+Tous les conteneurs partagent un seul réseau, tenu par **lbrtynet** (niveau 0, démarré en premier),
+qui publie tous les ports ci-dessus. SoftEther ne fait plus partie de la stack.
 
-### 3. skywire
-
-Mesh network Skycoin Skywire.
-
-```bash
-docker build -t ness-network/skywire ./skywire
-docker run -p 8000:8000 ness-network/skywire
-```
-
-### 4. pyuheprng
-
-**Service d’entropie cryptographique** – alimente `/dev/random` avec RC4OK + matériel + UHEP.
-
-```bash
-docker build -t ness-network/pyuheprng ./pyuheprng
-docker run --privileged --device /dev/random -v /dev:/dev \
-  -p 5000:5000 \
-  -e EMERCOIN_HOST=emercoin-core \
-  -e EMERCOIN_PORT=6662 \
-  ness-network/pyuheprng
-```
-
-**CRITIQUE** : nécessite le mode privilégié pour alimenter `/dev/random` directement. Ce service **élimine la privation d’entropie** et garantit que toutes les opérations cryptographiques utilisent un aléa sûr.
-
-### 5. privatenumer
-
-Service de génération de nombres privés.
-
-```bash
-docker build -t ness-network/privatenumer ./privatenumer
-docker run -p 3000:3000 ness-network/privatenumer
-```
-
-### 6. privatenesstools
-
-Outils du réseau Privateness.
-
-```bash
-docker build -t ness-network/privatenesstools ./privatenesstools
-docker run -p 8888:8888 ness-network/privatenesstools
-```
-
-### 7. yggdrasil
-
-Réseau maillé Yggdrasil.
-
-```bash
-docker build -t ness-network/yggdrasil ./yggdrasil
-docker run -p 9001:9001 ness-network/yggdrasil
-```
-
-### 8. i2p-yggdrasil
-
-Routage I2P au travers du mesh Yggdrasil (IPv6).
-
-```bash
-docker build -t ness-network/i2p-yggdrasil ./i2p-yggdrasil
-docker run --cap-add=NET_ADMIN --device /dev/net/tun \
-  -p 7657:7657 -p 4444:4444 -p 6668:6668 -p 9001:9001 -p 9002:9002 \
-  ness-network/i2p-yggdrasil
-```
-
-### 9. dns-reverse-proxy
-
-Reverse proxy DNS.
-
-```bash
-docker build -t ness-network/dns-reverse-proxy ./dns-reverse-proxy
-docker run -p 53:53/udp -p 53:53/tcp -p 8053:8053 ness-network/dns-reverse-proxy
-```
-
-### 10. ipfs
-
-**Démon IPFS** – stockage distribué adressé par contenu.
-
-```bash
-docker build -t nessnetwork/ipfs ./ipfs
-docker run -d \
-  -v ipfs-data:/data/ipfs \
-  -p 4001:4001 -p 5001:5001 -p 8082:8080 -p 8081:8081 \
-  nessnetwork/ipfs
-```
-
-S’intègre avec Emercoin pour un nommage décentralisé (hashes IPFS stockés dans la blockchain).
-
-### 11. amneziawg
-
-AmneziaWG (WireGuard furtif avec obfuscation).
-
-```bash
-docker build -t nessnetwork/amneziawg ./amneziawg
-docker run --cap-add=NET_ADMIN --cap-add=SYS_MODULE --device /dev/net/tun \
-  -p 51820:51820/udp -v awg-config:/etc/amneziawg \
-  nessnetwork/amneziawg
-```
-
-### 12. skywire-amneziawg
-
-**Couche d’accès** : VPN furtif AmneziaWG → routage mesh Skywire.
-
-```bash
-docker build -t ness-network/skywire-amneziawg ./skywire-amneziawg
-docker run --cap-add=NET_ADMIN --cap-add=SYS_MODULE --device /dev/net/tun \
-  -p 8001:8000 -p 51821:51820/udp \
-  ness-network/skywire-amneziawg
-```
-
-Les clients se connectent via AmneziaWG, le trafic est routé via le mesh Skywire.
-
-### 13. ness-unified
-
-**Tous les services combinés dans un seul conteneur**.
-
-```bash
-docker build -t ness-network/ness-unified ./ness-unified
-docker run -v ness-data:/data \
-  -p 6661:6661 -p 6662:6662 -p 8775:8775 \
-  -p 6006:6006 -p 6660:6660 \
-  -p 9001:9001 -p 7657:7657 -p 4444:4444 -p 6668:6668 \
-  -p 8000:8000 -p 53:53/udp -p 53:53/tcp -p 8053:8053 \
-  -p 5000:5000 -p 3000:3000 -p 8888:8888 \
-  ness-network/ness-unified
-```
+**Machine sans écran (un Pi)** : le premier `./deploy-ness.sh` voit qu'il n'y a pas de bureau et sert la
+console sur l'adresse privée du réseau local de la machine au lieu de 127.0.0.1 (retenu dans `.env` :
+`SUITE_BIND=lan` ; `--loopback` la garde sur la machine, `--lan` l'impose). Jamais 0.0.0.0 : seulement cette adresse privée (10/8, 172.16/12,
+192.168/16), donc rien sur Yggdrasil ni sur une interface publique. La console ne donne les états
+qu'aux clients de ce sous-réseau qui nomment la machine par son IP locale ou son nom (`rpi3b`,
+`rpi3b.local`), jamais à travers un proxy ; les autres conteneurs de la machine n'ont rien. C'est du
+HTTP en clair : correct sur votre réseau maison, pas à travers Internet.
 
 ## Options de déploiement
 
-### Portainer (recommandé pour la production)
-
 ```bash
-# Déploiement via l’interface Portainer
-# Stacks → Add Stack → Upload portainer-stack.yml
+./deploy-ness.sh            # tout faire : mise à jour, réparer la machine, déployer, tester, adresse (+ QR)
+./menu                      # tout le reste : niveaux, overlays, DOOM, santé, journaux ([19] = tout faire)
+./push.sh                   # (mainteneurs) envoie ce dossier sur le master de GitHub, vérifié
 ```
 
-Voir [PORTAINER-FR.md](PORTAINER-FR.md) pour le guide complet.
+**Chaque lancement est une réparation** : relancez-le dès que quelque chose cloche. Il rend chaque script
+exécutable, retire les fins de ligne Windows et libère chaque port : un reste d'ancien déploiement ou de la
+pile native est arrêté, un service systemd est arrêté (`systemctl stop`), le conteneur d'un autre projet est
+arrêté (`docker stop`) ; tout le reste garde son port et le hub passe au prochain port 466xx libre (écrit
+dans `.env`), sans jamais tuer ce qu'il ne connaît pas. Les conteneurs d'anciens déploiements ou bloqués
+(arrêtés, en mauvaise santé, qui redémarrent) sont supprimés et recréés, volumes conservés. Deux lancements
+en même temps : le second attend.
 
-### Déploiement rapide – stack essentielle Ness
+**Il vérifie aussi la machine** : il liste chaque problème qu'il sait réparer et demande une fois : **Entrée répare tout**, `n` rien, ou les numéros (`1 3`) ; `--yes` répare tout sans demander. Il
+installe les paquets système manquants (python3-venv, python3-pip, outils de compilation et en-têtes pour
+les paquets Python sur ARM, libnanomsg-dev), reconstruit un venv Python sans pip, sort votre `emercoin.conf`
+des ports par défaut (copie gardée), installe et démarre **Yggdrasil** (apt), **Skywire** (dépôt apt de
+Skycoin, réglé sur les ports 466xx du hub dans `/etc/skywire.conf`), **LBRTYnet** (compilé depuis les
+sources de Rat) et le **nœud NESS** (compilé avec Go depuis github.com/ness-network/ness à un commit épinglé,
+`ness-node.service`, voir plus bas), installe Docker avec `--docker`, ajoute `random.trust_cpu=off random.trust_bootloader=off`
+(au prochain redémarrage, copie gardée) et monte le swap sur un Pi 32 bits. Une réparation qui échoue
+n'arrête pas les autres ; sudo demande votre mot de passe une fois. Lancez-le en tant que vous-même : la
+pile native vit dans votre dossier (`~/.ness`) ; lancée avec sudo, elle vit sous `/root/.ness`.
 
-**Stack minimale prête pour la production** (recommandée pour Pi4 et appareils limités) :
+**Le nœud NESS, et NESS dans le portefeuille de Skywire.** La pile native fait tourner un nœud Privateness
+(`privateness/ness-node-setup.sh` : utilisateur `ness-node`, chaîne dans `/var/lib/ness-node/chain`, P2P 46606,
+API sur 127.0.0.1:46660 avec les ensembles READ, STATUS et TXN seulement : ni portefeuille ni graine). La suite
+l'offre au portefeuille de Skywire dans l'onglet, dont les clés restent dans le navigateur (`ness-suite/nessnode.py`) :
+le docteur publie `<clé de ce visor>:46604` sur le mesh, et seuls les points d'accès qu'un portefeuille utilise
+passent (soldes, sorties, transactions, injection). Qui peut s'en servir : `NESS_WALLET_MESH=paired` (par défaut :
+les clés Skywire que vous avez jumelées ou invitées), `open` (toute clé Skywire : un nœud NESS public) ou `off`,
+dans `.env`. La carte *De partout* de la console affiche l'adresse à entrer dans le portefeuille. Le portefeuille
+de Skywire liste Privateness une fois que Skycoin aura intégré le changement préparé pour lui (`upstream/skywire/`) ;
+d'ici là, le nœud sert le hub seulement.
 
-```bash
-./deploy-ness.sh
-```
+Dans un clone git, il se met d'abord au **master** de GitHub (avance rapide, seulement si vous n'y avez ni
+modifications ni commits à vous ; sinon il dit quoi taper). Le hub vit sur master seulement.
 
-Cette commande déploie :
-
-- **Emercoin Core** : blockchain + source d’entropie RC4OK
-- **pyuheprng + privatenesstools** : entropie + outils combinés (gain de ressources)
-- **DNS Reverse Proxy** : DNS décentralisé
-- **Privateness** : application centrale
-
-Ou manuellement :
-
-```bash
-docker-compose -f docker-compose.ness.yml up -d
-```
-
-### Docker Compose
-
-#### Stack complète avec dépendances
-
-```bash
-docker-compose up -d
-```
-
-#### Stack minimale (services cœur seulement)
-
-```bash
-docker-compose -f docker-compose.minimal.yml up -d
-```
+`./deploy-ness.sh` construit chaque image sur cette machine (les images `nessnetwork/*` de Docker
+Hub sont vieilles ou absentes) et démarre **lbrtynet** (tient le réseau), **emercoin-core**,
+**pyuheprng-privatenesstools** (UHE-PRNG + RC4OK) et **ness-suite**. `./e2e-test.sh` vérifie ensuite
+la stack en marche contre les vrais services. Un seul fichier compose : `docker-compose.yml` ; ses
+ports viennent de `lib/ports.sh`, donc passez par ces scripts (un `docker compose` seul s'arrête et
+le dit).
 
 ### Ordre de démarrage des services
 
-1. **emercoin-core** (démarre en premier, healthcheck requis)
-2. **yggdrasil** (attend emercoin)
-3. **dns-reverse-proxy** (attend emercoin + yggdrasil)
-4. **skywire** (attend emercoin)
-5. **pyuheprng** (attend emercoin)
-6. **ipfs** (indépendant, peut démarrer à tout moment)
-7. **i2p-yggdrasil** (attend yggdrasil)
-8. **privatenumer** (attend pyuheprng)
-9. **privateness** (attend emercoin + yggdrasil + dns)
-10. **privatenesstools** (attend privateness + emercoin)
+1. **lbrtynet** (niveau 0, tient le réseau partagé et tous les ports publiés)
+2. **emercoin-core** (attend lbrtynet ; healthcheck requis)
+3. **pyuheprng-privatenesstools**, **ness-suite**, **skywire** (attendent emercoin-core)
+4. **ssh-gateway**, **dns-reverse-proxy**, **privateness**
+5. **yggdrasil**, **i2p-yggdrasil** (profil `overlay`/`full`), **doom** (profil `doom`/`full`)
 
 ## Vue d’ensemble de l’architecture réseau
 
-Voir [NETWORK-ARCHITECTURE-FR.md](NETWORK-ARCHITECTURE-FR.md) pour une description détaillée. À haut niveau, un flux typique peut ressembler à :
+Voir [NETWORK-ARCHITECTURE-FR.md](doc/NETWORK-ARCHITECTURE-FR.md) pour une description détaillée. À haut niveau, un flux typique peut ressembler à :
 
-`AmneziaWG (obfusqué) → Skywire (MPLS) → Yggdrasil (IPv6) → I2P (garlic) → DNS blockchain`.
+`Skywire (maillage de type MPLS) → Yggdrasil (IPv6) → I2P (garlic) → DNS blockchain`.
 
 Quelques points de design :
 
@@ -303,39 +245,9 @@ Quelques points de design :
 
 L’objectif est d’**augmenter l’effort nécessaire** pour une analyse de trafic à grande échelle et pour un blocage simple, sans revendiquer une intraçabilité mathématiquement démontrée.
 
-## Support multi‑architecture
+## Images sur Docker Hub
 
-Toutes les images supportent :
-
-- **linux/amd64** (x86_64)
-- **linux/arm64** (aarch64)
-- **linux/arm/v7** (armhf)
-
-### Construire des images multi‑arch
-
-```bash
-./build-multiarch.sh
-```
-
-## Push vers Docker Hub
-
-### Architecture unique
-
-```bash
-docker login
-./build-all.sh
-./push-all.sh
-```
-
-Pour rejouer un enregistrement complet de l’exécution de `./build-all.sh`, utilisez le cast asciinema présent dans ce répertoire :
-
-```bash
-asciinema play build-all.cast
-```
-
-### Multi‑architecture (recommandé)
-
-```bash
-docker login
-./build-multiarch.sh
-```
+GitHub Actions (`.github/workflows/build-push-multiarch.yml`) construit les onze images ci-dessus pour
+**linux/amd64** et **linux/arm64** (**linux/arm/v7** sur demande : Actions › *Build images* › Run workflow), et les pousse sur Docker Hub (`nessnetwork/*`) quand
+le dépôt a les secrets `DOCKER_HUB_USERNAME` et `DOCKER_HUB_TOKEN` ; sans eux, il construit seulement.
+`./deploy-ness.sh` n'a jamais besoin de Docker Hub : il construit sur la machine.

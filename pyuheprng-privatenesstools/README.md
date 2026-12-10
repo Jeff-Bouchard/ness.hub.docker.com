@@ -1,80 +1,69 @@
-# pyuheprng + privatenesstools Combined Container
+# pyuheprng-privatenesstools — the entropy floor
 
 [Français](README-FR.md)
 
-Combined container running both:
-- **pyuheprng**: Cryptographic entropy service (port 5000)
-- **privatenesstools**: Network utilities (port 8888)
+UHE-PRNG (Ultra-High-Entropy Pseudo-Random Number Generator, Steve Gibson / GRC)
+and RC4OK (Emercoin's RC4 variant, Khovayko/Schelkunov) run side by side over a
+SHA3-512 (Secure Hash Algorithm 3, 512-bit) accumulator. The result is mixed into
+the kernel pool through `/dev/random`. **Nothing is fed while Emercoin Core does not
+answer RPC (Remote Procedure Call).**
 
-## Why Combined?
+## What the container does
 
-Both services are lightweight and work together:
-- `pyuheprng` provides cryptographic entropy for all operations
-- `privatenesstools` uses that entropy for secure network operations
-- Reduces container overhead on resource-constrained devices (Pi4, etc.)
+1. `entrypoint.sh` runs `ness_entropy.py check` and refuses to start if any check
+   fails: RC4OK KAT (known-answer test) 64/64 against `emercoin/rc4ok`, the two
+   legacy backup-key vectors, 48/48 UHE-PRNG slots, the seed binding, and four
+   negative controls that must reject.
+2. `entropy-feed.py` loops every `ENTROPY_INTERVAL` seconds:
+   * `getblockcount` on Emercoin Core with cookie auth (`/data/.cookie`, read-only);
+   * `nessentropy.generate_seed()` → `verify()` must reach level `seed-bound`;
+   * the seed is written to `/dev/random` (mixed, not credited — no capability needed);
+   * `/tmp/nessentropy/status.json` gets the receipt and verdict. Never the seed or the witness.
+3. `healthcheck.sh` is green only if the status is fresh, Emercoin answered, the verdict
+   is `seed-bound`, and the seed reached the sink.
 
-## Services
-
-### pyuheprng (Port 5000)
-- Feeds `/dev/random` with RC4OK + Hardware + UHEP
-- Eliminates entropy deprivation
-- Ensures cryptographic security
-
-### privatenesstools (Port 8888)
-- Network utilities and tools
-- Uses secure entropy from pyuheprng
-- Privateness network management
-
-## Deployment
-
-### Docker Run
+PrivatenessTools is installed as the CLI (command-line interface) it is:
 
 ```bash
-docker run -d \
-  --name pyuheprng-privatenesstools \
-  --privileged \
-  --device /dev/random \
-  -v /dev:/dev \
-  -p 5000:5000 \
-  -p 8888:8888 \
-  -e EMERCOIN_HOST=emercoin-core \
-  -e EMERCOIN_PORT=6662 \
-  -e EMERCOIN_USER=rpcuser \
-  -e EMERCOIN_PASS=rpcpassword \
-  ness-network/pyuheprng-privatenesstools
+docker exec -it pyuheprng-privatenesstools python3 /app/privatenesstools/ness_entropy.py check
+docker exec -it pyuheprng-privatenesstools bash -c 'cd /app/privatenesstools && python3 keygen.py ...'
 ```
 
-### Docker Compose
+## Sources
 
-See `docker-compose.ness.yml` for the minimal Ness stack.
+| Repo | Pinned commit |
+|---|---|
+| NESS-Network/PyUHEPRNG | `9039965a29f505383a1eb3b9ce274c3a3375c718` |
+| NESS-Network/PrivatenessTools | `66ded9e3069fdeb7824ecfe27ae97b68b177aa64` |
 
-## Health Check
+The build vendors `nessentropy/` (one copy) into both, applies
+`privatenesstools-entropy.patch`, replaces PyUHEPRNG `lib/prng.py` with the
+patched `NessKeys/Prng.py` shim, and runs `ness_entropy.py check`. A failing check
+fails the build. Why each change exists: [ENTROPY-FIX.md](ENTROPY-FIX.md).
 
-```bash
-# Check both services
-curl http://localhost:5000/health  # pyuheprng
-curl http://localhost:8888/health  # privatenesstools
+## Settings
 
-# Check entropy levels
-cat /proc/sys/kernel/random/entropy_avail
-```
+| Variable | Default | |
+|---|---|---|
+| `EMERCOIN_HOST` / `EMERCOIN_PORT` | `127.0.0.1` / `6662` | shared network namespace held by lbrtynet |
+| `EMERCOIN_COOKIE_FILE` | `/data/.cookie` | `emercoin-data` volume, mounted read-only |
+| `ENTROPY_INTERVAL` | `10` | seconds between cycles |
+| `ENTROPY_SEED_BYTES` / `ENTROPY_ROUNDS` | `64` / `8` | |
 
-## Logs
+## What changed from the previous image
 
-```bash
-# View both service logs
-docker logs pyuheprng-privatenesstools
+The old image could not become healthy: PyUHEPRNG `server.py` writes files and
+serves no HTTP, so `curl :5000/health` never answered; `privatenesstools.server`
+does not exist; the reseeder POSTed to `/reseed` that nobody served; supervisord
+logged to a read-only filesystem; `EMERCOIN_PASS=rpcpassword` was baked in as a
+default credential. All of that is gone. Ports 5000/8888 are no longer exposed.
 
-# View individual service logs (inside container)
-docker exec pyuheprng-privatenesstools tail -f /var/log/supervisor/pyuheprng.out.log
-docker exec pyuheprng-privatenesstools tail -f /var/log/supervisor/privatenesstools.out.log
-```
+## Verified (2026-12-03)
 
-## Resource Usage
+Against a real Emercoin Core 0.8.5 (`emercoin-core/emercoin-0.8.5-x86_64-linux-gnu.tar.xz`
+from this repo), read-only root, tmpfs `/tmp`, `no-new-privileges`: five cycles
+`seed-bound`, 64 bytes fed each, Docker health `healthy`. With Emercoin Core stopped:
+`nothing fed`, health exit 1.
 
-Minimal footprint:
-- **RAM**: ~200MB combined (vs 300MB separate)
-- **CPU**: Low (entropy feeding + network tools)
-- **Disk**: ~500MB image
-
-Perfect for Raspberry Pi 4 and other resource-constrained devices.
+Not verified here: arm64/armv7 builds; Emercoin Core with real peers (the test node
+had none, height 0).

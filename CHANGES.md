@@ -1,6 +1,209 @@
 # Container and Configuration Changes
 
-## Summary
+## 2026-12-10 — executable scripts, however the hub arrives
+
+- Eleven files that start with `#!` were stored without their exec bit: the five root wrappers
+  (`emercoin-cli`, `privateness-cli`, `skywire-cli`, `yggdrasil-cli`, `i2p-yggdrasil-shell`) and six
+  Python tools in `ness-suite` (`app.py`, `scripts/*.py`, `redteam/engine/run.py`). Now mode 755: the
+  repository has 60 executable files, every `*.sh` among them.
+- An unzip on Windows, or by a tool that ignores Unix permissions, drops every exec bit. The repair
+  (`ness_fix_files`, run by `./deploy-ness.sh` and now at every `./menu` start) gives it back to every
+  `*.sh`, the menu and every file that starts with `#!`, not only `*.sh` and the menu. Checked: the zip
+  extracted with Python's zipfile (no permissions at all) comes back to exactly git's 60 files.
+  Start a hand-unzipped hub once with `bash deploy-ness.sh` (README).
+- `./push.sh` does the same in what it sends: every `*.sh`, the menu and every `#!` file is stored 755,
+  even from Windows (`core.fileMode=false`), checked in a scratch repository.
+
+## 2026-12-10 — cleaned: only what the hub runs, builds, tests or documents
+
+137 files out (634 → 497 tracked; the zip from 21.7 MB to 3.3 MB). Everything stays in git history
+(the last commit before the cleaning is 99e9520). Out:
+
+- old menus, dashboards and HTML experiments at the root (ness-menu*, menu-v3/v4*, 1ness/2ness-menu,
+  ness-tui.sh and .bak, ness-dashboard*.html and ness-dashboard/, ness-control-live, ness-mobile, ness-id,
+  pax*, architecture*, index-load, hub-bootstrap, interactive-neural-network, production_doom (1),
+  emerapi-benji-buttons, nessv0.4/0.5.sh, ness-status-http.py, ness_zk_ui_package_v1.0.zip, the casts);
+- one-line wrappers kept "for old habits" (quick-start.sh, start-emercoin.sh, full-e2e.sh,
+  e2e-ports-test.sh) and old tools nothing calls (build-all.sh, build-multiarch.sh, push-all.sh,
+  corenode-testbench.sh, nvs-show.sh, emercoin-format.py, emercoin-value.py, access-qr.sh, fv.php,
+  privateness-cli.sh, skywire-amneziawg-cli, Portainer files, ness-podman.sh, the Windows NRPT .reg and
+  its generator, resolve_port_conflicts.bat, ness-suite start.bat/stop.bat);
+- image directories no compose service builds: ness-blockchain/ (its entrypoint passed a flag the node
+  does not have), privatenumer/, ipfs/;
+- status reports and generated docs (INDEX.md, ADOPTION_SUMMARY, CHECKPOINT, DEPLOYMENT_CHECKLIST,
+  DOCKER_FILESYSTEM_ISSUE, DOCUMENTATION_*, DOC_FOLDER_AUDIT, FACTCHECK_REPORT, HASHICORP_STACK_ANALYSIS,
+  HTCondor-README, MENU_ISSUES_REPORT, QUICK_START.md and QUICK_START_BEAUTIFUL.md (QUICK_START_FACTCHECKED
+  and QUICK_START_QUEBEC stay), READY_TO_DEPLOY, SETUP_CI_CD, VERSION_BUMP, YOUR_ACTION_ITEMS);
+- papers and media not used by the hub (osi_layers_distributed_authentication .md/.tex, doc/draft-*,
+  doc/identity_bedrock_final.md, doc/Privateness-Full-OSI-Stack-Codemap.md, the bedrock video and
+  images, root images); doc/ARCHITECTURE (multi-arch build scripts), doc/IMAGES, doc/PORTAINER;
+- editor and tool leftovers (.codex, .windsurf, .snapshots, athtcondor.code-workspace, lifeguard.yaml,
+  __pycache__, local/apps-pid.txt);
+- **skywire-config.json.template, which held a Skywire visor secret key** (`sk` of visor
+  02e5b99b…f9acd), committed 2025-12-08. Gone from the tree, still in git history: that key is public.
+- the three git submodule links with no `.gitmodules` (emcssh, emcssl, fv): a fresh clone got empty
+  folders, so the ssh-gateway image could not build (`COPY emcssh/source` had nothing). The Dockerfile
+  now fetches github.com/emercoin/emcssh at the same commit (c6a78ef, its master) and builds `source/`;
+  built from that commit on x86_64. The "fallback patches" the old local copy mentioned were never in
+  the repository and are not in this build.
+
+Fixed while doing it: README and README-FR (title, a services table that matches docker-compose.yml,
+a documentation list whose links all resolve, Docker Hub = GitHub Actions), doc/DEPLOY and doc/SERVICES
+rewritten to what exists, `.env.example` without the variables nothing reads,
+NESS-Node-lite-wizard.html moved into onboarding/ (its only link).
+
+## 2026-12-09 (evening) — the NESS node, and NESS in Skywire's tab wallet
+
+- **NESS node, natively** (`privateness/ness-node-setup.sh`, run by the doctor): built with Go from
+  github.com/ness-network/ness at the pinned commit 9dd55e9 (its vendored modules, nothing else
+  downloaded), `/usr/local/bin/privateness` as `ness-node.service` (system user `ness-node`, chain in
+  `/var/lib/ness-node/chain`, sandboxed unit), P2P on PRIVATENESS_PORT_P2P=46606, API on
+  127.0.0.1:46660 with the READ, STATUS and TXN sets only: no wallet, no seed. Before, the native stack
+  (and so the Pi) had no NESS node at all. The Pi image builds it and drops Go afterwards.
+- **Found in the NESS node**: its API and daemon import Skycoin's vendored params, so without
+  `USER_BURN_FACTOR=20 USER_MAX_DECIMALS=6` it tells wallets burn factor 10 and 3 decimals (Skycoin's)
+  instead of Privateness's 20 and 6 (fiber.toml). Measured on 9dd55e9's /api/v1/health, both ways.
+  The hub's unit and container set both.
+- **The Docker NESS node, fixed**: it ran on stock 6006/6660 inside; its data went to
+  `/home/ness/.privateness` in no volume (the chain was lost at every recreation); its API was bound to
+  loopback while a host port was published to it (that publish never reached it); and
+  `USER_MAX_DECIMALS=${USER_MAX_DECIMALS:6}` (a substring, not a default) exported an empty value.
+  Now: the same command line as the native unit, 466xx ports, `-data-dir=/data` in the
+  `privateness-data` volume, no dead publish, the Dockerfile pinned to 9dd55e9, `CMD []` (the stray
+  `privateness` argument is gone).
+- **NESS for Skywire tab wallets** (`ness-suite/nessnode.py`): a loopback listener on
+  NESS_WALLET_MESH_PORT=46604 that the doctor publishes on the mesh (`skynet port add --inject-pk`,
+  not on the landing page). It forwards to the NESS node only the endpoints a browser wallet uses
+  (balances, outputs, transactions, CSRF, inject, verify; never wallet, seed, network or storage),
+  fetches the node's CSRF token itself for POSTs, 64 KiB bodies, 240 requests per key per minute.
+  `NESS_WALLET_MESH=paired` (default: keys paired or invited), `open` or `off`. The console card and the
+  guest page show the address to give the wallet. Tested against a real node:
+  `ness-suite/tests/nessnode-live-test.sh`, 21 checks over real HTTP (a malformed transaction reaches
+  the node past its CSRF check and is refused by the node itself); doctor publish checked against
+  Skywire 1.3.117's CLI (`skynet port ls` shows 46603 and 46604). Not tested: the dmsg hop, a real wallet.
+- **Upstream change for Skycoin** (`upstream/skywire/`, a git bundle + README): Privateness as coin 2
+  in Skywire's wallet registry (NESS, NCH, coinType skycoin, browser-held keys) and a per-coin node
+  backend so NESS is never asked of the Skycoin node. `go test` and the js/wasm build pass on it.
+
+## 2026-12-09 (afternoon) — Raspberry Pi image; the console from anywhere over Skywire; invites
+
+- **SD card image** (`pi-image/build-ness-pi-image.sh`, workflow `pi-image.yml` on GitHub's arm64 runner,
+  attached to releases on `v*` tags): official Raspberry Pi OS Lite 64-bit (SHA-256 checked) + the hub in
+  /opt/ness/hub + everything `./deploy-ness.sh --fix-only` installs, run inside the image with
+  NESS_IMAGE_BUILD=1 (enable, never start; no keys). `ness.service` installs at first boot as the Imager
+  user, then starts and repairs at every boot; ACT LED heartbeat / solid / fast blink; console QR on the
+  screen before login; hostname `ness` + avahi. The build refuses to seal an image holding Skywire,
+  Yggdrasil or SSH keys, a machine-id, a `.env` or its build CA. doc/PI-IMAGE.md.
+  Built here on x86_64 through QEMU from the 2026-12-09 Trixie Lite image; not yet booted on a Pi.
+- **From anywhere** (ness-suite/mesh.py): the console on Skynet, `<node key in base32>.skynet:46603`,
+  published by the doctor with `skynet port add --inject-pk --preserve-host`. A separate loopback
+  listener (SUITE_MESH_PORT=46603) is the only one that trusts the visor-injected X-Skywire-Remote-PK;
+  mesh requests get the peer address 100:: (never loopback) so no loopback trust applies to them.
+  Owners (paired with a one-time code: 15 min, single use, stored hashed) get the full console like this
+  machine; guests the node card. Console card "From anywhere": node key, Pair my phone (owner), Invite a
+  friend (guest), QR codes opening the browser visor (skywire.dev/?skynet=…&kiosk=1), owners/guests with
+  Revoke. `python3 mesh.py code|peers|revoke|pk` on the box. Tested: tests/mesh-live-test.sh, 26 checks
+  over real HTTP against the running suite (the Skynet hop itself needs a live visor: not tested here).
+  Names use the key in base32: the 66-character hex form is not a valid DNS label (the suite refused it).
+- `./deploy-ness.sh --fix-only`: update and fix this machine, deploy nothing.
+- Doctor: creates Yggdrasil's missing config (Debian's package ships none, its service could not start);
+  recreates a missing Skywire visor config; publishes the console on Skynet.
+- docker-compose: Yggdrasil's config now lives in its volume (/etc/yggdrasil/yggdrasil.conf): before, it
+  was written outside the volume and the node got a new identity at every container recreation.
+
+## 2026-12-09 — one command does it all
+
+- Fresh box, one line: `curl -fsSL https://raw.githubusercontent.com/Jeff-Bouchard/ness.hub.docker.com/master/get.sh | bash`
+  (get.sh: installs git if missing, clones master into ~/ness.hub.docker.com or reuses it, runs deploy-ness.sh).
+- `./deploy-ness.sh` with no options does everything, in 5 shown steps: update the clone to GitHub master
+  (fast-forward, only when safe, then restarts on the new scripts), check the machine (one question,
+  Enter = fix all), deploy, test, and a last screen with the console address; on a LAN box, a QR code
+  (qrencode, installed by the doctor). `--doctor` is what every run does now (still accepted).
+- First run on a headless Linux box (no desktop, or over SSH) with a private LAN address: console on the LAN
+  (SUITE_BIND=lan in .env); a desktop stays on loopback.
+- `./push.sh` asks nothing (`--ask` to confirm), verifies GitHub master afterwards. Menu [19] = do it all.
+- `.ssh-admin.env` untracked and ignored: the menu writes the generated SSH admin password into it.
+
+## 2026-12-08 — the doctor fixes the machine; master only; CI fixed
+
+- `sudo ./deploy-ness.sh --doctor` (lib/doctor.sh) lists every problem it can fix and asks once: Enter = all,
+  `n` = none, or numbers; `--yes` = all. Fixes: missing apt packages (python3-venv/pip, build tools and
+  headers for ARM wheels, libnanomsg-dev), a Python venv without pip, emercoin.conf on stock ports,
+  Yggdrasil (apt, started), Skywire (Skycoin's skyrepo.deb + skywire-bin, then /etc/skywire.conf on 466xx:
+  UI 46680 on the console's bind, desk 46681, skychat 46682, skycoin-web 46683, CLI 46684; started),
+  LBRTYnet (Rat's sources, `--yes`, started), Docker with `--docker`, kernel RNG flags, 32-bit swap.
+  A failed fix does not stop the others. Tested on Ubuntu 24.04 x86_64 from the Pi's failure state (venv
+  without pip, stock emercoin.conf, nothing installed): every fix applied for real, then the native stack
+  came up (Emercoin RPC 46662, entropy seed-bound, console 46601), LBRTYnet BREATHING on udp/42424. Not
+  testable there: starting services through systemd (no systemd in that sandbox) and Skywire's live ports
+  (its DMSG (Skywire's messaging network) servers were unreachable from it). Not yet run on a Pi.
+- `ness-native.sh` rebuilds an entropy venv without pip; `up` starts whatever installed even if one part
+  failed. The NESS Suite launcher treats a venv without pip as broken and rebuilds it.
+- LBRTYnet is detected by Rat's install paths (/usr/local/bin/weave + /opt/lbrty/blades/peerd.blade), never
+  by `command -v weave`: /usr/bin/weave is TeX's tool. Skywire is detected as `skywire` (current package) or
+  `skywire-visor`.
+- Stock ports refused in `.env` now also include Skywire's 3435, 8001, 8002, 8010, 8083.
+- **master only.** In a git clone every deploy shows its commit and warns when GitHub's master is newer or
+  the clone sits on another branch (main, dev). `push.sh` creates its repository on master, verifies after
+  pushing that GitHub master is exactly the pushed commit, and shows any `main`/`dev` branch on GitHub with
+  an offer to delete it (default: keep). Doc examples use `branches: [master]`.
+- **CI:** removed `.github/workflows/docker-publish.yml` (generic template building a root Dockerfile that
+  does not exist: it failed on every push and nightly). `build-push-multiarch.yml` builds the 11 images
+  docker-compose.yml builds, each from its own context, amd64 + arm64 (arm/v7 on request); it pushes to
+  Docker Hub only when the DOCKER_HUB_USERNAME/DOCKER_HUB_TOKEN secrets exist, otherwise it is a build check.
+
+## 2026-12-07 (night) — every deploy is a repair; --doctor
+
+- Every `./deploy-ness.sh` run repairs first (lib/repair.sh): chmod +x on all scripts, CRLF stripped from shell
+  files and Dockerfiles, held ports resolved (own leftover / native stack stopped, systemd service
+  `systemctl stop`, other project's container `docker stop`, anything else: hub moves to the next free 466xx
+  port), containers of older deploys or stuck ones removed and recreated (volumes kept), health awaited with
+  one automatic recreate. A lock makes a second concurrent run wait. Native start resolves its ports the same way.
+- `./deploy-ness.sh --doctor` (menu [19]): machine checks (tools, disk, memory/swap on 32-bit ARM, Docker
+  started if stopped), then the repair + deploy, then `./e2e-test.sh`.
+- `docker-compose.yml` pins `name: privateness-network`: volumes (chain, wallet.dat) no longer depend on the
+  folder name or on `.env`.
+- `.gitattributes`: shell scripts, menu, Dockerfiles, Python and compose stay LF on every checkout.
+
+## 2026-12-07 (evening) — console reachable on the LAN for headless boxes
+
+- `./deploy-ness.sh --lan` (or `SUITE_BIND=lan` in `.env`) binds the NESS Suite to the box's private LAN
+  address, never 0.0.0.0; `--loopback` reverts. Works in containers and native. Refuses non-private addresses
+  and subnets wider than /16.
+- The console gives statuses to peers on that LAN subnet naming the box by LAN IP, hostname or
+  hostname.local; DNS-rebinding Hosts, proxies, other subnets and other containers on the box (Docker's
+  proxy makes them the gateway) get nothing. The menu firewall opens the console port to that subnet only.
+- `./e2e-test.sh` reads statuses from inside the suite and checks the published address, both bind modes.
+
+## 2026-12-07 — SoftEther removed, no stock ports, one stack
+
+- **SoftEther removed.** `softether-vpn` and `softether/` are gone. **lbrtynet** (Tier 0, started first)
+  now holds the network every service shares (`network_mode: service:lbrtynet`) and publishes every port.
+  `./deploy-ness.sh` runs compose with `--remove-orphans`, so an old `softether-vpn` container goes too.
+- **No stock ports.** Every port is numbered once, in `lib/ports.sh` (466xx block): suite 46601, SMTP
+  46602, Emercoin P2P 46661 / RPC 46662, NESS RPC 46660, SSH 46622, DNS 46653, DNS API 46654, Skywire
+  46680, Yggdrasil 46691, I2P 46657/46644, DOOM 46666/46687. Fixed protocol constants: 42424/udp
+  (LBRTY discovery) and 25/tcp (SMTP MX). A stock value in `.env` is rewritten to 466xx (backup
+  `.env.before-466xx`). emercoind runs with `-port`/`-rpcport`; the suite's own defaults are 46601/46602.
+- **Port conflicts found before compose.** `./deploy-ness.sh` names whoever holds a port (works without
+  `ss`/`netstat` via `/proc/net`); `./resolve_port_conflicts.sh` reports the same and kills nothing.
+- **One stack.** Removed `docker-compose.ness.yml`, `docker-compose.minimal.yml`, `portainer-stack*.yml`,
+  `portainer-tier1-3.yml`, `portainer-skyminer.yml`, `fix-portainer-files.sh` (all stock ports, all pulling
+  stale Docker Hub images). Old menus and start scripts forward to `./menu` / `./deploy-ness.sh`; the three
+  end-to-end scripts are one: `./e2e-test.sh`, checking the running stack against the real services.
+- **Secrets in `.env`** (mode 600), which Compose reads itself, so plain `docker compose ps/down/logs` work.
+  An existing `.ness-secrets.env` is moved in once.
+- **Native:** a fresh `emercoin.conf` gets `rpcport=46662`, `port=46661` even when Emercoin was already
+  installed; an existing one is never rewritten (stock ports in it are reported). `stop` now waits for
+  emercoind to finish flushing. A foreign program on the suite's port is named, not taken for the suite.
+- **Honest status:** the menu's health check no longer reads an open port as a running service (lbrtynet's
+  proxy holds them all); `docker ps` name filters are anchored (`privateness` no longer matches
+  `pyuheprng-privatenesstools`). The menu cleanup no longer prunes volumes (it could delete the wallet).
+- **Observatory:** L2 is WireGuard, observed from a kernel interface of type wireguard or a userspace process.
+- **Console:** probes the configured Emercoin RPC first; the Docker gateway is trusted as this machine only
+  with `CONSOLE_TRUST_DOCKER_GATEWAY=1` (Host must still be loopback, no forwarding headers).
+
+## Summary (earlier)
 Successfully removed all AmneziaWG services and switched Emercoin authentication from user/password to cookie-based authentication across all Docker Compose files.
 
 ## Changes Made

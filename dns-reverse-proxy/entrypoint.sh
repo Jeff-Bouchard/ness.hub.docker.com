@@ -2,7 +2,7 @@
 set -euo pipefail
 
 EMERCOIN_HOST="${EMERCOIN_HOST:-emercoin-core}"
-EMERCOIN_PORT="${EMERCOIN_PORT:-6662}"
+EMERCOIN_PORT="${EMERCOIN_PORT:?EMERCOIN_PORT must be set (lib/ports.sh, via docker-compose.yml)}"
 EMERCOIN_USER="${EMERCOIN_USER:-rpcuser}"
 EMERCOIN_PASS="${EMERCOIN_PASS:-rpcpassword}"
 DNS_NVS_KEY="${DNS_NVS_KEY:-ness:dns-reverse-proxy-config}"

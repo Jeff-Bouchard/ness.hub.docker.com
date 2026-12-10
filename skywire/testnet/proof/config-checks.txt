@@ -1,0 +1,6 @@
+# config gen + autoconfig checks, 2026-11-08T04:50:49Z
+binary: skywire v1.3.108-0-b6e3b2a45950  (this binary)
+seed config gen: embedded=[dmsg-discovery, setup-node, transport-setup, transport-discovery, route-finder, service-discovery, address-resolver] transport_port=8080 redis=present public=192.243.100.192:8080
+seed autoconfig: wrote /opt/skywire/skywire.json, /opt/skywire/deployment-services.json, drop-in SKYDEPLOY=/opt/skywire/deployment-services.json
+node autoconfig: dmsg servers=[192.243.100.192:8080], tpd=dmsg://<seed>:80/tpd, hypervisors=[<seed>], prod refs=False
+node bare 'cli config gen' with SKYDEPLOY only in file: fell back to PROD (9 prod dmsg servers) -> reason 20-node.sh uses autoconfig and aborts on skycoin.com

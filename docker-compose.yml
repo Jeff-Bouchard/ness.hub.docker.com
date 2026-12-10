@@ -1,123 +1,345 @@
+# Project name pinned: volumes are named <project>_<volume> (privateness-network_emercoin-data holds the
+# chain AND wallet.dat). Without this, the name would follow the folder or .env, and a rename or a fresh
+# .env would silently start on new, empty volumes.
+name: privateness-network
+
 services:
+  # --- Tier 0: Network substrate (runs before everything) ---
+
+  lbrtynet:
+    # LBRTYnet weave v0.7.2 + peerd blade, built from vendored upstream
+    # gitlab.com/FRXglobal/lbrtynet @ 67ba9fae (see lbrtynet/UPSTREAM.md)
+    build: ./lbrtynet
+    image: nessnetwork/lbrtynet
+    pull_policy: build              # [hub] not on Docker Hub: always built here
+    container_name: lbrtynet
+    # [hub] LBRTYnet is Tier 0 and starts first, so it holds the network every other service
+    # shares (network_mode: service:lbrtynet) and publishes all their ports.
+    # Port numbers come from lib/ports.sh (466xx block, never stock ports).
+    ports:
+      # --- PUBLIC (intentionally internet-facing) ---
+      - "42424:42424/udp"           # LBRTY peer discovery — protocol port, must be public for mesh bootstrap
+      - "${EMERCOIN_PORT_P2P:?set by lib/ports.sh - run ./deploy-ness.sh or ./menu}:${EMERCOIN_PORT_P2P:?set by lib/ports.sh - run ./deploy-ness.sh or ./menu}"     # Emercoin P2P — public for blockchain sync
+      - "${SSH_GATEWAY_PORT:?set by lib/ports.sh - run ./deploy-ness.sh or ./menu}:2222"          # SSH — EmerSSH PKI, pubkey-only
+      - "${DNS_PORT:?set by lib/ports.sh - run ./deploy-ness.sh or ./menu}:53/udp"                # DNS — NVS resolver for local clients
+      - "${DNS_PORT:?set by lib/ports.sh - run ./deploy-ness.sh or ./menu}:53/tcp"
+      # --- INTERNAL ONLY (loopback-bound) ---
+      - "127.0.0.1:${EMERCOIN_PORT_RPC:?set by lib/ports.sh - run ./deploy-ness.sh or ./menu}:${EMERCOIN_PORT_RPC:?set by lib/ports.sh - run ./deploy-ness.sh or ./menu}"   # Emercoin RPC
+      - "127.0.0.1:${SKYWIRE_PORT:?set by lib/ports.sh - run ./deploy-ness.sh or ./menu}:8000"          # Skywire visor UI
+      # --- NESS Suite (the trunk) ---
+      - "${SUITE_BIND_ADDR:?set by lib/ports.sh - run ./deploy-ness.sh or ./menu}:${SUITE_HTTP_PORT:?set by lib/ports.sh - run ./deploy-ness.sh or ./menu}:${SUITE_HTTP_PORT:?set by lib/ports.sh - run ./deploy-ness.sh or ./menu}"   # NESS Suite web + /console: 127.0.0.1, or this box's private LAN IP with SUITE_BIND=lan (headless Pi)
+      - "127.0.0.1:${SUITE_SMTP_PORT:?set by lib/ports.sh - run ./deploy-ness.sh or ./menu}:${SUITE_SMTP_PORT:?set by lib/ports.sh - run ./deploy-ness.sh or ./menu}"   # TempMail SMTP intake — publish 25 only once your MX points here
+      - "127.0.0.1:${DNS_API_PORT:?set by lib/ports.sh - run ./deploy-ness.sh or ./menu}:8053"          # DNS API — internal NVS queries only
+      # --- OVERLAY (only active with profile=overlay|full) ---
+      - "127.0.0.1:${YGGDRASIL_PORT:?set by lib/ports.sh - run ./deploy-ness.sh or ./menu}:9001"        # Yggdrasil
+      - "127.0.0.1:${I2P_CONSOLE_PORT:?set by lib/ports.sh - run ./deploy-ness.sh or ./menu}:7657"      # I2P console — admin, never public
+      - "127.0.0.1:${I2P_HTTP_PROXY:?set by lib/ports.sh - run ./deploy-ness.sh or ./menu}:4444"        # I2P proxy — local clients only
+      # --- DOOM (only active with profile=doom|full) ---
+      - "127.0.0.1:${DOOM_PORT:?set by lib/ports.sh - run ./deploy-ness.sh or ./menu}:2342/udp"         # Chocolate Doom dedicated server (_doom._skywire SRV port)
+      - "127.0.0.1:${DOOM_WEB_PORT:?set by lib/ports.sh - run ./deploy-ness.sh or ./menu}:8787"         # browser lobby + WebSocket relay — behind your HTTPS edge
+      # nanomsg BUS: weave binds ipc:///tmp/lbrtynet.ipc inside the container.
+      # No TCP listener exists, so no port is published for it.
+    environment:
+      # Manifest URL returned to "LBRTY DISCOVER". Empty = no reply.
+      - LBRTY_PEER_MANIFEST_URL=${LBRTY_PEER_MANIFEST_URL:-}
+    # weave derives node_id from the first non-loopback MAC. Pin it if the
+    # node identity must survive container re-creation:
+    # mac_address: "02:42:ac:11:00:42"
+    stop_grace_period: 15s          # weave joins a 10 s heartbeat thread on SIGTERM
+    volumes:
+      - lbrtynet-conf:/etc/lbrtynet
+      - lbrtynet-cache:/home/frx/.lbrtynet
+    restart: unless-stopped
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_ADMIN                   # required: tun/tap interface management
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - ness-network
+
+  # --- Tier 1+ services ---
+
   emercoin-core:
     image: nessnetwork/emercoin-core
+    build: ./emercoin-core          # [hub] built here: Docker Hub has only last year's image
+    pull_policy: build
     container_name: emercoin-core
-    ports:
-      - "${EMERCOIN_PORT_P2P:-6661}:6661"
-      - "${EMERCOIN_PORT_RPC:-6662}:6662"
-      
+    network_mode: "service:lbrtynet"
+    # [hub] salted hash only (rpcauth); the password stays in .env (mode 600) for clients.
+    # The cookie file is still written, so cookie clients (entropy feeder) keep working.
+    command: ["-rpcauth=${EMERCOIN_RPC_AUTH:?run ./deploy-ness.sh or ./menu once - they generate it into .env}", "-port=${EMERCOIN_PORT_P2P:?set by lib/ports.sh - run ./deploy-ness.sh or ./menu}", "-rpcport=${EMERCOIN_PORT_RPC:?set by lib/ports.sh - run ./deploy-ness.sh or ./menu}"]
     volumes:
       - emercoin-data:/data
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      lbrtynet:
+        condition: service_healthy
     healthcheck:
-      # Simple liveness check: ensure main process (PID 1, emercoind) is running
       test: ["CMD-SHELL", "kill -0 1"]
       interval: 30s
       timeout: 5s
       retries: 3
       start_period: 30s
 
+  # --- NESS Suite: the trunk. Every subsystem above and below shows in /console ---
+  ness-suite:
+    build: ./ness-suite
+    image: nessnetwork/ness-suite
+    pull_policy: build              # [hub] not on Docker Hub
+    container_name: ness-suite
+    network_mode: "service:lbrtynet"
+    environment:
+      - MAIL_DOMAIN=${SUITE_MAIL_DOMAIN:-}
+      - EMERCOIN_RPC_URL=http://127.0.0.1:${EMERCOIN_PORT_RPC:?set by lib/ports.sh - run ./deploy-ness.sh or ./menu}
+      - EMERCOIN_RPC_USER=${EMERCOIN_RPC_USER:-emercoin}
+      - EMERCOIN_RPC_PASS=${EMERCOIN_RPC_PASS:-}
+      - NCH_ACCOUNT_XPUB=${NCH_ACCOUNT_XPUB:-}
+      - HTTP_PORT=${SUITE_HTTP_PORT:?set by lib/ports.sh - run ./deploy-ness.sh or ./menu}
+      - SUITE_MESH_PORT=${SUITE_MESH_PORT:?set by lib/ports.sh - run ./deploy-ness.sh or ./menu}
+      - MESH_STATE_PATH=/data/mesh_peers.json
+      - NESS_WALLET_MESH_PORT=${NESS_WALLET_MESH_PORT:?set by lib/ports.sh - run ./deploy-ness.sh or ./menu}   # Skywire tab wallets -> the NESS node (nessnode.py)
+      - PRIVATENESS_PORT_RPC=${PRIVATENESS_PORT_RPC:?set by lib/ports.sh - run ./deploy-ness.sh or ./menu}
+      - NESS_WALLET_MESH=${NESS_WALLET_MESH:-paired}   # paired (owner/guest keys), open (any Skywire key) or off
+      - SMTP_PORT=${SUITE_SMTP_PORT:?set by lib/ports.sh - run ./deploy-ness.sh or ./menu}
+      - SMTP_FALLBACK_PORT=${SUITE_SMTP_PORT:?set by lib/ports.sh - run ./deploy-ness.sh or ./menu}
+      - CONSOLE_PROBE_LBRTYNET_UDP=127.0.0.1:42424
+      - CONSOLE_PROBE_DOOM=127.0.0.1:8787   # inside the shared network the lobby keeps its own port
+      - CONSOLE_TRUST_DOCKER_GATEWAY=1   # [hub] the host browser arrives from the bridge gateway; the port is published on 127.0.0.1 or a private LAN IP only
+      - CONSOLE_TRUST_LAN=${CONSOLE_TRUST_LAN:-}     # [hub] SUITE_BIND=lan: the private LAN subnet the console answers (lib/ports.sh)
+      - CONSOLE_LAN_HOSTS=${CONSOLE_LAN_HOSTS:-}     # [hub] SUITE_BIND=lan: Host names a LAN browser may use (LAN IP, hostname, hostname.local)
+      - ENTROPY_INTERVAL=${ENTROPY_INTERVAL:-10}
+    volumes:
+      - suite-data:/data
+      - nessentropy-status:/run/nessentropy:ro
+    read_only: true
+    tmpfs:
+      - /tmp:noexec,nosuid,size=64m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+    depends_on:
+      lbrtynet:
+        condition: service_healthy
+      emercoin-core:
+        condition: service_healthy
+
+  # --- Optional overlay routes (Tier 2 / full profile only) ---
+
   yggdrasil:
     image: nessnetwork/yggdrasil
+    build: ./yggdrasil                 # [hub] built here for this machine (ARM included)
+    pull_policy: build
     container_name: yggdrasil
-    ports:
-      - "${YGGDRASIL_PORT:-9001}:9001"
+    network_mode: "service:lbrtynet"
+    command: >
+      sh -c 'if [ ! -f /etc/yggdrasil/yggdrasil.conf ]; then yggdrasil -genconf > /etc/yggdrasil/yggdrasil.conf; fi;
+      exec yggdrasil -useconffile /etc/yggdrasil/yggdrasil.conf'
     volumes:
       - yggdrasil-data:/etc/yggdrasil
     restart: unless-stopped
+    cap_drop:
+      - ALL
     cap_add:
       - NET_ADMIN
+    security_opt:
+      - no-new-privileges:true
+    profiles: [overlay, full]
     depends_on:
-      emercoin-core:
+      lbrtynet:
         condition: service_healthy
 
   i2p-yggdrasil:
     image: nessnetwork/i2p-yggdrasil
+    build: ./i2p-yggdrasil                 # [hub] built here for this machine (ARM included)
+    pull_policy: build
     container_name: i2p-yggdrasil
-    ports:
-      - "${I2P_CONSOLE_PORT:-7657}:7657"
-      - "${I2P_HTTP_PROXY:-4444}:4444"
-      - "${I2P_IRC_PORT:-6668}:6668"
-      - "${YGGDRASIL_ADMIN_PORT:-9002}:9002"
+    network_mode: "service:lbrtynet"
     volumes:
       - i2p-data:/var/lib/i2p
     restart: unless-stopped
+    cap_drop:
+      - ALL
     cap_add:
       - NET_ADMIN
       - SYS_MODULE
-    devices:
-      - /dev/net/tun
-    sysctls:
-      - net.ipv6.conf.all.forwarding=1
+    security_opt:
+      - no-new-privileges:true
+    profiles: [overlay, full]
     depends_on:
-      - yggdrasil
+      lbrtynet:
+        condition: service_healthy
+      yggdrasil:
+        condition: service_started
 
   skywire:
     image: nessnetwork/skywire
+    build: ./skywire                 # [hub] built here for this machine (ARM included)
+    pull_policy: build
     container_name: skywire
-    ports:
-      - "${SKYWIRE_PORT:-8000}:8000"
+    network_mode: "service:lbrtynet"
     volumes:
       - skywire-data:/root/.skywire
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
     depends_on:
+      lbrtynet:
+        condition: service_healthy
       emercoin-core:
         condition: service_healthy
+
+  ssh-gateway:
+    build:
+      context: .
+      dockerfile: ssh-gateway/Dockerfile
+    container_name: ssh-gateway
+    network_mode: "service:lbrtynet"
+    environment:
+      - EMC_RPC_USER=${EMERCOIN_RPC_USER:-emercoin}
+      - EMC_RPC_PORT=${EMERCOIN_PORT_RPC:?set by lib/ports.sh - run ./deploy-ness.sh or ./menu}
+      - EMC_RPC_PASS=${EMERCOIN_RPC_PASS:?EMC_RPC_PASS must be set}
+      - SSH_ADMIN_PUBKEY=${SSH_ADMIN_PUBKEY:-}
+    volumes:
+      - ssh-gateway-config:/etc/ssh
+    read_only: true
+    tmpfs:
+      - /tmp:noexec,nosuid,size=16m
+      - /var/run/sshd:noexec,nosuid,size=4m
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      lbrtynet:
+        condition: service_healthy
+      emercoin-core:
+        condition: service_started
 
   privateness:
     image: nessnetwork/privateness
+    build: ./privateness                 # [hub] built here for this machine (ARM included)
+    pull_policy: build
     container_name: privateness
-    ports:
-      - "${PRIVATENESS_PORT_P2P:-6006}:6006"
-      - "${PRIVATENESS_PORT_RPC:-6660}:6660"
+    network_mode: "service:lbrtynet"
     environment:
-      - RPC_ADDR=http://127.0.0.1:6660
+      # [hub] 466xx inside too (lib/ports.sh), API on loopback of the shared network: the suite and
+      # privateness-cli reach it there; it is not published (a loopback-bound API cannot be)
+      - RPC_ADDR=http://127.0.0.1:${PRIVATENESS_PORT_RPC:?set by lib/ports.sh - run ./deploy-ness.sh or ./menu}
+      - PRIVATENESS_PORT_RPC=${PRIVATENESS_PORT_RPC:?set by lib/ports.sh - run ./deploy-ness.sh or ./menu}
+      - PRIVATENESS_PORT_P2P=${PRIVATENESS_PORT_P2P:?set by lib/ports.sh - run ./deploy-ness.sh or ./menu}
       - COIN=privateness
+      - USER_BURN_FACTOR=20             # Privateness params (fiber.toml); the node's API reads Skycoin's 10/3 without them
       - USER_MAX_DECIMALS=6
       - PRIVATENESS_GUI_DIR=/opt/privateness/gui/static
+    volumes:
+      - privateness-data:/data
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
     depends_on:
-      - emercoin-core
-      - dns-reverse-proxy
+      lbrtynet:
+        condition: service_healthy
+      emercoin-core:
+        condition: service_started
+      dns-reverse-proxy:
+        condition: service_started
 
   pyuheprng-privatenesstools:
     image: nessnetwork/pyuheprng-privatenesstools
+    build: ./pyuheprng-privatenesstools   # [hub] Docker Hub's copy is old and PC-only
+    pull_policy: build
     container_name: pyuheprng-privatenesstools
-    ports:
-      - "${PYUHEPRNG_PORT:-5000}:5000"
-      - "${PRIVATENESSTOOLS_PORT:-8888}:8888"
+    network_mode: "service:lbrtynet"
+    environment:
+      # UHE-PRNG + RC4OK suite; feeds /dev/random only while Emercoin Core answers RPC
+      - EMERCOIN_HOST=127.0.0.1
+      - EMERCOIN_PORT=${EMERCOIN_PORT_RPC:?set by lib/ports.sh - run ./deploy-ness.sh or ./menu}
+      - EMERCOIN_COOKIE_FILE=/data/.cookie
+      - ENTROPY_INTERVAL=${ENTROPY_INTERVAL:-10}
+      - ENTROPY_STATUS_DIR=/run/nessentropy     # shared read-only with the suite console
+    volumes:
+      - emercoin-data:/data:ro
+      - nessentropy-status:/run/nessentropy
     restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp:noexec,nosuid,size=16m
+    security_opt:
+      - no-new-privileges:true
     depends_on:
+      lbrtynet:
+        condition: service_healthy
       emercoin-core:
         condition: service_healthy
-      privateness:
-        condition: service_started
+      # [hub] no dependency on privateness: the entropy feeder only talks to Emercoin.
 
   dns-reverse-proxy:
     image: nessnetwork/dns-reverse-proxy
+    build: ./dns-reverse-proxy                 # [hub] built here for this machine (ARM included)
+    pull_policy: build
     container_name: dns-reverse-proxy
-    ports:
-      - "1053:${DNS_PORT_UDP:-53}/udp"
-      - "1053:${DNS_PORT_TCP:-53}/tcp"
-      - "${DNS_API_PORT:-8053}:8053"
+    network_mode: "service:lbrtynet"
     environment:
-      - EMERCOIN_HOST=emercoin-core
-      - EMERCOIN_PORT=${EMERCOIN_PORT_RPC:-6662}
+      - EMERCOIN_HOST=127.0.0.1
+      - EMERCOIN_PORT=${EMERCOIN_PORT_RPC:?set by lib/ports.sh - run ./deploy-ness.sh or ./menu}
       - EMERCOIN_COOKIE_FILE=/data/.cookie
       - DNS_NVS_KEY=ness:dns-reverse-proxy-config
     volumes:
       - emercoin-data:/data:ro
     restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp:noexec,nosuid,size=8m
+    security_opt:
+      - no-new-privileges:true
     depends_on:
-      - emercoin-core
+      lbrtynet:
+        condition: service_healthy
+      emercoin-core:
+        condition: service_started
+
+  doom:
+    # FOSS multiplayer: Chocolate Doom (GPL-2.0) + Freedoom (BSD), see doom/README.md
+    build: ./doom
+    image: nessnetwork/doom
+    pull_policy: build              # [hub] not on Docker Hub: always built here
+    container_name: doom
+    network_mode: "service:lbrtynet"
+    environment:
+      - PUBLIC_ORIGIN=${DOOM_PUBLIC_ORIGIN:-https://doom.private.ness}
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /home/doom:size=16m,uid=6666,gid=6666
+    restart: unless-stopped
+    profiles: [doom, full]
+    depends_on:
+      lbrtynet:
+        condition: service_healthy
 
 volumes:
+  lbrtynet-conf:
+  lbrtynet-cache:
   emercoin-data:
   yggdrasil-data:
   i2p-data:
   skywire-data:
+  ssh-gateway-config:
+  suite-data:
+  privateness-data:                 # the NESS chain (privateness container, -data-dir=/data)
+  nessentropy-status:
 
 networks:
-  default:
-    name: ness-network
+  ness-network:
     driver: bridge
+    driver_opts:
+      com.docker.network.bridge.enable_icc: "false"   # containers cannot reach each other directly on bridge
+      com.docker.network.bridge.enable_ip_masquerade: "true"

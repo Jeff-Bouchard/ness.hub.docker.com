@@ -4,415 +4,99 @@ Get a privacy-focused mesh node running in minutes, not hours.
 
 **Last verified**: 2026-03-07  
 **NESS Version**: v0.5.0  
-**Maintainer**: Jeff Bouchard (https://github.com/Jeff-Bouchard/)
+**Maintainer**: Jeff Bouchard (https://github.com/Jeff-Bouchard/)  
+**Update**: 2026-12-07 — 466xx ports (no stock ports anywhere), SoftEther removed, one stack: `docker-compose.yml`. Written after the March 7 verification: to be re-checked.
+
+French (Quebec) version: [QUICK_START_QUEBEC.md](QUICK_START_QUEBEC.md).
 
 ---
 
 ## 1-Minute TL;DR
 
 ```bash
-# Clone repository
-git clone https://github.com/Jeff-Bouchard/ness.hub.docker.com.git
-cd ness.hub.docker.com
-
-# Copy configuration template
-cp .env.example .env
-
-# Deploy minimal stack (Emercoin + DNS reverse proxy)
-docker compose -f docker-compose.minimal.yml up -d
-
-# Verify running services
-docker ps
+curl -fsSL https://raw.githubusercontent.com/Jeff-Bouchard/ness.hub.docker.com/master/get.sh | bash
 ```
 
-**What's running**: Emercoin blockchain syncing + DNS private resolver + Privateness core blockchain
+One line, one question (Enter = fix everything this machine is missing). It ends by printing the
+console address: **http://127.0.0.1:46601/console** on a desktop; on a headless Pi, its LAN address
+(**http://<the Pi's LAN IP>:46601/console**, or `http://rpi3b.local:46601/console`) with a QR code
+to scan from your phone. Already have the hub? `./deploy-ness.sh` does the same. See the README's Ports section.
+
+**What runs**: LBRTYnet (holds the shared network), Emercoin Core 0.8.6, UHE-PRNG + RC4OK entropy
+(pyuheprng-privatenesstools) and the NESS Suite (the trunk).
+
+No need to copy `.env.example`: ports come from `lib/ports.sh` and the RPC secrets are generated once
+into `.env` (mode 600, never in git), which Docker Compose reads by itself.
 
 ---
 
-## Choose Your Deployment Profile
+## Docker or not
 
-### Profile 1: Minimal (2GB disk, ~512MB RAM)
-**Ideal for**: Testing, resource-constrained devices (Raspberry Pi 3+), proof-of-concept
+- **Docker or Podman running**: every image is built on this machine (Docker Hub's `nessnetwork/*`
+  images are old or missing). First time: several minutes.
+- **Raspberry Pi**: check `uname -m`.
+  - `aarch64`: official Emercoin 0.8.6 binary, SHA-256 checked — minutes.
+  - `armv7l` (32-bit OS): Emercoin is compiled from source — hours on a Pi 3B, and about 1 GB of
+    swap. A 64-bit Raspberry Pi OS avoids it (the Pi 3B runs it).
+- **No Docker**: `./deploy-ness.sh` goes native (`./ness-native.sh up`): official Emercoin in
+  `~/.ness`, your usual `~/.emercoin`, the entropy feeder and the suite. See [doc/NATIVE.md](doc/NATIVE.md).
 
-```bash
-docker compose -f docker-compose.minimal.yml up -d
-```
-
-**Actual services**:
-- `emercoin-core` — Emercoin blockchain node with AuxPoW anchoring to Bitcoin
-  - Port 6661/TCP: P2P blockchain protocol
-  - Port 6662/TCP: JSON-RPC API (cookie-authenticated)
-- `yggdrasil` — Yggdrasil IPv6 mesh network overlay
-  - Port 9001/UDP: Mesh protocol
-- `privateness` — NESS blockchain implementation (Skycoin fork)
-  - Port 6006/TCP: P2P protocol
-  - Port 6660/TCP: JSON-RPC API
-
-**Verify**:
-```bash
-docker compose -f docker-compose.minimal.yml ps
-docker logs emercoin-core              # Check Emercoin sync
-docker logs privateness                # Check Privateness status
-```
-
-**Shutdown** (data persists):
-```bash
-docker compose -f docker-compose.minimal.yml down
-```
+Everything else (tiers, Yggdrasil/I2P overlays, DOOM, health, logs): `./menu`.
 
 ---
 
-### Profile 2: NESS Essential (5GB disk, ~1.5GB RAM) — **RECOMMENDED**
-**Ideal for**: Production nodes, file privacy, decentralized DNS, entropy control
+## Ports (never stock ports)
 
-Includes all of Minimal, plus:
+A stock port is the first one a scanner tries and the first one another program already holds
+(5000: Flask, AirPlay). Every hub port lives in the 466xx block, numbered in **one place**:
+[`lib/ports.sh`](lib/ports.sh). The full table is in the [README](README.md#ports).
 
-- `pyuheprng-privatenesstools` — Ultra-high entropy PRNG + cryptographic tools
-  - Port 5000/TCP: pyuheprng HTTP API (entropy service)
-  - Port 8888/TCP: Privateness CLI tools API
-  - **Fact**: Feeds `/dev/random` directly with RC4OK (Emercoin) + hardware entropy + UHEPRNG (Gibson)
-- `dns-reverse-proxy` — Decentralized DNS resolver on Emercoin NVS
-  - Port 53/UDP+TCP: DNS resolver (listens on 1053 host-side by default)
-  - Port 8053/TCP: HTTP control/metrics API
-  - **Fact**: Uses EmerDNS for WORM-schema DNS entries; hybrid mode falls back to Cloudflare/Google DNS
-- `ipfs` — InterPlanetary File System daemon
-  - Port 4001/TCP: P2P swarm
-  - Port 5001/TCP: API
-  - Port 8080/TCP: Gateway (public-read, no write)
+Two protocol constants stay fixed: **42424/udp** (LBRTYnet peer discovery) and **25/tcp** (SMTP MX,
+only if you publish it). An old `.env` with stock ports is rewritten to 466xx on the next
+`./deploy-ness.sh` or `./menu` run (backup: `.env.before-466xx`).
 
+---
+
+## Troubleshooting
+
+### Anything wrong: rerun it
 ```bash
-docker compose -f docker-compose.ness.yml up -d
+./deploy-ness.sh            # every run repairs: update, missing packages/services (Enter = all), ports, stuck containers
+./resolve_port_conflicts.sh # who holds which port, kills nothing
+```
+A port held by a systemd service is freed with `systemctl stop`; by another program, the hub moves to the next free 466xx port.
+
+### A container stops or restarts
+```bash
+./e2e-test.sh                    # which service, with its last 5 log lines
+docker logs <container-name> --tail 100
 ```
 
-**Verify Essential services**:
+### Disk space
 ```bash
-docker compose -f docker-compose.ness.yml ps
-docker logs -f pyuheprng-privatenesstools      # Monitor entropy
-docker exec pyuheprng-privatenesstools curl http://127.0.0.1:5000/health
-docker exec dns-reverse-proxy curl http://127.0.0.1:8053/api/status
-```
-
-**Shutdown**:
-```bash
-docker compose -f docker-compose.ness.yml down
+docker system df
+docker volume rm emercoin-data   # WARNING: deletes the downloaded chain AND the wallet
 ```
 
 ---
 
-### Profile 3: Full Network (15GB disk, 4GB+ RAM)
-**Ideal for**: Research, full mesh operator, multi-protocol testing
+## Security notes
 
-Includes all of Essential, plus:
-
-- `i2p-yggdrasil` — Invisible Internet Protocol (I2P) over Yggdrasil mesh
-  - Port 7657/TCP: I2P web console
-  - Port 4444/TCP: HTTP proxy (via I2P)
-  - Port 6668/TCP: IRC tunnel
-  - **Fact**: I2P runs in "Yggdrasil-only" mode (no clearnet)
-- `skywire` — Skycoin mesh visor (label-based MPLS-style routing)
-  - Port 8000/TCP: Visor management UI
-  - **Fact**: Uses Skycoin 100% uptime incentive model; not a secondary network
-- `softether` — SoftEther stealth VPN (WireGuard with obfuscation)
-  - Port 443/UDP: VPN endpoint
-
-```bash
-docker compose -f docker-compose.yml up -d
-```
-
-**Verify all services**:
-```bash
-docker compose ps
-docker compose logs -f
-```
-
-**Shutdown**:
-```bash
-docker compose down
-```
+- Every service shares **lbrtynet**'s network; only Emercoin P2P, EmerSSH, NVS DNS and 42424/udp
+  are public, everything else is bound to 127.0.0.1.
+- **Emercoin RPC**: `rpcauth` (salted hash) only; the password stays in `.env`. The cookie file is
+  what the entropy feeder uses.
+- **Console**: shows statuses only to this machine (loopback peer or the Docker gateway, loopback
+  Host header, no forwarding headers).
 
 ---
 
-## Common Operations
+## Next steps
 
-### Monitor All Services (Real-Time)
-```bash
-# Global logs (all containers)
-docker compose logs -f
-
-# Single service logs
-docker compose logs -f emercoin-core
-docker compose logs -f pyuheprng-privatenesstools
-docker compose logs -f dns-reverse-proxy
-docker compose logs -f yggdrasil
-```
-
-### Check Service Health
-```bash
-# Docker status
-docker ps
-
-# Network connectivity
-docker network inspect ness-network
-
-# Individual container inspection
-docker inspect emercoin-core | grep -A 10 '"Networks"'
-docker inspect privateness | grep IPAddress
-```
-
-### Restart Individual Services
-```bash
-docker compose restart emercoin-core
-docker compose restart privateness
-docker compose restart pyuheprng-privatenesstools
-docker compose restart dns-reverse-proxy
-```
-
-### Build Images Locally (from source)
-```bash
-# Single image
-docker build -t nessnetwork/emercoin-core:latest ./emercoin-core
-docker compose up -d emercoin-core
-
-# All images (see build-all.sh)
-bash build-all.sh
-```
-
-### Run CLI Tools Inside Containers
-```bash
-# Privateness blockchain status
-docker exec privateness privateness-cli status
-
-# Emercoin blockchain info
-docker exec emercoin-core emercoin-cli -datadir=/data getblockchaininfo
-
-# pyuheprng entropy statistics
-docker exec pyuheprng-privatenesstools curl http://127.0.0.1:5000/status
-
-# DNS proxy health check
-docker exec dns-reverse-proxy curl http://127.0.0.1:8053/api/health
-```
-
-### Persistent Data (Volumes)
-Data automatically persists across container restarts:
-- `emercoin-data` — Emercoin blockchain (~1-2GB, grows with Bitcoin AuxPoW anchor chain)
-- `ipfs-data` — IPFS stored content (~0-50GB, configurable)
-- `yggdrasil-data` — Yggdrasil node state (~10MB)
-- `i2p-data` — I2P router database (~100MB)
-
-**Manual backup**:
-```bash
-docker run --rm -v emercoin-data:/data -v $(pwd):/backup \
-  alpine tar czf /backup/emercoin-backup.tar.gz -C /data .
-```
-
----
-
-## Port Mappings (Fact-Checked)
-
-### Minimal Stack Ports
-| Service | Host Port | Container Port | Protocol | Purpose |
-|---------|-----------|----------------|----------|---------|
-| emercoin-core | 6661 | 6661 | TCP | P2P blockchain peer protocol (AuxPoW) |
-| emercoin-core | 6662 | 6662 | TCP | JSON-RPC API (requires cookie auth) |
-| yggdrasil | 9001 | 9001 | UDP | Yggdrasil mesh protocol (IPv6) |
-| privateness | 6006 | 6006 | TCP | P2P protocol (Skycoin-based) |
-| privateness | 6660 | 6660 | TCP | JSON-RPC API |
-
-### NESS Essential Additional Ports
-| Service | Host Port | Container Port | Protocol | Purpose |
-|---------|-----------|----------------|----------|---------|
-| pyuheprng | 5000 | 5000 | TCP | HTTP entropy service (/health, /rate, /sources) |
-| privatenesstools | 8888 | 8888 | TCP | Privateness CLI tools API |
-| dns-reverse-proxy | 1053 | 53 | UDP | DNS resolver (default host-side port 1053) |
-| dns-reverse-proxy | 1053 | 53 | TCP | DNS resolver (TCP fallback) |
-| dns-reverse-proxy | 8053 | 8053 | TCP | DNS HTTP control API |
-| ipfs | 4001 | 4001 | TCP | IPFS P2P swarm |
-| ipfs | 5001 | 5001 | TCP | IPFS HTTP API (admin access) |
-| ipfs | 8080 | 8080 | TCP | IPFS gateway (public read-only) |
-
-### Full Stack Additional Ports
-| Service | Host Port | Container Port | Protocol | Purpose |
-|---------|-----------|----------------|----------|---------|
-| i2p-yggdrasil | 7657 | 7657 | TCP | I2P web console (router/tunnels) |
-| i2p-yggdrasil | 4444 | 4444 | TCP | I2P HTTP proxy |
-| skywire | 8000 | 8000 | TCP | Skywire visor management UI |
-| softether | 443 | 443 | UDP | SoftEther VPN endpoint |
-
-**Customize ports** in `.env`:
-```bash
-EMERCOIN_PORT_RPC=6662
-PRIVATENESS_PORT_RPC=6660
-DNS_PORT_UDP=53
-YGGDRASIL_PORT=9001
-SKYWIRE_PORT=8000
-PYUHEPRNG_PORT=5000
-```
-
-After editing `.env`:
-```bash
-docker compose down
-docker compose up -d
-```
-
----
-
-## Troubleshooting (Fact-Based)
-
-### Container Exits Immediately
-```bash
-docker logs <container-name>
-```
-**Common causes**:
-- Missing `.env` file → Copy `.env.example` to `.env`
-- Port conflict → Change port in `.env`
-- Insufficient disk space → `docker system df`
-- Missing network → Re-run `docker compose up -d`
-
-### Port Already in Use
-```bash
-# Linux/macOS
-lsof -i :6661
-
-# Windows
-Get-NetTCPConnection -LocalPort 6661 | select ProcessName
-
-# Solution: Change port in .env or stop conflicting process
-```
-
-### Out of Disk Space
-```bash
-docker system df              # Show usage
-docker system prune -a        # Remove unused images/containers
-docker volume prune           # Remove unused volumes
-docker volume rm emercoin-data # Remove specific volume (WARNING: data loss)
-```
-
-### High Memory Usage
-```bash
-docker stats                  # Real-time resource usage
-
-# Set limits in docker-compose.yml:
-services:
-  emercoin-core:
-    mem_limit: 2g            # Max 2GB
-    memswap_limit: 2g        # No swap beyond limit
-```
-
-### Container Keeps Restarting
-```bash
-docker inspect <container> | grep -A 5 '"State"'  # Check exit code
-docker logs <container> --tail 100                  # Last 100 lines
-```
-
----
-
-## Security Notes (Fact-Checked)
-
-### Network Isolation
-- All containers run on isolated bridge network: `ness-network`
-- No direct internet access (unless explicitly exposed via port mapping)
-- Traffic between containers is encrypted by overlay protocols (Yggdrasil, Skywire, etc.)
-
-### Authentication
-- **Emercoin RPC**: Uses cookie-based auth (`/data/.cookie`), browser-inaccessible
-- **IPFS API (port 5001)**: No auth by default → **Restrict to localhost only**
-- **DNS proxy (port 8053)**: No auth → **Restrict to localhost**
-
-### Privileged Containers
-Only `pyuheprng-privatenesstools` runs in privileged mode (requires `/dev/random` access):
-```bash
-docker inspect pyuheprng-privatenesstools | grep Privileged
-```
-
-All others run unprivileged.
-
-### Data Ownership
-Files in volumes are owned by container UID (often UID 1000 for `ness` user):
-```bash
-docker run --rm -v emercoin-data:/data alpine ls -la /data
-```
-
-### Change RPC Credentials
-```bash
-# Edit .env
-EMERCOIN_USER=newuser
-EMERCOIN_PASS=$(openssl rand -base64 32)
-PRIVATENESS_USER=newuser
-PRIVATENESS_PASS=$(openssl rand -base64 32)
-
-# Restart
-docker compose down
-docker compose up -d
-```
-
----
-
-## Environment Variables Reference
-
-```bash
-# Blockchain Configuration
-EMERCOIN_PORT_P2P=6661              # Peer-to-peer protocol port
-EMERCOIN_PORT_RPC=6662              # JSON-RPC API port
-EMERCOIN_USER=rpcuser               # RPC authentication username
-EMERCOIN_PASS=rpcpassword           # RPC authentication password
-
-# Mesh Networks
-YGGDRASIL_PORT=9001                 # Yggdrasil UDP port
-SKYWIRE_PORT=8000                   # Skywire visor port
-
-# Privacy Services
-PRIVATENESS_PORT_P2P=6006           # Privateness P2P port
-PRIVATENESS_PORT_RPC=6660           # Privateness RPC port
-PYUHEPRNG_PORT=5000                 # Entropy service port
-PRIVATENESSTOOLS_PORT=8888          # Tools API port
-
-# DNS Configuration
-DNS_PORT_UDP=53                      # DNS UDP listener
-DNS_PORT_TCP=53                      # DNS TCP listener
-DNS_API_PORT=8053                    # DNS HTTP control port
-
-# Resource Limits (Optional)
-EMERCOIN_MEM_LIMIT=2g               # Emercoin max memory
-YGGDRASIL_MEM_LIMIT=512m            # Yggdrasil max memory
-```
-
-Restart after changes:
-```bash
-docker compose down
-docker compose up -d
-```
-
----
-
-## Next Steps
-
-1. **Run the Control Panel**:
-   ```bash
-   bash nessv0.5.sh
-   ```
-   Full menu for: profiles, DNS modes, service control, health checks, testing
-
-2. **Open Web Dashboard**:
-   ```bash
-   http://localhost:6662/ness-dashboard-v0.5.0.html
-   ```
-   Real-time service monitoring
-
-3. **Read Technical Documentation**:
-   - [SERVICES.md](./doc/SERVICES.md) — Each service in detail
-   - [NETWORK-ARCHITECTURE.md](./doc/NETWORK-ARCHITECTURE.md) — How traffic flows
-   - [CRYPTOGRAPHIC-SECURITY.md](./doc/CRYPTOGRAPHIC-SECURITY.md) — Security bedrock (OWF + EmerNVS)
-
-4. **Join the Mesh**:
-   - Skywire: Share your visor public key with peers
-   - Yggdrasil: Node automatically discoverable by IPv6 address
-   - I2P: Router identity persisted in `/var/lib/i2p/router.info`
-
-5. **Use PrivatenessTools**:
-   ```bash
-   docker exec pyuheprng-privatenesstools privateness-cli --help
-   # Encrypt files → IPFS → Decentralized backup
-   ```
+1. **Menu**: `./menu`
+2. **Console**: http://127.0.0.1:46601/console
+3. **Docs**: [SERVICES.md](./doc/SERVICES.md), [NATIVE.md](./doc/NATIVE.md),
+   [CRYPTOGRAPHIC-SECURITY.md](./doc/CRYPTOGRAPHIC-SECURITY.md)
 
 ---
 
@@ -424,27 +108,18 @@ docker compose up -d
 
 ---
 
-## Cleanup & Shutdown
+## Stopping
 
-**Graceful shutdown** (data preserved):
 ```bash
-docker compose down
-```
-
-**Shutdown + remove volumes** (delete all data):
-```bash
-docker compose down -v
-```
-
-**Full cleanup** (remove images too):
-```bash
-docker compose down -v --rmi all
+docker compose down              # data kept
+docker compose down -v           # also deletes the volumes (all data, wallet included)
+./ness-native.sh stop            # native mode
 ```
 
 ---
 
 **Happy networking!**
 
-**Document version**: 0.5.0-factchecked  
-**Last updated**: 2026-03-07  
+**Document version**: 0.5.0-factchecked, 466xx update of 2026-12-07  
+**Last updated**: 2026-12-07  
 **Verified by**: Jeff Bouchard (NESS maintainer)

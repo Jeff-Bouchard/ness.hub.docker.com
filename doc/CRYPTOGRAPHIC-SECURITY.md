@@ -115,7 +115,6 @@ docker run -d \
   --privileged \
   --device /dev/random \
   -v /dev:/dev \
-  -p 5000:5000 \
   ness-network/pyuheprng
 ```
 
@@ -127,7 +126,7 @@ docker run -d \
 
 ```python
 # pyuheprng connects to Emercoin RPC
-emercoin_rpc = EmercoinRPC(host='emercoin-core', port=6662)
+emercoin_rpc = EmercoinRPC(host='127.0.0.1', port=46662)  # hub port, lib/ports.sh
 rc4ok_entropy = emercoin_rpc.get_rc4ok()
 ```
 
@@ -236,14 +235,11 @@ watch -n 1 cat /proc/sys/kernel/random/entropy_avail
 ### Check pyuheprng Status
 
 ```bash
-# Service health
-curl http://localhost:5000/health
-
-# Entropy sources status
-curl http://localhost:5000/sources
-
-# Current entropy rate
-curl http://localhost:5000/rate
+# The feeder has no HTTP port. Its status file (written every cycle by the real feeder):
+docker exec ness-suite cat /run/nessentropy/status.json
+# The same, as the NESS Suite console reports it, and the whole stack end to end:
+curl -s http://127.0.0.1:46601/api/console/status
+./e2e-test.sh
 ```
 
 ### Alerts
@@ -308,36 +304,6 @@ pyuheprng (entropy mixing)
 /dev/random (kernel entropy pool)
     ↓
 All Cryptographic Operations
-```
-
-### Portainer Stack
-
-```yaml
-services:
-  emercoin-core:
-    image: ness-network/emercoin-core
-    # ... config ...
-
-  pyuheprng:
-    image: ness-network/pyuheprng
-    privileged: true
-    devices:
-      - /dev/random
-    volumes:
-      - /dev:/dev
-    depends_on:
-      - emercoin-core
-    environment:
-      - EMERCOIN_HOST=emercoin-core
-      - EMERCOIN_PORT=6662
-      - MIN_ENTROPY_RATE=1000  # bytes/sec
-      - BLOCK_ON_LOW_ENTROPY=true
-
-  # All other services depend on pyuheprng
-  privateness:
-    depends_on:
-      - pyuheprng
-    # ... config ...
 ```
 
 ## Comparison to Standard Systems

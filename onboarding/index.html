@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NESS Onboarding · Identity Bedrock</title>
+<link rel="stylesheet" href="onboarding.css">
+</head>
+<body>
+<main>
+  <header>
+    <h1><span class="ness">NESS</span> Onboarding</h1>
+    <p class="sub">Identity Bedrock: your Ed25519 key is the only root. Opens from disk, no server, no Docker.</p>
+  </header>
+
+  <ol class="steps">
+    <li class="step">
+      <h2>1 · Identity &amp; node keys <em>PrivatenessTools</em></h2>
+      <p>Fill the form once. It writes the bash script that installs PrivatenessTools, runs <code>keygen user</code> and prints your user and node NVS (Name-Value Storage) names and WORM (Write Once, Read Many) records.</p>
+      <a class="btn" id="lnk-lite" href="NESS-Node-lite-wizard.html">Open the Lite wizard</a>
+    </li>
+
+    <li class="step">
+      <h2>2 · Carry it by QR</h2>
+      <p>Paste what step 1 printed (an NVS name, a WORM record, an <code>emercoin-cli name_new</code> line, an address) and scan it with the device that holds the wallet. Nothing leaves this page; the encoder is the suite's own (ISO/IEC 18004, tested against an independent implementation).</p>
+      <div class="qr-grid">
+        <div>
+          <textarea id="qr-in" rows="8" spellcheck="false" placeholder="paste text to turn into a QR code"></textarea>
+          <div class="row">
+            <label>Error correction
+              <select id="qr-ecl">
+                <option value="L">L · most data</option>
+                <option value="M" selected>M</option>
+                <option value="Q">Q</option>
+                <option value="H">H · most robust</option>
+              </select>
+            </label>
+            <span class="meta" id="qr-meta">empty</span>
+          </div>
+          <div class="row">
+            <button type="button" class="btn" id="qr-svg" disabled>Save SVG</button>
+            <button type="button" class="btn ghost" id="qr-clear">Clear</button>
+          </div>
+        </div>
+        <div class="qr-out" id="qr-out" aria-live="polite"></div>
+      </div>
+      <p class="fine">One QR holds up to 2,953 bytes at level L (version 40). Longer text is refused, not truncated.</p>
+    </li>
+
+    <li class="step">
+      <h2>3 · Pair a second device offline <em>sealed-pair QR</em></h2>
+      <p>Moves a secret between two devices by two QR codes and a spoken three-word check, with no network. Part of the NESS Suite.</p>
+      <a class="btn" href="http://127.0.0.1:46601/wormhole/offline" target="_blank" rel="noopener">Open Wormhole · Offline</a>
+      <span class="fine">needs the suite running on this machine (port 46601)</span>
+    </li>
+
+    <li class="step">
+      <h2>4 · Bind an Ethereum address <em>PAX / SIWE (EIP-4361)</em></h2>
+      <p>Sign-In With Ethereum message tying <code>urn:privateness:user:&lt;you&gt;</code> to an ETH address, signed in your browser wallet, then a <code>pax:ness:&lt;user&gt;/eth</code> WORM binding.</p>
+      <a class="btn" href="identity-bedrock/PAX-ETH-wizard.html">Open PAX / ETH wizard</a>
+    </li>
+
+    <li class="step">
+      <h2>5 · Skycoin / Privateness transactions</h2>
+      <p>Sign a transaction in the browser, and view the UTXOs (unspent outputs) of a NESS wallet.</p>
+      <a class="btn" href="identity-bedrock/privateness-transaction-signer.html">Transaction signer</a>
+      <a class="btn" href="identity-bedrock/self-spend-utxo-viewer.html">UTXO viewer</a>
+    </li>
+
+    <li class="step dim">
+      <h2>Bedrock wizard <em>one-button identity + node via MCP</em></h2>
+      <p>Mints and publishes the records through an MCP (Model Context Protocol) server's <code>bedrock_create_account</code>, <code>bedrock_create_node</code> and <code>bedrock_put_worm</code> tools.</p>
+      <p class="nfline">— not found: no server providing those tools (not in emercoin-mcp-server 8d9f1da, privateness-mcp-server, ness-live or 1-NESS). The page opens, but Generate and Publish fail. Use steps 1–2 instead.</p>
+      <a class="btn ghost" href="identity-bedrock/NESS-Bedrock-wizard.html">Open it anyway</a>
+    </li>
+  </ol>
+
+  <footer>From <a href="https://github.com/Jeff-Bouchard/Identity-Bedrock">Jeff-Bouchard/Identity-Bedrock</a> @ 3f86849 · see README.md</footer>
+</main>
+<script src="../ness-suite/static/js/wormhole-qr.js"></script>
+<script src="onboarding.js"></script>
+</body>
+</html>

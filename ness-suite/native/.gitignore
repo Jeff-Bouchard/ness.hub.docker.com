@@ -1,0 +1,14 @@
+# Generated environment-bound configuration (never commit deployment choices).
+android/app/build-config.properties
+android/.gradle/
+android/build/
+android/app/build/
+ios/Config/Native.xcconfig
+*.xcuserstate
+DerivedData/
+
+build/
+*.jks
+*.keystore
+*.p12
+*.mobileprovision

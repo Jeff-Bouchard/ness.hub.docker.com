@@ -1,0 +1,14 @@
+[Unit]
+Description=NESS node (first boot: install; every boot: start and repair)
+Documentation=file:///opt/ness/hub/doc/PI-IMAGE.md
+Wants=network-online.target
+After=network-online.target cloud-init.target regenerate_ssh_host_keys.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/opt/ness/ness-boot.sh
+TimeoutStartSec=0
+
+[Install]
+WantedBy=multi-user.target

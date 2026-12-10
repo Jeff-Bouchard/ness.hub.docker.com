@@ -1,0 +1,633 @@
+#!/bin/bash
+# NESS Hub Menu v2.2 - Podman/Docker Stack Manager
+# Checkpoint: 2026-04-07 - Mobile-ready, service tiers, individual controls
+# v2.4 (2026-12-06): no Docker/Podman -> native mode (ness-native.sh), never an error.
+# v2.3 (2026-12-03): NESS Suite is the trunk (Tier 1, [16] console). [17] Ageless Linux (NVS). [18] Onboarding.
+# v2.2 (2026-12-03): entropy feeder replaces the reseeder; DOOM (FOSS multiplayer);
+#                   Observationary + ness.sh 2.9; per-container index and
+#                   lbrtynet holds the shared network (SoftEther dropped); ports from lib/ports.sh.
+
+SCRIPT_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd || echo ".")"
+cd "$SCRIPT_DIR" 2>/dev/null || true
+. "$SCRIPT_DIR/lib/notfound.sh" 2>/dev/null || { nf_svc(){ :; }; nf_img(){ :; }; nf_file(){ :; }; nf_fn(){ :; }; }  # marks what is not found
+
+VERSION="v2.4"
+
+# Auto-detect container engine
+if command -v podman-compose &>/dev/null && podman info &>/dev/null 2>&1; then
+    # Prefer podman-compose to avoid podman compose delegating to docker-compose
+    ENGINE="podman-compose"
+    RUNTIME="podman"
+elif command -v podman &>/dev/null && podman info &>/dev/null 2>&1 && podman compose version &>/dev/null 2>&1; then
+    ENGINE="podman compose"
+    RUNTIME="podman"
+elif command -v docker-compose &>/dev/null && docker info &>/dev/null 2>&1; then
+    ENGINE="docker-compose"
+    RUNTIME="docker"
+elif command -v docker &>/dev/null && docker info &>/dev/null 2>&1; then
+    ENGINE="docker compose"
+    RUNTIME="docker"
+else
+    # No Docker/Podman running: native mode (ness-native.sh) — no error, no fake engine.
+    ENGINE=""
+    RUNTIME="native"
+fi
+NATIVE="$SCRIPT_DIR/ness-native.sh"
+# Every port number comes from lib/ports.sh (466xx block; a stock port in .env is refused).
+. "$SCRIPT_DIR/lib/ports.sh"
+# scripts unzipped without their exec bit (Windows, some unzip tools) get it back, CRLF stripped
+. "$SCRIPT_DIR/lib/repair.sh" 2>/dev/null && ness_fix_files "$SCRIPT_DIR"
+if ! ness_ports_load "$SCRIPT_DIR"; then
+    echo "Fix the ports above in .env, then run ./menu again."; exit 1
+fi
+# Containers need the hub secrets (rpcauth) before any compose call.
+if [ "$RUNTIME" != native ] && [ -f "$SCRIPT_DIR/lib/secrets.sh" ]; then
+    . "$SCRIPT_DIR/lib/secrets.sh" && ness_secrets_load "$SCRIPT_DIR" || echo "Warning: RPC secrets not prepared in .env"
+fi
+NESS_HOME="${NESS_HOME:-$HOME/.ness}"
+
+ENTROPY_INTERVAL="${ENTROPY_INTERVAL:-10}"
+export ENTROPY_INTERVAL
+PROFILE="${PROFILE:-pi3}"
+
+# Colors
+R=$'\033[0m'
+G=$'\033[32m'
+Y=$'\033[33m'
+C=$'\033[36m'
+B=$'\033[1m'
+
+# Service Tiers
+TIER0="lbrtynet"                                                      # Layer-0: network substrate, holds the shared network
+TIER1="emercoin-core ness-suite privateness skywire pyuheprng-privatenesstools ssh-gateway"  # Always run; ness-suite is the trunk
+TIER2="yggdrasil i2p-yggdrasil"                                       # Secondary
+TIER3="dns-reverse-proxy"                                             # Third
+OPTIONAL="doom"                                                       # FOSS multiplayer: Chocolate Doom + Freedoom
+ALL_SVCS="$TIER0 $TIER1 $TIER2 $TIER3 $OPTIONAL"
+
+# Native mode: what runs without containers, and how to see it.
+native_up() {
+    case "$1" in
+        emercoin-core) (exec 3<>"/dev/tcp/127.0.0.1/$EMERCOIN_PORT_RPC") >/dev/null 2>&1 ;;
+        ness-suite)    curl -fsS -o /dev/null --max-time 4 "http://$SUITE_BIND_ADDR:$SUITE_HTTP_PORT/console" 2>/dev/null ;;  # the suite itself, not just an open port
+        pyuheprng-privatenesstools) [ -f "$NESS_HOME/run/entropy-feed.pid" ] && kill -0 "$(cat "$NESS_HOME/run/entropy-feed.pid")" 2>/dev/null ;;
+        skywire)  ness_skywire_running ;;
+        yggdrasil) pgrep -x yggdrasil >/dev/null 2>&1 ;;
+        lbrtynet) pgrep -x weave >/dev/null 2>&1 ;;
+        *) return 1 ;;
+    esac
+}
+native_note() {  # suffix for the service list in native mode
+    case "$1" in
+        emercoin-core|ness-suite|pyuheprng-privatenesstools) ;;
+        skywire)   [ -n "$(ness_skywire_bin)" ] || printf ' — not found (./deploy-ness.sh installs it)' ;;
+        yggdrasil) command -v yggdrasil >/dev/null 2>&1 || printf ' — not found (native: doc/NATIVE.md)' ;;
+        lbrtynet)  ness_lbrty_installed || printf ' — not found (./deploy-ness.sh installs it)' ;;
+        *) printf ' — needs Docker or Podman' ;;
+    esac
+}
+svc_note() { if [ "$RUNTIME" = native ]; then native_note "$1"; else nf_svc "$1"; fi; }
+needs_engine() {
+    [ "$RUNTIME" != native ] && return 0
+    echo "  ${Y}This needs Docker or Podman, and neither is running here.${R}"
+    echo "  Native stack (Emercoin, entropy, NESS Suite): [1] Start / [4] Status — ./ness-native.sh"
+    return 1
+}
+
+check_status() {
+    if [ "$RUNTIME" = native ]; then
+        if native_up "$1"; then echo "${G}●${R}"; else echo "${Y}○${R}"; fi
+        return
+    fi
+    # name filter is a substring match: anchor it, or "privateness" matches pyuheprng-privatenesstools
+    if $RUNTIME ps --filter "name=^${1}$" --format '{{.Status}}' 2>/dev/null | grep -q "Up"; then
+        echo "${G}●${R}"
+    else
+        echo "${Y}○${R}"
+    fi
+}
+
+check_status_simple() {
+    local name="$1"
+    local status
+    if [ "$RUNTIME" = native ]; then
+        if native_up "$name"; then echo up; else echo missing; fi
+        return
+    fi
+    status=$($RUNTIME ps --filter "name=^${name}$" --format '{{.Status}}' 2>/dev/null | head -1)
+    [ -z "$status" ] && status=$($RUNTIME ps -a --filter "name=^${name}$" --format '{{.Status}}' 2>/dev/null | head -1)
+
+    if echo "$status" | grep -qi "up"; then
+        echo "up"
+    elif echo "$status" | grep -qi "created"; then
+        echo "created"
+    elif [ -n "$status" ]; then
+        echo "stopped"
+    else
+        echo "missing"
+    fi
+}
+
+is_port_in_use() {
+    local port="$1"
+    if command -v ss >/dev/null 2>&1; then
+        ss -tuln 2>/dev/null | grep -q ":${port} "
+    elif command -v netstat >/dev/null 2>&1; then
+        netstat -tuln 2>/dev/null | grep -q ":${port} "
+    else
+        (echo > /dev/tcp/127.0.0.1/$port) 2>/dev/null
+    fi
+}
+
+get_container_using_port() {
+    local port="$1"
+    $RUNTIME ps --format "{{.Names}}" --filter "publish=${port}" 2>/dev/null | head -1
+}
+
+smart_start() {
+    local svc="$1"
+    local port="${2:-}"
+
+    local status
+    status=$(check_status_simple "$svc")
+    if [ "$status" = "up" ]; then
+        echo "      ${G}✓${R} $svc already running"
+        return 0
+    fi
+
+    if [ -n "$port" ] && is_port_in_use "$port"; then
+        local existing
+        existing=$(get_container_using_port "$port")
+        # Every service shares lbrtynet's network and lbrtynet publishes all the
+        # ports, so lbrtynet holding the port is expected, not a conflict.
+        if [ "$existing" = "lbrtynet" ]; then
+            :
+        elif [ -n "$existing" ] && [ "$existing" != "$svc" ]; then
+            echo "      ${Y}⚠${R} Port $port already in use by $existing, using existing"
+            return 0
+        elif [ -z "$existing" ]; then
+            echo "      ${Y}⚠${R} Port $port already in use by an existing listener, keeping existing"
+            return 0
+        fi
+    fi
+
+    echo "      → Starting $svc..."
+    local output
+    output=$($ENGINE up -d --no-deps "$svc" 2>&1)
+    local rc=$?
+    if [ $rc -eq 0 ]; then
+        echo "      ${G}✓${R} $svc started"
+        return 0
+    fi
+
+    if echo "$output" | grep -qi "address already in use"; then
+        local existing
+        existing=""
+        [ -n "$port" ] && existing=$(get_container_using_port "$port")
+        if [ -n "$existing" ]; then
+            echo "      ${Y}⚠${R} address already in use on $port by $existing, using existing"
+        else
+            echo "      ${Y}⚠${R} address already in use, keeping existing listener"
+        fi
+        return 0
+    fi
+
+    echo "$output" | tail -8
+    echo "      ${Y}✗${R} $svc failed to start"
+    return 1
+}
+
+ensure_key_dir() {
+    local dir="$1"
+    [ -z "$dir" ] && return 0
+    mkdir -p "$dir" 2>/dev/null || true
+}
+
+generate_ssh_admin_env() {
+    local env_file="${SCRIPT_DIR}/.ssh-admin.env"
+    if [ -s "$env_file" ]; then
+        return 0
+    fi
+
+    local password
+    if command -v openssl >/dev/null 2>&1; then
+        password=$(openssl rand -base64 18 | tr -d '\n')
+    else
+        password=$(head -c 24 /dev/urandom | base64 | tr -d '\n')
+    fi
+
+    cat >"$env_file" <<EOF
+PASSWORD=${password}
+USER_NAME=root
+EOF
+
+    local key_dir linux_key_file win_key_file
+    key_dir="${HOME:-/root}/.privateness-keys"
+    ensure_key_dir "$key_dir"
+    linux_key_file="${key_dir}/ssh-gateway-admin.txt"
+    cat >"$linux_key_file" <<EOF
+username=root
+password=${password}
+generated_at=$(date -Iseconds)
+port=${SSH_GATEWAY_PORT}
+EOF
+    chmod 600 "$linux_key_file" 2>/dev/null || true
+
+    if [ -n "${USERPROFILE:-}" ]; then
+        local win_dir="${USERPROFILE}\\.privateness-keys"
+        ensure_key_dir "$win_dir"
+        win_key_file="${win_dir}\\ssh-gateway-admin.txt"
+        printf "username=root\npassword=%s\nport=%s\n" "$password" "$SSH_GATEWAY_PORT" > "$win_key_file" 2>/dev/null || true
+    fi
+
+    echo "${G}✓ Generated SSH admin credentials (stored in .ssh-admin.env and ~/.privateness-keys)${R}"
+}
+
+apply_firewall_rules() {
+    if [ "${ENABLE_FIREWALL:-true}" != "true" ]; then
+        return 0
+    fi
+    if ! command -v iptables >/dev/null 2>&1; then
+        echo "${Y}Firewall skipped (iptables not available)${R}"
+        return 0
+    fi
+
+    local chain="NESS_STACK"
+    iptables -N "$chain" 2>/dev/null || iptables -F "$chain"
+    iptables -A "$chain" -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+    iptables -A "$chain" -i lo -j ACCEPT
+    iptables -A "$chain" -p tcp --dport "$SSH_GATEWAY_PORT" -j ACCEPT
+    iptables -A "$chain" -p udp --dport 42424 -j ACCEPT                    # LBRTY peer discovery
+    if [ "$SUITE_BIND" != loopback ] && [ -n "$CONSOLE_TRUST_LAN" ]; then  # console on the LAN: that subnet only
+        iptables -A "$chain" -p tcp -s "$CONSOLE_TRUST_LAN" --dport "$SUITE_HTTP_PORT" -j ACCEPT
+    fi
+    iptables -A "$chain" -p tcp --dport "$EMERCOIN_PORT_P2P" -j ACCEPT     # Emercoin P2P
+    iptables -A "$chain" -p udp --dport "$DNS_PORT" -j ACCEPT              # NVS DNS
+    iptables -A "$chain" -p tcp --dport "$DNS_PORT" -j ACCEPT
+    iptables -A "$chain" -p tcp --dport 80 -j ACCEPT
+    iptables -A "$chain" -p tcp --dport 443 -j ACCEPT
+    iptables -A "$chain" -j DROP
+
+    iptables -D INPUT -j "$chain" 2>/dev/null || true
+    iptables -I INPUT 1 -j "$chain"
+    echo "${G}✓ Firewall applied: SSH gateway, LBRTY, Emercoin P2P, NVS DNS and HTTPS edge open${R}"
+}
+
+remove_firewall_rules() {
+    if ! command -v iptables >/dev/null 2>&1; then
+        return 0
+    fi
+    local chain="NESS_STACK"
+    iptables -D INPUT -j "$chain" 2>/dev/null || true
+    iptables -F "$chain" 2>/dev/null || true
+    iptables -X "$chain" 2>/dev/null || true
+}
+
+show_menu() {
+    clear
+    echo "${B}${C}╔══════════════════════════════════════╗${R}"
+    echo "${B}${C}║${R}     ${B}NESS Hub Menu ${VERSION}${R}           ${C}║${R}"
+    echo "${B}${C}╠══════════════════════════════════════╣${R}"
+    printf "${C}║${R}  Profile: ${B}%-10s${R} Engine: ${B}%-5s${R} ${C}║${R}\n" "$PROFILE" "$RUNTIME"
+    
+    printf "${C}║${R}  Entropy feed: every ${B}%-3s${R}s (opt:11) ${C}║${R}\n" "$ENTROPY_INTERVAL"
+    [ "$RUNTIME" = native ] && printf "${C}║${R}  ${Y}%-34s${R}  ${C}║${R}\n" "No Docker/Podman: native mode"
+    echo "${B}${C}╚══════════════════════════════════════╝${R}"
+    echo
+    
+    echo "  ${B}Tier 0 (Network substrate):${R}"
+    for svc in $TIER0; do
+        printf "  %s %-25s%s\n" "$(check_status $svc)" "$svc" "$(svc_note $svc)"
+    done
+    echo
+    echo "  ${B}Tier 1 (Always):${R}"
+    for svc in $TIER1; do
+        printf "  %s %-25s%s\n" "$(check_status $svc)" "$svc" "$(svc_note $svc)"
+    done
+    echo
+    
+    if [ "$PROFILE" = "full" ]; then
+        echo "${B}Tier 2 (optional overlay routes):${R}"
+        for svc in $TIER2; do
+            printf "  %s %-25s%s\n" "$(check_status $svc)" "$svc" "$(svc_note $svc)"
+        done
+        echo
+        echo "${B}Tier 3:${R}"
+        for svc in $TIER3; do
+            printf "  %s %-25s%s\n" "$(check_status $svc)" "$svc" "$(svc_note $svc)"
+        done
+        echo
+    fi
+    echo "  ${B}Optional:${R}"
+    for svc in $OPTIONAL; do
+        printf "  %s %-25s%s\n" "$(check_status $svc)" "$svc" "$(svc_note $svc)"
+    done
+    echo
+
+    echo "  ${B}[1]${R} Start All     [6] ${B}Health Check${R}"
+    echo "  ${B}[2]${R} Stop All      [7] ${B}Update Images${R}"
+    echo "  ${B}[3]${R} Restart All   [8] ${B}Clean System${R}"
+    echo "  ${B}[4]${R} View Status   [9] ${B}Set Profile${R}"
+    echo "  ${B}[5]${R} View Logs     [10] ${B}Build Tools${R}"
+    echo "  ${B}[11]${R} Entropy feed [12] ${B}Per-Container${R}"
+    echo "  ${B}[13]${R} DOOM$(nf_svc doom)"
+    echo "  ${B}[14]${R} Observationary$(nf_file observationary/start-observationary.sh)"
+    echo "  ${B}[15]${R} ness.sh 2.9 (node wizard)$(nf_file observationary/ness.sh)"
+    echo "  ${B}[16]${R} NESS Suite console$(nf_svc ness-suite)"
+    echo "  ${B}[17]${R} Ageless Linux converter (NVS ness:agelesslinux)$(nf_file ageless/become-ageless.sh)"
+    echo "  ${B}[18]${R} Onboarding · Identity Bedrock + QR$(nf_file onboarding/index.html)"
+    echo "  ${B}[19]${R} ${B}Do it all${R} · update, fix this machine, deploy, test"
+    echo "  ${B}[0]${R} Exit"
+    echo
+}
+
+cleanup() {
+    for svc in $ALL_SVCS; do
+        $RUNTIME stop $svc &>/dev/null || true
+        $RUNTIME rm -f $svc &>/dev/null || true
+    done
+    $ENGINE down &>/dev/null || true
+}
+
+container_menu() {
+    needs_engine || return 0
+    while true; do
+        clear
+        echo "${B}${C}=== Individual Container Control ===${R}"
+        echo
+        
+        local i=1
+        for svc in $ALL_SVCS; do
+            local status="$($RUNTIME ps --filter "name=^${svc}$" --format '{{.Status}}' 2>/dev/null | head -1)"
+            [ -z "$status" ] && status="stopped"
+            printf "  ${B}[%d]${R} %-25s %s%s\n" "$i" "$svc" "$status" "$(nf_svc "$svc")"
+            i=$((i+1))
+        done
+        echo
+        echo "  ${B}[s]${R} Start selected  [S] Stop selected"
+        echo "  ${B}[r]${R} Restart selected  [c] Cleanup selected"
+        echo "  ${B}[l]${R} Logs selected     [0] Back"
+        echo
+        read -rp "Select: " c
+        
+        case "$c" in
+            0) return ;;
+            [1-9]|[1-9][0-9])
+                local selected
+                selected=$(echo $ALL_SVCS | cut -d' ' -f"$c")
+                [ -z "$selected" ] && continue
+                read -rp "Action for $selected [start/stop/restart/logs/cleanup]: " action
+                case "$action" in
+                    start) smart_start "$selected" ;;
+                    stop) $RUNTIME stop $selected 2>/dev/null && $RUNTIME rm -f $selected ;;
+                    restart) $RUNTIME restart $selected 2>/dev/null || { $RUNTIME stop $selected; $RUNTIME start $selected; } ;;
+                    logs) $RUNTIME logs -f --tail=50 $selected ;;
+                    cleanup) $RUNTIME stop $selected; $RUNTIME rm -f $selected ;;
+                esac
+                ;;
+        esac
+        read -rp "Press Enter..."
+    done
+}
+
+do_start() {
+    if [ "$RUNTIME" = native ]; then bash "$NATIVE" up; return; fi
+    echo "${C}Starting NESS stack (Tier 0 first)...${R}"
+
+    generate_ssh_admin_env
+    
+    # Ensure persistent volumes exist
+    $RUNTIME volume create emercoin-data 2>/dev/null || true
+    $RUNTIME volume create skywire-data 2>/dev/null || true
+    $RUNTIME volume create lbrtynet-conf 2>/dev/null || true
+    $RUNTIME volume create lbrtynet-cache 2>/dev/null || true
+    
+    # Tier 0: Network substrate — must come up before anything else
+    echo "  → Tier 0: LBRTYnet + VPN tunnel..."
+    smart_start lbrtynet
+    sleep 2
+    
+    # Tier 1: Core services always first
+    echo "  → Tier 1: Core services..."
+    smart_start emercoin-core "$EMERCOIN_PORT_P2P"
+    sleep 3
+    
+    # Entropy floor: UHE-PRNG + RC4OK, feeds /dev/random only while Emercoin Core answers
+    smart_start pyuheprng-privatenesstools
+    
+    # The trunk: NESS Suite + Console (every subsystem shows at $(ness_suite_url))
+    smart_start ness-suite "$SUITE_HTTP_PORT"
+    smart_start privateness "$PRIVATENESS_PORT_RPC"
+    smart_start skywire "$SKYWIRE_PORT"
+    smart_start ssh-gateway "${SSH_GATEWAY_PORT}"
+    
+    # Tier 2 & 3 only for full profile (overlay routes are optional)
+    if [ "$PROFILE" = "full" ]; then
+        echo "  → Tier 2: Overlay routes (Yggdrasil IPv6 + I2P garlic)..."
+        COMPOSE_PROFILES=overlay $ENGINE up -d --no-deps yggdrasil 2>&1 | grep -v "^#" || true
+        sleep 2
+        COMPOSE_PROFILES=overlay $ENGINE up -d --no-deps i2p-yggdrasil 2>&1 | grep -v "^#" || true
+        echo "  → Tier 3: DNS..."
+        smart_start dns-reverse-proxy "$DNS_API_PORT"
+        echo "  → Optional: DOOM (FOSS multiplayer)..."
+        COMPOSE_PROFILES=doom smart_start doom "${DOOM_WEB_PORT}"
+    fi
+    
+    echo "${G}✓ Started${R}"
+    echo "  ${C}Emercoin blockchain: persistent volume${R}"
+    apply_firewall_rules
+    sleep 1
+}
+
+do_stop() {
+    if [ "$RUNTIME" = native ]; then bash "$NATIVE" stop; return; fi
+    echo "${C}Stopping stack...${R}"
+    remove_firewall_rules
+    cleanup
+    echo "${G}✓ Stopped${R}"
+    sleep 1
+}
+
+do_restart() { do_stop; sleep 2; do_start; }
+
+do_status() {
+    if [ "$RUNTIME" = native ]; then bash "$NATIVE" status; return; fi
+    echo "${C}Container Status:${R}"
+    $ENGINE ps 2>/dev/null || echo "No running containers"
+}
+
+do_logs() {
+    if [ "$RUNTIME" = native ]; then
+        echo "${C}Native logs (Ctrl+C to exit): $NESS_HOME/log${R}"
+        tail -n 30 -F "$NESS_HOME"/log/*.log "$SCRIPT_DIR/ness-suite/ness-suite.log" 2>/dev/null || echo "No logs yet"
+        return
+    fi
+    echo "${C}Logs (Ctrl+C to exit):${R}"
+    $ENGINE logs -f --tail=50 2>/dev/null || echo "No logs"
+}
+
+do_doctor() {
+    # do it all: update from GitHub master, fix this machine (Enter = all), deploy, test
+    bash "$SCRIPT_DIR/deploy-ness.sh"
+    echo; read -rp "Press Enter to continue..." _
+}
+
+do_health() {
+    echo "${C}Health Check:${R}"
+    if [ "$RUNTIME" = native ]; then bash "$NATIVE" status; return; fi
+    # Containers: lbrtynet publishes EVERY port, so an open host port proves nothing about the
+    # service behind it. The evidence is each container's own state and healthcheck.
+    local svc st out
+    for svc in $($ENGINE config --services 2>/dev/null); do
+        st=$($RUNTIME inspect --format '{{.State.Status}}' "$svc" 2>/dev/null)
+        if [ "$st" != running ]; then printf "  ${Y}○${R} %-28s %s\n" "$svc" "${st:-not created}"; continue; fi
+        out=$($RUNTIME inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}running, no healthcheck{{end}}' "$svc" 2>/dev/null)
+        case "$out" in
+            healthy) printf "  ${G}✓${R} %-28s healthy\n" "$svc" ;;
+            *)       printf "  ${Y}○${R} %-28s %s\n" "$svc" "$out" ;;
+        esac
+    done
+    if [ "$(check_status_simple pyuheprng-privatenesstools)" = "up" ]; then
+        $RUNTIME exec pyuheprng-privatenesstools /usr/local/bin/healthcheck.sh 2>&1 | sed 's/^/      entropy: /'
+    fi
+    echo "  Full end-to-end check against the real services: ./e2e-test.sh"
+}
+
+do_pull() {
+    needs_engine || return 0
+    echo "${C}Pulling latest images...${R}"
+    # Images are built here from the hub's Dockerfiles (Docker Hub copies are old or PC-only):
+    # rebuild on freshly pulled base images.
+    $ENGINE build --pull 2>&1 | grep -vE "^#|^ =>" || echo "Done"
+}
+
+do_cleanup() {
+    needs_engine || return 0
+    echo "${C}Cleaning up system...${R}"
+    $RUNTIME container prune -f 2>/dev/null || true
+    $RUNTIME image prune -f 2>/dev/null || true
+    # No volume prune: with the stack stopped it would delete emercoin-data (chain AND wallet.dat).
+    echo "${G}✓ Cleaned${R}"
+}
+
+do_profile() {
+    echo "  ${B}Profiles:${R}"
+    echo "    pi3      - Tier 0+1 only (lightweight)"
+    echo "    skyminer - Tier 0+1 without Skywire"
+    echo "    full     - All tiers + overlay routes (Yggdrasil/I2P)"
+    echo
+    read -rp "Select [pi3/skyminer/full]: " p
+    case "$p" in pi3|skyminer|full) PROFILE="$p"; echo "Set to: $PROFILE" ;; *) echo "Invalid" ;; esac
+    sleep 1
+}
+
+do_set_entropy() {
+    echo "${C}Entropy feed (UHE-PRNG + RC4OK → /dev/random):${R}"
+    echo "  Each cycle checks Emercoin Core, generates a seed-bound seed, and mixes it in."
+    echo "  Currently: every ${B}${ENTROPY_INTERVAL}s${R}"
+    read -rp "New interval in seconds (5-300, Enter to keep): " seconds
+    if [[ "$seconds" =~ ^[0-9]+$ ]] && [ "$seconds" -ge 5 ] && [ "$seconds" -le 300 ]; then
+        ENTROPY_INTERVAL="$seconds"; export ENTROPY_INTERVAL
+        if [ "$RUNTIME" = native ]; then
+            echo "${G}✓ Every ${ENTROPY_INTERVAL}s${R} — restarting the native feeder..."
+            [ -f "$NESS_HOME/run/entropy-feed.pid" ] && kill "$(cat "$NESS_HOME/run/entropy-feed.pid")" 2>/dev/null
+            rm -f "$NESS_HOME/run/entropy-feed.pid"; sleep 1
+            bash "$NATIVE" start
+        else
+            echo "${G}✓ Every ${ENTROPY_INTERVAL}s${R} — recreating the container..."
+            $RUNTIME rm -f pyuheprng-privatenesstools >/dev/null 2>&1 || true
+            smart_start pyuheprng-privatenesstools
+        fi
+    else
+        echo "  unchanged"
+    fi
+    sleep 1
+}
+
+do_doom() {
+    needs_engine || return 0
+    echo "${C}DOOM — Chocolate Doom server + browser client, Freedoom IWADs (all FOSS)${R}"
+    printf "  status: %s\n" "$(check_status doom)"
+    echo "  [1] start   [2] stop   [3] logs   [0] back"
+    read -rp "Select: " a
+    case "$a" in
+        1) COMPOSE_PROFILES=doom smart_start doom "${DOOM_WEB_PORT}"
+           echo "  browser: http://127.0.0.1:${DOOM_WEB_PORT}/   native: chocolate-doom -connect 127.0.0.1:${DOOM_PORT}"
+           echo "  or:      observationary/ness.sh doom join <arena> <host>" ;;
+        2) $RUNTIME stop doom >/dev/null 2>&1; $RUNTIME rm -f doom >/dev/null 2>&1; echo "  stopped" ;;
+        3) $RUNTIME logs --tail=80 doom ;;
+    esac
+}
+
+do_observationary() {
+    echo "${C}NESS Observationary 1.1 — loopback only, observes this machine${R}"
+    echo "  Ctrl-C returns here."
+    bash "$SCRIPT_DIR/observationary/start-observationary.sh" || true
+}
+
+do_console() {
+    local url; url="$(ness_suite_url)"
+    printf "  NESS Suite: %s\n" "$(check_status ness-suite)"
+    echo "  Console: $url  (loopback only — every subsystem under its OSI layer)"
+    if [ "$(check_status_simple ness-suite)" = "up" ]; then
+        if command -v xdg-open >/dev/null 2>&1; then xdg-open "$url" >/dev/null 2>&1 &
+        elif command -v open >/dev/null 2>&1; then open "$url" >/dev/null 2>&1 &
+        elif command -v cmd.exe >/dev/null 2>&1; then cmd.exe /c start "" "$url" >/dev/null 2>&1; fi
+    else
+        echo "  not running — start it with [1]$([ "$RUNTIME" = native ] || echo " or [12]")"
+    fi
+}
+
+do_ness_sh() {
+    bash "$SCRIPT_DIR/observationary/ness.sh" || true
+}
+
+do_ageless() {
+    local d="$SCRIPT_DIR/ageless"
+    [ -f "$d/become-ageless.sh" ] || { echo "  ageless/become-ageless.sh — not found"; sleep 1; return; }
+    echo "${C}Ageless Linux converter — the script stored in Emercoin NVS as ness:agelesslinux${R}"
+    bash "$d/from-nvs.sh" || true
+    echo "  It rewrites /etc/os-release and sets birthDate in /etc/userdb for UID 1000-65533 on THIS machine."
+    read -rp "  Run it now with sudo? [y/N] " a
+    case "$a" in y|Y) sudo bash "$d/become-ageless.sh" || echo "  (exit $? — 1 is normal without --persistent, see ageless/README.md)";; esac
+    read -rp "  Enter to return " _
+}
+
+do_onboarding() {
+    local f="$SCRIPT_DIR/onboarding/index.html"
+    [ -f "$f" ] || { echo "  onboarding/index.html — not found"; sleep 1; return; }
+    echo "${C}NESS Onboarding — opens from disk, no server needed${R}"
+    echo "  $f"
+    if command -v xdg-open >/dev/null 2>&1; then xdg-open "$f" >/dev/null 2>&1 &
+    elif command -v open >/dev/null 2>&1; then open "$f" >/dev/null 2>&1 &
+    elif command -v cmd.exe >/dev/null 2>&1; then cmd.exe /c start "" "$(cygpath -w "$f" 2>/dev/null || echo "$f")" >/dev/null 2>&1
+    else echo "  open that file in your browser"; fi
+    sleep 1
+}
+
+do_build_tools() {
+    needs_engine || return 0
+    echo "${C}Building pyuheprng-privatenesstools (pinned PyUHEPRNG + PrivatenessTools, entropy fix applied)...${R}"
+    if $RUNTIME build -t nessnetwork/pyuheprng-privatenesstools:latest "$SCRIPT_DIR/pyuheprng-privatenesstools/"; then
+        echo "${G}✓ Built — the build ran ness_entropy.py check${R}"
+    else
+        echo "${Y}✗ Build failed${R}"
+    fi
+    sleep 1
+}
+
+# Main
+trap 'echo; exit 130' INT
+
+while true; do
+    show_menu
+    read -rp "Select: " c
+    case "$c" in
+        1) do_start ;; 2) do_stop ;; 3) do_restart ;; 4) do_status ;;
+        5) do_logs ;; 6) do_health ;; 7) do_pull ;; 8) do_cleanup ;;
+        9) do_profile ;; 10) do_build_tools ;; 11) do_set_entropy ;;
+        12) container_menu ;; 13) do_doom ;; 14) do_observationary ;;
+        15) do_ness_sh ;; 16) do_console ;; 17) do_ageless ;; 18) do_onboarding ;; 19) do_doctor ;; 0|q) exit 0 ;; *) echo "Invalid"; sleep 1 ;;
+    esac
+    [ "$c" != "0" ] && [ "$c" != "q" ] && read -rp "Press Enter..."
+done

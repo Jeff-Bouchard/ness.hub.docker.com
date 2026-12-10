@@ -1,152 +1,92 @@
 #!/usr/bin/env bash
-# Ness v0.4 E2E Test Suite
-set -euo pipefail
+# e2e-test.sh — end-to-end check of the RUNNING containers stack, against the real services.
+# Nothing is started, stopped or faked here: run ./deploy-ness.sh first, then this.
+#   ./e2e-test.sh            essential stack (lbrtynet, emercoin-core, entropy, ness-suite)
+#   ./e2e-test.sh --all      also every other service defined in docker-compose.yml
+# Ports come from lib/ports.sh (466xx, never stock). Exit code = number of failures.
+set -uo pipefail
+HUB="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+cd "$HUB"
+. "$HUB/lib/ports.sh"; ness_ports_load "$HUB" || exit 1
+. "$HUB/lib/secrets.sh"; ness_secrets_load "$HUB" >/dev/null || exit 1
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-COMPOSE_FILE="$SCRIPT_DIR/docker-compose.yml"
-TEST_LOG="$SCRIPT_DIR/test-results.log"
+if docker info >/dev/null 2>&1 && docker compose version >/dev/null 2>&1; then E="docker compose"; R=docker
+elif podman info >/dev/null 2>&1; then E="podman compose"; R=podman
+else echo "[e2e] no running Docker/Podman — the native stack is checked by: ./ness-native.sh status"; exit 1; fi
 
-cyan="\033[1;36m"
-green="\033[1;32m"
-red="\033[1;31m"
-yellow="\033[1;33m"
-reset="\033[0m"
+fails=0
+pass() { printf '  \033[32mPASS\033[0m %s\n' "$*"; }
+fail() { printf '  \033[31mFAIL\033[0m %s\n' "$*"; fails=$((fails + 1)); }
+skip() { printf '  \033[33mSKIP\033[0m %s\n' "$*"; }
 
-log() {
-    echo -e "${cyan}[$(date '+%H:%M:%S')]${reset} $1" | tee -a "$TEST_LOG"
-}
+health() { $R inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$1" 2>/dev/null; }
 
-fail() {
-    echo -e "${red}[FAIL]${reset} $1" | tee -a "$TEST_LOG"
-    exit 1
-}
-
-pass() {
-    echo -e "${green}[PASS]${reset} $1" | tee -a "$TEST_LOG"
-}
-
-warn() {
-    echo -e "${yellow}[WARN]${reset} $1" | tee -a "$TEST_LOG"
-}
-
-# Test 1: Preflight checks
-log "Running preflight port checks..."
-if [ -x "$SCRIPT_DIR/resolve_port_conflicts.sh" ]; then
-    "$SCRIPT_DIR/resolve_port_conflicts.sh" || fail "Port conflicts detected"
-    pass "All ports available"
-else
-    warn "Port conflict resolver not found - skipping"
-fi
-
-# Test 2: Stack startup
-log "Starting Ness stack..."
-cd "$SCRIPT_DIR"
-docker compose -f "$COMPOSE_FILE" down --remove-orphans 2>/dev/null || true
-docker compose -f "$COMPOSE_FILE" up -d --quiet-pull
-
-# Test 3: Service health checks
-log "Waiting for services to stabilize..."
-sleep 30
-
-services=(
-    "emercoin-core:6661:tcp:Emercoin RPC"
-    "privateness:6660:tcp:Privateness RPC"
-    "dns-reverse-proxy:1053:tcp:DNS Proxy"
-    "pyuheprng-privatenesstools:5000:tcp:pyuheprng"
-    "softether-vpn:5555:tcp:SoftEther Management"
-)
-
-for service in "${services[@]}"; do
-    IFS=':' read -r container port protocol label <<< "$service"
-    
-    # Container running check
-    if ! docker ps --format '{{.Names}}' | grep -q "^${container}$"; then
-        fail "Container ${container} not running"
-    fi
-    
-    # Port connectivity check
-    if command -v nc >/dev/null 2>&1; then
-        if nc -z localhost "$port" >/dev/null 2>&1; then
-            pass "${label} port ${port} accessible"
-        else
-            fail "${label} port ${port} unreachable"
-        fi
-    else
-        warn "nc not available - skipping port ${port} check"
-    fi
+echo "[e2e] containers"
+svcs="lbrtynet emercoin-core pyuheprng-privatenesstools ness-suite"
+[ "${1:-}" = --all ] && svcs="$($E config --services 2>/dev/null | tr '\n' ' ')"
+for s in $svcs; do
+  h="$(health "$s")"
+  case "$h" in
+    healthy|running) pass "$s $h" ;;
+    "") fail "$s not created" ;;
+    *) fail "$s $h"; $R logs --tail 5 "$s" 2>&1 | sed 's/^/        /' ;;
+  esac
 done
 
-# Test 4: Emercoin RPC test
-log "Testing Emercoin RPC connectivity..."
-if docker exec emercoin-core emercoin-cli -datadir=/data getblockchaininfo >/dev/null 2>&1; then
-    pass "Emercoin RPC responding"
-else
-    warn "Emercoin RPC not responding (may be syncing)"
+echo "[e2e] Emercoin Core (real RPC, password login from inside the shared network)"
+if out="$($R exec ness-suite python -c "
+import base64,json,os,urllib.request
+u='http://127.0.0.1:'+os.environ['EMERCOIN_RPC_URL'].rsplit(':',1)[1]
+r=urllib.request.Request(u,json.dumps({'method':'getnetworkinfo','params':[],'id':1}).encode())
+r.add_header('Authorization','Basic '+base64.b64encode((os.environ['EMERCOIN_RPC_USER']+':'+os.environ['EMERCOIN_RPC_PASS']).encode()).decode())
+print(json.load(urllib.request.urlopen(r,timeout=8))['result']['subversion'])" 2>&1)"; then
+  pass "getnetworkinfo: $out on port $EMERCOIN_PORT_RPC"
+else fail "Emercoin RPC: $(echo "$out" | tail -1)"; fi
+if (exec 3<>"/dev/tcp/127.0.0.1/$EMERCOIN_PORT_P2P") 2>/dev/null; then
+  pass "Emercoin P2P accepts connections on $EMERCOIN_PORT_P2P (published by lbrtynet)"
+else fail "Emercoin P2P not reachable on $EMERCOIN_PORT_P2P"; fi
+
+echo "[e2e] entropy (UHE-PRNG + RC4OK feeder status, written by the real feeder)"
+if st="$($R exec ness-suite cat /run/nessentropy/status.json 2>/dev/null)" && [ -n "$st" ]; then
+  echo "$st" | grep -q '"level": *"seed-bound"' && pass "feeder: $(echo "$st" | tr -d '\n' | cut -c1-140)" || fail "feeder status not ok: $(echo "$st" | tr -d '\n' | cut -c1-140)"
+else fail "no /run/nessentropy/status.json yet"; fi
+
+echo "[e2e] NESS Suite console"
+# Statuses: asked from inside the suite's own network (a loopback peer), the way the box sees itself.
+# From the host, a LAN-bound console (SUITE_BIND=lan) answers statuses to LAN clients only.
+inside() { $R exec ness-suite python -c "
+import sys,urllib.request
+r=urllib.request.Request('http://127.0.0.1:'+__import__('os').environ['HTTP_PORT']+'/api/console/status')
+if len(sys.argv)>1: r.add_header('Host', sys.argv[1])
+print(urllib.request.urlopen(r,timeout=8).read().decode())" "$@" 2>/dev/null; }
+if js="$(inside)" && [ -n "$js" ]; then
+  if echo "$js" | grep -q '"emercoin":{"state":"live"'; then pass "console sees emercoin live"; else fail "console does not show emercoin live: $(echo "$js" | cut -c1-160)"; fi
+  if echo "$js" | grep -q '"entropy":{"state":"live"'; then pass "console sees entropy live"; else fail "console does not show entropy live"; fi
+else fail "console not answering inside ness-suite"; fi
+evil="$(inside evil.example)"
+if echo "$evil" | grep -q '"components":{}'; then pass "foreign Host header gets no statuses (DNS rebinding refused)"
+else fail "foreign Host header was answered with statuses"; fi
+code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 8 "$(ness_suite_url)")"
+if [ "$code" = 200 ]; then pass "published: $(ness_suite_url) serves the console (SUITE_BIND=$SUITE_BIND)"
+else fail "$(ness_suite_url) answered HTTP $code"; fi
+if [ "$SUITE_BIND" != loopback ]; then
+  st="$(curl -fsS --max-time 8 "http://$SUITE_BIND_ADDR:$SUITE_HTTP_PORT/api/console/status")"
+  # from this box the kernel NATs the call, so the peer is this box's own LAN IP (inside the subnet)
+  if echo "$st" | grep -q '"emercoin":{"state":"live"'; then pass "LAN address answers statuses to this box (its own LAN IP is in $CONSOLE_TRUST_LAN)"
+  else fail "LAN address gave this box no statuses: $(echo "$st" | cut -c1-120)"; fi
+  # another container on this host reaches the LAN address through Docker's proxy (the gateway): refused
+  img="$($R inspect -f '{{.Config.Image}}' ness-suite 2>/dev/null)"
+  if [ -n "$img" ] && oc="$($R run --rm --network bridge --entrypoint python "$img" -c "
+import urllib.request; print(urllib.request.urlopen('http://$SUITE_BIND_ADDR:$SUITE_HTTP_PORT/api/console/status',timeout=8).read().decode())" 2>/dev/null)"; then
+    if echo "$oc" | grep -q '"components":{}'; then pass "another container on this host gets no statuses"
+    else fail "another container on this host was answered with statuses"; fi
+  fi
 fi
 
-# Test 5: DNS resolution test
-log "Testing DNS resolution..."
-if command -v dig >/dev/null 2>&1; then
-    if dig @127.0.0.1 -p 1053 +short example.com >/dev/null 2>&1; then
-        pass "DNS reverse proxy resolving queries"
-    else
-        warn "DNS proxy not resolving queries"
-    fi
-else
-    warn "dig not available - skipping DNS test"
-fi
+echo "[e2e] LBRTYnet peer discovery (udp 42424, as the suite console sees it)"
+if echo "${js:-}" | grep -q '"lbrtynet":{"state":"live"'; then
+  pass "weave answers on udp 42424: $(echo "$js" | grep -o '"lbrtynet":{[^}]*}' | cut -c1-120)"
+else fail "LBRTYnet not live: $(echo "${js:-}" | grep -o '"lbrtynet":{[^}]*}')"; fi
 
-# Test 6: SoftEther management console
-log "Testing SoftEther management..."
-if docker exec softether-vpn /usr/local/vpnserver/vpncmd localhost:5555 /SERVER /CMD ServerStatusGet >/dev/null 2>&1; then
-    pass "SoftEther VPN management console accessible"
-else
-    warn "SoftEther VPN management console not responding"
-fi
-
-# Test 7: Service interdependencies
-log "Testing service interdependencies..."
-dependencies=(
-    "privateness:emercoin-core"
-    "dns-reverse-proxy:emercoin-core"
-    "pyuheprng-privatenesstools:emercoin-core"
-)
-
-for dep in "${dependencies[@]}"; do
-    IFS=':' read -r service dependency <<< "$dep"
-    if docker inspect "$service" | grep -q "$dependency"; then
-        pass "${service} depends on ${dependency}"
-    else
-        warn "${service} dependency check failed"
-    fi
-done
-
-# Test 8: Resource usage
-log "Checking resource usage..."
-docker stats --no-stream --format "table {{.Container}}\t{{.CPUPerc}}\t{{.MemUsage}}" | tee -a "$TEST_LOG"
-
-# Test 9: Volume integrity
-log "Verifying volume mounts..."
-volumes=("emercoin-data" "yggdrasil-data" "i2p-data" "skywire-data" "softether-data")
-for vol in "${volumes[@]}"; do
-    if docker volume inspect "$vol" >/dev/null 2>&1; then
-        pass "Volume ${vol} exists"
-    else
-        fail "Volume ${vol} missing"
-    fi
-done
-
-# Test 10: Network connectivity
-log "Testing network connectivity..."
-if docker network inspect ness-network >/dev/null 2>&1; then
-    pass "Ness network bridge created"
-else
-    fail "Ness network bridge missing"
-fi
-
-log "E2E test suite completed successfully!"
-echo -e "\n${green}Test Summary:${reset}"
-echo "- All critical services verified"
-echo "- Port connectivity confirmed"
-echo "- Dependencies validated"
-echo "- Logs available at: $TEST_LOG"
+echo "[e2e] $fails failure(s)"
+exit "$fails"

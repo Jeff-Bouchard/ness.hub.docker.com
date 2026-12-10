@@ -1,79 +1,181 @@
-#!/bin/bash
+#!/usr/bin/env bash
+# deploy-ness.sh — deploy the NESS essential stack: LBRTYnet, Emercoin Core, entropy (UHE-PRNG +
+# RC4OK), NESS Suite. Bash: Linux and Git Bash on Windows.
+#
+#   ./deploy-ness.sh            DO IT ALL, one command, nothing to remember:
+#                                 1. updates this clone to GitHub master (fast-forward, when safe)
+#                                 2. checks the machine and lists what it can fix (packages, venvs,
+#                                    emercoin.conf ports, Yggdrasil, Skywire, LBRTYnet, kernel flags,
+#                                    swap); asks once: Enter = fix all (sudo asks your password once)
+#                                 3. headless box: console on its LAN address; desktop: this machine only
+#                                 4. deploys: Docker/Podman if one is running, otherwise native
+#                                 5. tests what runs and prints the console address
+#   Options, only if you want something else:
+#   --yes                       fix everything without asking     --no-update   do not pull from GitHub
+#   --fix-only                  steps 1-2 only: update and fix this machine, deploy nothing
+#   --native / --docker         force native / containers (--docker with no Docker: installs it)
+#   --lan / --loopback          console on the LAN / on this machine only (remembered in .env)
+#   (--doctor is still accepted: it is what every run does now)
+#
+# Safe to run again and again over itself: every run is a repair. It makes the scripts executable,
+# strips Windows line endings, frees or moves held ports (systemctl stop / docker stop / next free
+# 466xx port), removes stale or stuck containers (volumes kept), deploys, and waits for health,
+# recreating once whatever is still unhealthy. Two runs at once: the second waits for the first.
+set -uo pipefail
+HUB="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+cd "$HUB"
 
-set -e
+MODE=auto BIND="" DOCTOR_YES=0 UPDATE=1 FIXONLY=0
+for a in "$@"; do
+  case "$a" in
+    --lan) BIND=lan ;;
+    --loopback) BIND=loopback ;;
+    --native|--docker) MODE="$a" ;;
+    --doctor|doctor|--repair|repair|--all|all) ;;   # what every run does
+    -y|--yes) DOCTOR_YES=1 ;;
+    --no-update) UPDATE=0 ;;
+    --fix-only) FIXONLY=1 ;;
+    -h|--help) sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) echo "usage: $0 [--yes] [--no-update] [--fix-only] [--native | --docker] [--lan | --loopback]"; exit 2 ;;
+  esac
+done
 
-echo "=========================================="
-echo "Deploying Ness Essential Stack"
-echo "=========================================="
-echo "Services:"
-echo "  - Emercoin Core (blockchain)"
-echo "  - pyuheprng + privatenesstools (entropy + tools)"
-echo "  - DNS Reverse Proxy (decentralized DNS)"
-echo "  - Privateness (core application)"
-echo "=========================================="
+say()  { printf '\033[1;36m[ness]\033[0m %s\n' "$*"; }
+warn() { printf '  \033[33m!\033[0m %s\n' "$*"; }
+ok()   { printf '  \033[32m✓\033[0m %s\n' "$*"; }
+die()  { printf '  \033[31m✗\033[0m %s\n' "$*"; exit 1; }
+step() { printf '\n\033[1;35m[%s/5]\033[0m \033[1m%s\033[0m\n' "$1" "$2"; }
 
-# Check if Docker is running
-if ! docker info > /dev/null 2>&1; then
-    echo "ERROR: Docker is not running"
-    exit 1
+# The last screen: where the console is. On the LAN, a QR code to open it from your phone.
+finale() {
+  local url; url="$(ness_suite_url)"
+  step 5 "NESS is up"
+  printf '\n  \033[1;32mConsole:\033[0m  \033[1m%s\033[0m\n' "$url"
+  if [ "${SUITE_BIND:-loopback}" != loopback ]; then
+    if command -v qrencode >/dev/null 2>&1; then
+      echo "  Scan it with a phone or laptop on the same network:"; echo
+      qrencode -t ANSIUTF8 -m 2 "$url" | sed 's/^/    /'
+    else echo "  Open it from any phone or laptop on the same network."; fi
+  else
+    echo "  Open it in a browser on this machine. Headless box? ./deploy-ness.sh --lan puts it on your LAN."
+  fi
+  echo
+  if [ -n "$(ness_skywire_bin)" ]; then
+    echo "  From anywhere: open the console, card \"From anywhere\", Pair my phone. Your phone joins over"
+    echo "  Skywire as this node's owner: no port forwarding, no account, nothing to install."
+  fi
+  echo "  Every day:  ./menu      Something off?  ./deploy-ness.sh   (same command: it repairs)"
+  echo
+}
+
+. "$HUB/lib/ports.sh"  || die "lib/ports.sh missing — is this the whole hub?"
+. "$HUB/lib/repair.sh" || die "lib/repair.sh missing — is this the whole hub?"
+. "$HUB/lib/secrets.sh" || die "lib/secrets.sh missing — is this the whole hub?"
+. "$HUB/lib/doctor.sh" || die "lib/doctor.sh missing — is this the whole hub?"
+
+if [ "$UPDATE" = 1 ] && [ -z "${NESS_HUB_UPDATED:-}" ]; then
+  step 1 "updating the hub from GitHub (master)"
+  ness_hub_update "$HUB"
+  if [ $? = 10 ]; then ness_fix_files "$HUB"; export NESS_HUB_UPDATED=1; exec bash "$HUB/deploy-ness.sh" "$@"; fi
 fi
+ness_lock "$HUB" || exit 1
+ness_fix_files "$HUB"
+[ -n "$BIND" ] && ness_env_set "$HUB" SUITE_BIND "$BIND"
+ness_bind_auto "$HUB"
 
-# Check if docker-compose is available
-if ! command -v docker-compose &> /dev/null; then
-    echo "ERROR: docker-compose is not installed"
-    exit 1
-fi
-
-# Check for GRUB/cmdline configuration
-echo "Checking entropy configuration..."
-if grep -q "random.trust_cpu=off" /proc/cmdline 2>/dev/null; then
-    echo "✓ Entropy protections enabled"
-else
-    echo "⚠ WARNING: Entropy protections not configured"
-    echo ""
-    echo "For production, configure GRUB/cmdline:"
-    echo ""
-    if [ -f /boot/cmdline.txt ]; then
-        echo "  # Raspberry Pi - edit /boot/cmdline.txt"
-        echo "  sudo nano /boot/cmdline.txt"
-        echo "  # Add: random.trust_cpu=off random.trust_bootloader=off"
-    else
-        echo "  # Standard Linux - edit /etc/default/grub"
-        echo "  sudo nano /etc/default/grub"
-        echo "  # Add: GRUB_CMDLINE_LINUX=\"random.trust_cpu=off random.trust_bootloader=off\""
-        echo "  sudo update-grub"
+E="" RT=""        # compose command, and the engine CLI (docker | podman), maybe behind sudo
+engine() {
+  local pre=""
+  if command -v docker >/dev/null 2>&1; then
+    if ! docker info >/dev/null 2>&1; then
+      # not in the docker group yet (the doctor adds you; it takes effect at next login): use sudo meanwhile
+      if ness_sudo docker info >/dev/null 2>&1; then pre="sudo"; fi
     fi
-    echo ""
-    read -p "Continue anyway? (y/N) " -n 1 -r
-    echo
-    if [[ ! $REPLY =~ ^[Yy]$ ]]; then
-        exit 1
+    if [ -n "$pre" ] || docker info >/dev/null 2>&1; then
+      RT="${pre:+$pre }docker"
+      if $RT compose version >/dev/null 2>&1; then E="$RT compose"; return 0; fi
+      if command -v docker-compose >/dev/null 2>&1; then E="${pre:+$pre }docker-compose"; return 0; fi
+      warn "Docker runs but has no compose plugin (Debian/Raspberry Pi OS: sudo apt install docker-compose-plugin)"
     fi
-fi
+  fi
+  if command -v podman >/dev/null 2>&1 && podman info >/dev/null 2>&1; then
+    RT=podman
+    if command -v podman-compose >/dev/null 2>&1; then E="podman-compose"; return 0; fi
+    if podman compose version >/dev/null 2>&1; then E="podman compose"; return 0; fi
+  fi
+  return 1
+}
 
-# Deploy the stack
-echo ""
-echo "Deploying Ness stack..."
-docker-compose -f docker-compose.ness.yml up -d
+why_no_engine() {
+  if [ "$MODE" = auto ]; then say "no Docker/Podman running here — deploying natively (that is the default without one)"; return; fi
+  if command -v docker >/dev/null 2>&1; then warn "Docker is installed but not running (./deploy-ness.sh --docker starts it)"
+  elif command -v podman >/dev/null 2>&1; then warn "Podman is installed but not answering"
+  else warn "no Docker or Podman on this machine (./deploy-ness.sh --docker installs it)"; fi
+}
 
-echo ""
-echo "=========================================="
-echo "Deployment complete!"
-echo "=========================================="
-echo ""
-echo "Services running:"
-docker-compose -f docker-compose.ness.yml ps
-echo ""
-echo "Health checks:"
-echo "  Emercoin Core:  http://localhost:6662"
-echo "  pyuheprng:      http://localhost:5000/health"
-echo "  privatenesstools: http://localhost:8888/health"
-echo "  DNS Proxy:      http://localhost:8053"
-echo "  Privateness:    http://localhost:8080"
-echo ""
-echo "Check entropy:"
-echo "  cat /proc/sys/kernel/random/entropy_avail"
-echo ""
-echo "View logs:"
-echo "  docker-compose -f docker-compose.ness.yml logs -f"
-echo "=========================================="
+
+native() {
+  say "deploying natively (no containers) with ./ness-native.sh"
+  ness_ports_load "$HUB" || die "fix the ports above in .env, then rerun"
+  bash "$HUB/ness-native.sh" up; local rc=$?
+  step 4 "checking what runs"
+  bash "$HUB/ness-native.sh" status
+  ness_bind_load "$HUB" >/dev/null 2>&1
+  [ "$rc" = 0 ] && finale || warn "some parts did not start (above); run ./deploy-ness.sh again — it repairs"
+  exit "$rc"
+}
+
+CORE=(lbrtynet emercoin-core pyuheprng-privatenesstools ness-suite)
+
+containers() {
+  ness_secrets_load "$HUB" || die "could not prepare the RPC secrets in .env"
+  ness_ports_load "$HUB" || die "fix the ports above in .env, then rerun"
+  say "repair: containers left by older deploys, or stuck"
+  ness_containers_repair "$RT"
+  say "repair: host ports (466xx)"
+  if ! ness_ports_resolve_all "$RT"; then
+    die "a port could not be freed or moved (above); nothing deployed"
+  fi
+  ness_ports_load "$HUB" >/dev/null 2>&1   # pick up any port that moved
+  say "deploying with $E: ${CORE[*]}"
+  say "images are built on this machine from the hub's Dockerfiles (first time: several minutes;"
+  say "  32-bit ARM builds Emercoin from source — hours on a Pi 3B)"
+  # --remove-orphans: drops containers of services no longer in the stack (softether-vpn)
+  if ! $E up -d --build --remove-orphans "${CORE[@]}"; then
+    warn "compose up failed — repairing once more and retrying"
+    ness_containers_repair "$RT"; ness_ports_resolve_all "$RT" >/dev/null 2>&1; ness_ports_load "$HUB" >/dev/null 2>&1
+    $E up -d --build --remove-orphans "${CORE[@]}" || die "compose up failed twice — the error is above; run ./deploy-ness.sh again (it repairs)"
+  fi
+  say "waiting for the stack to be healthy"
+  local left
+  if ! left="$(ness_wait_healthy "$RT" 300 "${CORE[@]}")"; then
+    warn "not healthy yet:$left — recreating them once"
+    # shellcheck disable=SC2086
+    $E up -d --force-recreate --no-deps $left
+    if ! left="$(ness_wait_healthy "$RT" 300 "${CORE[@]}")"; then
+      for s in $left; do warn "$s, last log lines:"; $RT logs --tail 8 "$s" 2>&1 | sed 's/^/      /'; done
+      $E ps "${CORE[@]}"
+      die "still not healthy:$left — run ./deploy-ness.sh again (it repairs)"
+    fi
+  fi
+  $E ps "${CORE[@]}"
+  ok "stack healthy"
+  step 4 "end-to-end test against the running stack"
+  bash "$HUB/e2e-test.sh" || die "end-to-end test failed (above)"
+  finale
+}
+
+ness_ports_load "$HUB" >/dev/null 2>&1 || true
+step 2 "checking this machine"
+doctor_scan
+doctor_fix
+ness_fix_files "$HUB"
+if [ "$FIXONLY" = 1 ]; then ok "machine checked (--fix-only: nothing deployed)"; exit 0; fi
+step 3 "deploying"
+case "$MODE" in
+  --native) native ;;
+  --docker)
+    if engine; then containers; else why_no_engine; die "nothing deployed. Native instead: ./deploy-ness.sh --native"; fi ;;
+  auto)
+    if engine; then containers; else why_no_engine; native; fi ;;
+esac

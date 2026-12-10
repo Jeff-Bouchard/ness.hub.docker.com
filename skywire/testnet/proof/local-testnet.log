@@ -1,0 +1,23 @@
+binary: skywire v1.3.108-0-b6e3b2a45950  (this binary)
+== seed: generate (whole deployment embedded)
+seed pk: 03589e63d26a44a72a59040bedbe30ce9545f465eb912d5eebd2ec300117ffde24
+  dmsg-discovery       running=True
+  setup-node           running=True
+  transport-setup      running=True
+  transport-discovery  running=True
+  route-finder         running=True
+  service-discovery    running=True
+  address-resolver     running=True
+== node1: generate from the seed export
+node1 pk: 03fa9b02175b08f01242f8d7ad75d085b4033f971c6d088283a86470c40ea823eb
+== checks
+  [checked, ok]     node1 registered in the seed's dmsg discovery
+[2026-11-07T23:47:28.6648-05:00] INFO [skywire-cli]: Established dmsg transport to 03589e63d26a44a72a59040bedbe30ce9545f465eb912d5eebd2ec300117ffde24
+  [checked, ok]     dmsg transport node1 -> seed
+  seed sees:
+    type     id                                       remote_pk                                                              mode     label
+    dmsg     ce7efe24-7019-0630-a20b-ff531532b1cd     03fa9b02175b08f01242f8d7ad75d085b4033f971c6d088283a86470c40ea823eb     in       skycoin
+    Dialing ping to 03589e63d26a44a72a59040bedbe30ce9545f465eb912d5eebd2ec300117ffde24...
+    Route setup: 9.21 ms
+    Ping 1: 0.67 ms | Speed: 2985.320 KB/s
+stop with: /tmp/claude-0/-home-claude/48b822da-0648-5a5e-8972-2d12678d5dc5/scratchpad/pkg/ness-skywire-testnet/scripts/local-testnet.sh stop /tmp/claude-0/-home-claude/48b822da-0648-5a5e-8972-2d12678d5dc5/scratchpad/lt

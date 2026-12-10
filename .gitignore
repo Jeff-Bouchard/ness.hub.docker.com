@@ -1,2 +1,18 @@
 .env
-resolve_port_conflicts.bat  # Removed Windows version
+.ness-secrets.env
+.git-push/
+.env.before-466xx
+full-e2e.log
+test-results.log
+.ness-deploy.lock/
+
+# written by the menu with the generated SSH admin password: never in git
+.ssh-admin.env
+
+# built SD card images
+pi-image/out/
+
+# who may use this node over Skywire (owners, guests, pending pairing codes)
+ness-suite/mesh_peers.json
+ness-suite/mesh_peers.tmp
+privateness/build/

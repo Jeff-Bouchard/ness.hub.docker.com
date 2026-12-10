@@ -1,0 +1,432 @@
+diff --git a/NessKeys/KeyManager.py b/NessKeys/KeyManager.py
+index ad17db0..bd9fa90 100644
+--- a/NessKeys/KeyManager.py
++++ b/NessKeys/KeyManager.py
+@@ -1,4 +1,5 @@
+ import math
++import hashlib
+ import random
+ import time
+ import os
+@@ -40,6 +41,8 @@ import NessKeys.interfaces.NessKey as NessKey
+ import NessKeys.interfaces.Cryptor as Cryptor
+ import uuid
+ import NessKeys.Prng as prng
++from nessentropy import entropy as NessEntropy
++from nessentropy.legacy_prng import key_from_seed_legacy
+ from NessKeys.CryptorMaker import CryptorMaker
+ from NessKeys.PasswordCryptor import PasswordCryptor
+ from NessKeys.TextCryptor import TextCryptor
+@@ -63,6 +66,14 @@ class KeyManager:
+ 
+     output = True
+ 
++    # Optional callable(n) -> bytes backed by a node's /prng service. Its
++    # bytes are MIXED into the accumulator, never trusted as sole author of
++    # a key. A node that will not answer is a reported zero, not a faked one.
++    node_prng = None
++
++    # (receipt, witness) for the most recent seed this manager produced.
++    last_attestation = None
++
+     def __init__(self, storage: Storage, key_maker: KeyMaker):
+         self.__storage = storage
+         self.__key_maker = key_maker
+@@ -934,8 +945,12 @@ class KeyManager:
+         return {'private': private_list, 'public': public_list, 'verify': verify_list, 'current': 0}
+ 
+     def __keypair_seed(self, seed: bytes):
+-        SK = SigningKey(seed)
+-        signing_key = SK.generate()
++        # SigningKey.generate() is a @classmethod returning
++        # cls(random(crypto_sign_SEEDBYTES)). It ignores both SK and seed, so
++        # the seed built above was constructed and thrown away. Every key was
++        # a fresh libsodium key -- safe, but the entropy suite was doing
++        # nothing. Construct from the seed instead.
++        signing_key = SigningKey(seed)
+         signing__key = signing_key.encode(encoder=Base64Encoder).decode('utf-8')
+         private_key = PrivateKey(b64decode(signing__key))
+         verify__key = signing_key.verify_key.encode(encoder=Base64Encoder).decode('utf-8')
+@@ -944,43 +959,80 @@ class KeyManager:
+         return [signing__key, verify__key, public__key]
+ 
+     def __generate_seed(self, entropy: int, len: int = 32):
+-        generator = prng.UhePrng()
++        """Key material from the UHE-PRNG + RC4OK suite.
++
++        <Entropy level> is the round count and it now does something. Each
++        round: read os.urandom, inject it into RC4OK, fold RC4OK output into
++        the UHE-PRNG, and fold BOTH into an unconditional SHA3-512
++        accumulator. The returned seed is bound to both stream digests, so it
++        could not have been produced without running both generators -- which
++        is what makes the printed indicator a check and not a progress bar.
++        """
++        seed, receipt, witness = NessEntropy.generate_seed(
++            nbytes=len,
++            rounds=entropy,
++            node_prng=self.node_prng,
++            progress=(lambda i, n: print('+', end=' ', flush=True)) if self.output else None,
++        )
++
++        self.last_attestation = (receipt, witness)
+ 
+-        for i in range (0, entropy):
+-            rand = b64encode(os.urandom(1024)).decode('utf-8')
+-            # with open('/dev/random', 'rb') as file:
+-            #     rand = b64encode(file.read(1024)).decode('utf-8')
+-            #     file.close()
++        if self.output:
++            print("")
++            print(NessEntropy.format_indicator(
++                NessEntropy.verify(receipt, witness, seed)))
+ 
+-            generator.add_entropy(rand, str(uuid.getnode()))
++        return seed
+ 
+-            if self.output:
+-                print('+', end = " ", flush = True)
++    def __generate_number_seed(self, entropy: int, modulus: int = 100, count: int = 25):
++        """`count` UNBIASED values in [0, modulus) from the suite.
+ 
++        These become the backup mnemonic. Unlike the signing keys they were
++        never rescued by libsodium: before this fix they came straight out of
++        a Mersenne-Twister-seeded UHE-PRNG with a dead state slot and a no-op
++        add_entropy, via float scaling. Rejection sampling below, so a word
++        list whose length is not a power of two is still uniform.
+ 
+-        if self.output:
+-            print("")
+-        
+-        return generator.string(len).encode(encoding = 'utf-8')
++        (The parameter was named `len` and shadowed the builtin; renamed.
++        Both call sites pass it positionally.)
++        """
++        if modulus < 2:
++            return [0] * count
+ 
+-    def __generate_number_seed(self, entropy: int, len: int = 100, count: int = 25):
+-        generator = prng.UhePrng()
++        width = max(1, (modulus - 1).bit_length())
++        nbytes = (width + 7) // 8
++        mask = (1 << width) - 1
++        limit = (1 << width) - ((1 << width) % modulus)
+ 
+-        for i in range (0, entropy):
+-            rand = b64encode(os.urandom(1024)).decode('utf-8')
+-            # with open('/dev/random', 'rb') as file:
+-            #     rand = b64encode(file.read(1024)).decode('utf-8')
+-            #     file.close()
++        need = count * nbytes * 4 + 64
++        pool, receipt, witness = NessEntropy.generate_seed(
++            nbytes=need,
++            rounds=entropy,
++            node_prng=self.node_prng,
++            progress=(lambda i, n: print('+', end=' ', flush=True)) if self.output else None,
++        )
+ 
+-            generator.add_entropy(rand, str(uuid.getnode()))
+-
+-            if self.output:
+-                print('+', end = " ", flush = True)
++        self.last_attestation = (receipt, witness)
+ 
+         if self.output:
+             print("")
+-        
+-        return generator.numbers(len, count)
++            print(NessEntropy.format_indicator(
++                NessEntropy.verify(receipt, witness, pool)))
++
++        numbers = []
++        pos = 0
++        while True:
++            while pos + nbytes <= len(pool):
++                v = int.from_bytes(pool[pos:pos + nbytes], 'big') & mask
++                pos += nbytes
++                if v < limit:
++                    numbers.append(v % modulus)
++                    if len(numbers) == count:
++                        return numbers
++            # Rejection ate the pool: extend it deterministically from itself
++            # rather than silently reusing bytes.
++            pool = hashlib.shake_256(b'ness/number-seed/refill/v1' + pool).digest(need)
++            pos = 0
+ 
+     def generate_word_seed(self, entropy: int, count: int = 25):
+         filename = os.path.dirname(__file__) + "/../data/words"
+@@ -1017,17 +1069,20 @@ class KeyManager:
+         return w
+ 
+     def KeyFromSeed(self, seed: str):
+-        generator = prng.UhePrng()
+-
+-        generator.seed = seed
+-        numbers = generator.generate(255, 17)
+-
+-        b = b''
+-
+-        for num in numbers:
+-            b += num.to_bytes(1)
+-
+-        return b64encode(b).decode(encoding = 'utf-8')
++        """Backup key from the mnemonic. Byte-identical to the pre-fix path.
++
++        Deliberately NOT modernised with the rest:
++          * every backup ever made was encrypted with this derivation;
++          * since commit e12deee (2025-05-27) the in-repo version raised
++            NameError: b64encode, because generate() gained a b64encode call
++            that was never imported. This path has been dead, not weak.
++            Restoring it IS the fix.
++
++        A backup's strength lives in the 25 words, and those now come from
++        the suite. To strengthen the derivation later, add a version marker
++        to the BackupKey file -- do not silently change this function.
++        """
++        return key_from_seed_legacy(seed)
+ 
+     def initSettings(self):
+         key = SettingsKey()
+diff --git a/NessKeys/Prng.py b/NessKeys/Prng.py
+index e1b9a64..2124c29 100644
+--- a/NessKeys/Prng.py
++++ b/NessKeys/Prng.py
+@@ -1,213 +1,26 @@
+-'''
+-    ============================================================================
+-									Gibson Research Corporation
+-				UHEPRNG - Ultra High Entropy Pseudo-Random Number Generator
+-	============================================================================
+-	LICENSE AND COPYRIGHT:  THIS CODE IS HEREBY RELEASED INTO THE PUBLIC DOMAIN
+-	Gibson Research Corporation releases and disclaims ALL RIGHTS AND TITLE IN
+-	THIS CODE OR ANY DERIVATIVES. Anyone may be freely use it for any purpose.
+-	============================================================================
+-	This is GRC's cryptographically strong PRNG (pseudo-random number generator)
+-	for JavaScript. It is driven by 1536 bits of entropy, stored in an array of
+-	48, 32-bit JavaScript variables.  Since many applications of this generator,
+-	including ours with the "Off The Grid" Latin Square generator, may require
+-	the deteriministic re-generation of a sequence of PRNs, this PRNG's initial
+-	entropic state can be read and written as a static whole, and incrementally
+-	evolved by pouring new source entropy into the generator's internal state.
+-	----------------------------------------------------------------------------
+-	ENDLESS THANKS are due Johannes Baagoe for his careful development of highly
+-	robust JavaScript implementations of JS PRNGs.  This work was based upon his
+-	JavaScript "Alea" PRNG which is based upon the extremely robust Multiply-
+-	With-Carry (MWC) PRNG invented by George Marsaglia. MWC Algorithm References:
+-	http://www.GRC.com/otg/Marsaglia_PRNGs.pdf
+-	http://www.GRC.com/otg/Marsaglia_MWC_Generators.pdf
+-	----------------------------------------------------------------------------
+-	The quality of this algorithm's pseudo-random numbers have been verified by
+-	multiple independent researchers. It handily passes the fermilab.ch tests as
+-	well as the "diehard" and "dieharder" test suites.  For individuals wishing
+-	to further verify the quality of this algorithm's pseudo-random numbers, a
+-	256-megabyte file of this algorithm's output may be downloaded from GRC.com,
+-	and a Microsoft Windows scripting host (WSH) version of this algorithm may be
+-	downloaded and run from the Windows command uuid to generate unique files
+-	of any size:
+-	The Fermilab "ENT" tests: http://fourmilab.ch/random/
+-	The 256-megabyte sample PRN file at GRC: https://www.GRC.com/otg/uheprng.bin
+-	The Windows scripting host version: https://www.GRC.com/otg/wsh-uheprng.js
+-	----------------------------------------------------------------------------
+-	Qualifying MWC multipliers are: 187884, 686118, 898134, 1104375, 1250205,
+-	1460910 and 1768863. (We use the largest one that's < 2^21)
+-	============================================================================
+-'''
+-import math
+-import random
+-import time
+-import re
+-import os
+-
+-class UhePrng:
+-
+-	o = 48
+-	c = 1
+-	p = 0
+-	s = [0] * 48
+-
+-	n = 0xefc8249d
+-
+-	seed = ''
+-
+-	def __init__(self):
+-		for i in range(0, self.o - 1):
+-			self.s[i] = self.mash(random.random())
+-		return
+-
+-	def raw_prng(self):
+-		if self.p >= self.o:
+-			self.p = 0
+-
+-		t = 1768863 * self.s[self.p] + self.c * 2.3283064365386963e-10  # 2 ^ -32
+-		self.c = int(t)
+-		self.s[self.p] = t - self.c
+-		result = self.s[self.p]
+-		self.p += 1
+-
+-		return result
+-
+-	def random(self, rng: int):
+-		# 2^-53
+-		if rng == 0:
+-			return self.raw_prng() + (self.raw_prng() * 0x200000) * 1.1102230246251565e-16
+-		else:
+-			return math.floor(rng * (self.raw_prng() + (self.raw_prng() * 0x200000) * 1.1102230246251565e-16))
+-
+-	def string(self, count: int):
+-		s = ''
+-		for i in range(0, count):
+-			# ValueError: chr() arg not in range(0x110000)
+-			s += chr( (33 + self.random(94)) % 0x110000 )
+-
+-		self.seed = s
+-		return s
+-
+-	def numbers(self, len: int, count: int):
+-		n = []
+-		for i in range(0, count):
+-			n.append(self.random(len))
+-
+-		return n
+-
+-	'''
+-		this PRIVATE "hash" function is used to evolve the generator's internal
+-		entropy state. It is also called by the EXPORTED addEntropy() function
+-		which is used to pour entropy into the PRNG.
+-	'''
+-	def hash(self, *arguments):
+-		for i in range(0, len(arguments) - 1):
+-			for j in range(0, self.o - 1):
+-				self.s[j] -= self.mash(arguments[i]);
+-				if self.s[j] < 0:
+-					self.s[j] += 1
+-
+-	'''
+-		if we want to provide a deterministic startup context for our PRNG,
+-		but without directly setting the internal state variables, this allows
+-		us to initialize the mash hash and PRNG's internal state before providing
+-		some hashing input
+-	'''
+-	def init_state(self):
+-		self.mash(0)  # pass a null arg to force mash hash to init
+-		for i in range(0, self.o - 1):
+-			self.s[i] = self.mash(ord(' '))  # fill the array with initial mash hash values
+-		self.c = 1  # init our multiply-with-carry carry
+-		self.p = self.o  # init our phase
+-		pass
+-
+-	'''
+-		this EXPORTED "clean string" function removes leading and trailing spaces and non-printing
+-		control characters, including any embedded carriage-return (CR) and line-feed (LF) characters,
+-		from any string it is handed. this is also used by the 'hashstring' function (below) to help
+-		users always obtain the same EFFECTIVE uheprng seeding key.
+-	'''
+-	def clean_string(self, instr: str):
+-		replace = {
+-			"/(^ *)|( *$)/gi": '',  # remove any/all leading spaces
+-			"/[\x00-\x1F]/gi": '',  # remove any/all control characters
+-			"/\n /": "\n",   # remove any/all trailing spaces
+-		}
+-
+-		instr = instr.strip()
+-		for pat, repl in replace.items():
+-			instr = re.sub(pat, repl, instr, 0, re.U)
+-
+-		return instr  # return the cleaned up result
+-
+-	'''
+-		this EXPORTED "hash string" function hashes the provided character string after first removing
+-		any leading or trailing spaces and ignoring any embedded carriage returns (CR) or Line Feeds (LF)
+-	'''
+-	def hash_string(self, instr: str):
+-			instr = self.clean_string(instr)
+-			self.mash(instr)  # use the string to evolve the 'mash' state
+-			for i in range(0, len(instr) - 1):  # scan through the characters in our string
+-				k = ord(instr[i])  # get the character code at the location
+-				for j in range(0, self.o - 1):  # "mash" it into the UHEPRNG state
+-					self.s[j] -= self.mash(k)
+-					if self.s[j] < 0:
+-						self.s[j] += 1
+-
+-	'''
+-		this handy exported function is used to add entropy to our uheprng at any time
+-	'''
+-	def add_entropy(self, *arguments):
+-		args = []
+-		for i in range(0, len(arguments) - 1):
+-			args.append(arguments[i])
+-
+-		self.hash(str(time.time()) + ' ' + ''.join(args) + str(random.random()))
+-
+-	def generate(self, rng: int, count: int):
+-		result = []
+-		self.init_state()  # init the PRNG and its private hash function
+-		self.hash_string(self.seed)
+-
+-		# with the PRNG initialized into a known starting state by the provided SeedKey
+-		# we now pull the requested number of pseudo-random numbers from our the generator
+-		# file = open('/dev/random', 'rb')
+-
+-		for i in range(0, count - 1):
+-			# rand = file.read(1024)
+-			rand = b64encode(os.urandom(1024)).decode('utf-8')
+-
+-			self.add_entropy(rand)
+-
+-			result.append(self.random(rng))
+-
+-		# file.close()
+-
+-		return result
+-
+-	'''
+-		============================================================================
+-		This is based upon Johannes Baagoe's carefully designed and efficient hash
+-		function for use with JavaScript.  It has a proven "avalanche" effect such
+-		that every bit of the input affects every bit of the output 50% of the time,
+-		which is good.	See: http://baagoe.com/en/RandomMusings/hash/avalanche.xhtml
+-		============================================================================
+-	'''
+-	def mash(self, data: int):
+-		if data == 0:
+-			self.n = 0xefc8249d
+-		else:
+-			data = str(data)
+-
+-			for i in range(0, len(data) - 1):
+-				self.n += ord(data[i])
+-
+-				h = 0.02519603282416938 * self.n
+-				self.n = int(h)
+-				h -= self.n
+-				h *= self.n
+-				self.n = int(h)
+-				h -= self.n
+-				self.n += h * 0x100000000  # 2 ^ 32
+-
+-		return int(self.n) * 2.3283064365386963e-10;  # 2 ^ -32
++"""
++NessKeys.Prng — compatibility shim.
++
++The UHE-PRNG implementation now lives in the vendored `nessentropy` package
++so pyuheprng and PrivatenessTools share ONE copy with ONE set of
++known-answer tests. This module keeps `import NessKeys.Prng as prng;
++prng.UhePrng()` working for existing callers.
++
++Existing call sites keep working, with corrected behaviour:
++  * `s`, `c`, `p`, `n`, `seed` are per-instance, not class-level
++  * all 48 state slots are seeded (s[47] was left at 0.0 and read every cycle)
++  * hash / hash_string / mash / init_state loop over the whole input
++    (five `range(0, len(x) - 1)` off-by-ones from the JavaScript port)
++  * add_entropy actually reaches the state
++  * the constructor seeds from os.urandom, not Mersenne Twister
++  * generate() is deterministic again; generate_live() is the mixing variant
++
++For key material do NOT drive this class directly -- use
++`nessentropy.entropy.generate_seed`, which runs it alongside RC4OK over an
++unconditional SHA3-512 accumulator and returns a checkable attestation.
++"""
++
++from nessentropy.prng import UhePrng           # noqa: F401
++from nessentropy.legacy_prng import LegacyUhePrng, key_from_seed_legacy   # noqa: F401
++
++__all__ = ["UhePrng", "LegacyUhePrng", "key_from_seed_legacy"]

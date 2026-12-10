@@ -1,0 +1,40 @@
+# NESS without Docker
+
+    ./ness-native.sh up        # install (verified) + start
+    ./ness-native.sh status
+    ./ness-native.sh stop
+    ./menu                     # with no Docker/Podman running, the menu switches to native mode
+    ./deploy-ness.sh           # Docker/Podman if running, otherwise native
+
+Bash: Linux (x86_64, aarch64) and Git Bash on Windows 64-bit. Everything under `~/.ness`
+(`NESS_HOME`), nothing as root.
+
+| Component | Native source | Check |
+|---|---|---|
+| Emercoin Core 0.8.6 | official `v0.8.6emc` release (Linux x86_64/aarch64 tar.gz, Windows win64 zip) | SHA-256 pinned from the release's SHA256SUMS |
+| Entropy UHE-PRNG + RC4OK | NESS-Network/PyUHEPRNG `9039965`, NESS-Network/PrivatenessTools `66ded9e` + hub patch | `ness_entropy.py check` must pass, or the feeder is not installed |
+| NESS Suite | `ness-suite/` (its own `.venv`) | console on 127.0.0.1:46601 (`SUITE_HTTP_PORT`, lib/ports.sh) |
+
+**Your own node first.** If your node already answers on the RPC port your `emercoin.conf` sets (emercoin-qt or emercoind),
+it is used as is and `stop` never touches it. The data dir is your usual one (`~/.emercoin`,
+`%APPDATA%\Emercoin`), so an existing wallet and chain are reused. The entropy feeder logs in with
+the node's cookie, or with `rpcuser`/`rpcpassword` read from that `emercoin.conf`.
+
+**Windows:** there is no `/dev/random` to feed; the feeder still runs its seed-bound cycles and its
+status says the sink is unavailable. macOS: Emercoin publishes no 0.8.6 binary — reported as not found.
+
+## The rest of the floor, natively (their own installers)
+- **Skywire** — Skycoin's packages/installer: https://github.com/skycoin/skywire (`skywire-visor`).
+- **Yggdrasil** — official packages: https://yggdrasil-network.github.io/installation.html
+- **LBRTYnet** — `sudo lbrtynet/lbrtynet-setup.sh install` builds weave + the peerd blade from Rat's
+  sources with his makefiles (no Docker); `./lbrtynet/lbrtynet-setup.sh doctor` reports first.
+
+`./ness-native.sh status` and the menu show each of them as found or "not found".
+
+**Ports.** A fresh install writes `rpcport=46662` and `port=46661` into a new `emercoin.conf` and runs the
+suite on 46601 (all from `lib/ports.sh`, never stock ports). An existing `emercoin.conf` is never rewritten:
+if it sets no `rpcport`, your node is on the stock 6662 and `install` tells you to add `rpcport=` and `port=`.
+If another program holds the suite's port, `start` names it instead of claiming the suite is running.
+
+**Headless box.** `SUITE_BIND=lan` in `.env` (or `./deploy-ness.sh --lan`) runs the suite on the box's
+private LAN address instead of 127.0.0.1; browse to it from another machine on the LAN.

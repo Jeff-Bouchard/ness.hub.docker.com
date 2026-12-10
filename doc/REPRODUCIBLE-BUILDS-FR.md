@@ -130,7 +130,7 @@ ENV SOURCE_DATE_EPOCH=1609459200
 ENV LANG=C.UTF-8
 ENV LC_ALL=C.UTF-8
 
-ARG EMERCOIN_VERSION=0.8.5
+ARG EMERCOIN_VERSION=0.8.6
 RUN wget https://github.com/emercoin/emercoin/releases/download/v${EMERCOIN_VERSION}/emercoin-${EMERCOIN_VERSION}-x86_64-linux-gnu.tar.gz
 RUN echo "expected_sha256_hash  emercoin-${EMERCOIN_VERSION}-x86_64-linux-gnu.tar.gz" | sha256sum -c
 
@@ -158,7 +158,7 @@ Le manifeste est signé et publié via Emercoin (NVS) :
 ```bash
 emercoin-cli signmessage <address> "$(cat emercoin.manifest)"
 
-emercoin-cli name_new "ness:manifest:emercoin:0.8.5" \
+emercoin-cli name_new "ness:manifest:emercoin:0.8.6" \
   '{"hash":"abc123...","signature":"xyz789...","timestamp":1609459200}'
 ```
 
@@ -170,7 +170,7 @@ Chaque nœud vérifie au démarrage que son binaire correspond au hash publié 
 #!/bin/bash
 # verify-node.sh
 
-EXPECTED_HASH=$(emercoin-cli name_show "ness:manifest:emercoin:0.8.5" | jq -r '.hash')
+EXPECTED_HASH=$(emercoin-cli name_show "ness:manifest:emercoin:0.8.6" | jq -r '.hash')
 ACTUAL_HASH=$(sha256sum /usr/local/bin/emercoind | cut -d' ' -f1)
 
 if [ "$EXPECTED_HASH" != "$ACTUAL_HASH" ]; then
@@ -190,9 +190,9 @@ Les nœuds refusent les pairs qui ne présentent pas le bon hash (ou une signatu
 Chaque architecture a son propre manifeste :
 
 ```text
-ness:manifest:emercoin:0.8.5:amd64   → hash: abc123...
-ness:manifest:emercoin:0.8.5:arm64   → hash: def456...
-ness:manifest:emercoin:0.8.5:armv7   → hash: 789xyz...
+ness:manifest:emercoin:0.8.6:amd64   → hash: abc123...
+ness:manifest:emercoin:0.8.6:arm64   → hash: def456...
+ness:manifest:emercoin:0.8.6:armv7   → hash: 789xyz...
 ```
 
 Les nœuds comparent leur binaire au manifeste correspondant à leur architecture.
@@ -207,7 +207,7 @@ Au lieu de déployer via `image: repo:tag` (tag mutable), on fixe les stacks ave
 services:
   emercoin-core:
     # Mauvais : tag mutable
-    image: ness-network/emercoin-core:0.8.5
+    image: ness-network/emercoin-core:0.8.6
 
     # Bon : digest immuable
     image: ness-network/emercoin-core@sha256:abc123def456...

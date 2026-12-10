@@ -1,0 +1,640 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NESS Observationary // touch reality</title>
+<style>
+:root{
+  --bg:#07130f; --panel:#0d1c16; --panel2:#11231b; --border:#285442;
+  --text:#edf9f3; --muted:#afd3c2; --green:#72e6a6; --blue:#8ad2f4;
+  --warn:#ffb454; --red:#ff6f7d; --gold:#ffe36e;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,"Liberation Mono","Courier New",monospace;
+  --ui:Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+}
+*{box-sizing:border-box}
+html,body{margin:0;min-height:100%;background:radial-gradient(circle at 50% -20%,#173b2b 0,var(--bg) 44%);color:var(--text);font-family:var(--ui)}
+body{font-size:20px;line-height:1.55}
+a{color:var(--green)}
+button,input{font:inherit}
+.wrap{max-width:1550px;margin:0 auto;padding:20px}
+.top{display:grid;grid-template-columns:1.25fr .75fr;gap:18px;margin-bottom:18px}
+@media (max-width:1000px){.top{grid-template-columns:1fr}}
+.card,.panel{background:linear-gradient(180deg,var(--panel),var(--panel2));border:1px solid var(--border);border-radius:32px;box-shadow:0 14px 45px rgba(0,0,0,.18)}
+.card{padding:20px}
+.kicker{font:700 14px var(--mono);letter-spacing:.18em;text-transform:uppercase;color:var(--muted);margin-bottom:9px}
+h1{margin:0 0 10px;font-size:40px;line-height:1.08}
+.lede{color:var(--muted);max-width:62rem;font-size:20px}
+.topline{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}
+.pill{appearance:none;display:inline-flex;align-items:center;gap:9px;padding:9px 13px;border:1px solid var(--border);border-radius:999px;background:rgba(255,255,255,.02);font:600 15px var(--mono);color:var(--muted);cursor:pointer}
+.pill:hover,.pill:focus-visible{border-color:var(--green);color:var(--text)}
+.dot{width:11px;height:11px;border-radius:50%;background:var(--muted);flex:0 0 auto}
+.dot.ok{background:var(--green);box-shadow:0 0 10px rgba(47,245,139,.5)}
+.dot.bad{background:var(--red)}
+.dot.warn{background:var(--warn)}
+.actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}
+.btn{appearance:none;border:1px solid var(--border);background:#153126;color:var(--text);border-radius:999px;padding:11px 17px;font:700 16px var(--mono);cursor:pointer}
+.btn:hover:not(:disabled){border-color:var(--green);color:var(--green)}
+.btn.danger{border-color:rgba(255,111,125,.55);color:var(--red);background:rgba(255,111,125,.06)}
+.btn.danger:hover:not(:disabled){border-color:var(--red);background:rgba(255,111,125,.12)}
+.btn:disabled{opacity:.42;cursor:not-allowed}
+.btn input{display:none}
+.meta{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+@media (max-width:680px){.meta{grid-template-columns:1fr}}
+.metaBox{border:1px solid var(--border);border-radius:24px;padding:14px;background:rgba(255,255,255,.02)}
+.metaBox .lbl{font:700 14px var(--mono);letter-spacing:.14em;color:var(--muted);text-transform:uppercase;margin-bottom:6px}
+.metaBox .val{font:700 19px var(--mono);word-break:break-word}
+.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-bottom:18px}
+@media (max-width:1180px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:650px){.grid{grid-template-columns:1fr}}
+.metric{padding:18px}
+.metricAction{appearance:none;width:100%;color:var(--text);font:inherit;text-align:left;cursor:pointer;transition:transform .16s ease,border-color .16s ease}
+.metricAction:hover,.metricAction:focus-visible{transform:translateY(-2px);border-color:var(--green)}
+.metric .lbl{display:block;font:700 14px var(--mono);letter-spacing:.15em;text-transform:uppercase;color:var(--muted);margin-bottom:9px}
+.metric .big{display:block;font:800 36px/1 var(--mono);margin-bottom:7px}
+.metric .sub{display:block;font:600 16px var(--mono);color:var(--muted);word-break:break-word}
+.ok{color:var(--green)} .warn{color:var(--warn)} .bad{color:var(--red)} .blue{color:var(--blue)} .gold{color:var(--gold)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+@media (max-width:1000px){.two{grid-template-columns:1fr}}
+.panel h2{margin:0;padding:16px 18px;border-bottom:1px solid var(--border);font-size:24px}
+.panelBody{padding:18px}
+.tableWrap{overflow:auto}
+.table{width:100%;border-collapse:collapse;min-width:680px}
+.table th,.table td{padding:13px 11px;border-bottom:1px solid rgba(255,255,255,.065);text-align:left;vertical-align:top}
+.table th{font:700 14px var(--mono);letter-spacing:.12em;color:var(--muted);text-transform:uppercase}
+.table td{font-size:17px}
+.table tbody tr[data-listener]{cursor:default}
+.table tbody tr[data-listener]:hover{background:rgba(47,245,139,.035)}
+.code{font-family:var(--mono);font-size:16px;word-break:break-word}
+.list{display:grid;gap:10px}
+.row{border:1px solid var(--border);border-radius:24px;padding:13px;background:rgba(255,255,255,.02)}
+.row h3{margin:0 0 8px;font-size:19px}
+.row small{color:var(--muted);font:500 15px var(--mono)}
+.log{display:grid;gap:8px;max-height:380px;overflow:auto}
+.ev{display:grid;grid-template-columns:auto auto 1fr;gap:10px;align-items:start;border:1px solid var(--border);border-radius:24px;padding:11px;background:rgba(255,255,255,.02)}
+.ev .ts{font:600 15px var(--mono);color:var(--muted)}
+.tag{font:700 13px var(--mono);letter-spacing:.08em;text-transform:uppercase;padding:3px 8px;border-radius:999px;border:1px solid var(--border)}
+.tag.ok{color:var(--green);border-color:rgba(47,245,139,.4)} .tag.warn{color:var(--warn);border-color:rgba(255,180,84,.4)} .tag.bad{color:var(--red);border-color:rgba(255,111,125,.4)} .tag.info{color:var(--blue);border-color:rgba(103,199,255,.4)}
+.notice{padding:13px 17px;border:1px solid var(--border);border-radius:999px;color:var(--muted);background:rgba(255,255,255,.02);font-size:17px}
+.transportGrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+@media (max-width:1050px){.transportGrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:650px){.transportGrid{grid-template-columns:1fr}}
+.transport{appearance:none;width:100%;color:var(--text);font:inherit;text-align:left;border:1px solid var(--border);border-radius:30px;padding:16px;background:rgba(255,255,255,.025);cursor:pointer;transition:transform .16s ease,background .16s ease,border-color .16s ease}
+.transport:hover,.transport:focus-visible{transform:translateY(-2px);background:rgba(255,255,255,.055);border-color:var(--green)}
+.transport.mandatory{border-width:2px}
+.transport h3{margin:0 0 6px;font-size:20px;display:flex;justify-content:space-between;gap:8px}
+.transport .state{font:800 18px var(--mono)}
+.transport .detail{font:500 15px var(--mono);color:var(--muted);word-break:break-word}
+.walletActions{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:12px}
+.walletFile{display:none}
+.walletLocal{display:grid;gap:10px;margin-top:10px}
+.walletKV{display:grid;grid-template-columns:160px 1fr;gap:8px;font-size:16px}
+@media (max-width:640px){.walletKV{grid-template-columns:1fr}}
+.walletKV b{font-family:var(--mono);color:var(--muted)}
+.small{font-size:15px;color:var(--muted)}
+.universeControls{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:12px}
+.universeControls .btn.active{border-color:var(--green);color:var(--green)}
+.universeLegend{display:flex;flex-wrap:wrap;gap:8px 14px;margin:10px 0 2px;color:var(--muted);font:600 14px var(--mono)}
+.legendBit{display:inline-flex;align-items:center;gap:7px}
+.legendMark{width:11px;height:11px;border-radius:50%;background:var(--muted)}
+.legendMark.implemented,.uNode.implemented button{border-color:rgba(47,245,139,.62)}
+.legendMark.implemented{background:var(--green)}
+.legendMark.artifact,.uNode.artifact button{border-color:rgba(103,199,255,.62)}
+.legendMark.artifact{background:var(--blue)}
+.legendMark.prototype,.uNode.prototype button{border-color:rgba(255,227,110,.62)}
+.legendMark.prototype{background:var(--gold)}
+.legendMark.policy,.uNode.policy button{border-color:rgba(255,180,84,.62)}
+.legendMark.policy{background:var(--warn)}
+.legendMark.future,.uNode.future button{border-color:var(--border)}
+.legendMark.future{background:var(--muted)}
+.legendMark.retired,.uNode.retired button{border-color:rgba(175,211,194,.36)}
+.legendMark.retired{background:rgba(175,211,194,.55)}
+.universeGraph{position:relative;min-height:800px;border:1px solid var(--border);border-radius:38px;background:radial-gradient(circle at 50% 45%,rgba(114,230,166,.07),rgba(0,0,0,.08) 62%);overflow:hidden}
+.universeSvg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.universeSvg path{fill:none;stroke:rgba(156,200,179,.30);stroke-width:2;stroke-linecap:round;vector-effect:non-scaling-stroke}
+.universeSvg path.policy{stroke:rgba(255,180,84,.52);stroke-dasharray:8 6}
+.universeSvg path.evidence{stroke:rgba(103,199,255,.42);stroke-dasharray:3 5}
+.universeSvg path.retired{stroke:rgba(175,211,194,.35);stroke-dasharray:2 9}
+.uLane{position:absolute;left:12px;color:var(--muted);font:700 12px var(--mono);letter-spacing:.12em;text-transform:uppercase}
+.uNode{position:absolute;transform:translate(-50%,-50%);z-index:2}
+.uNode button{min-width:132px;max-width:178px;border:2px solid var(--border);background:#11271d;color:var(--text);border-radius:999px;padding:12px 16px;cursor:pointer;text-align:center;box-shadow:0 8px 24px rgba(0,0,0,.16)}
+.uNode button:hover,.uNode button:focus-visible{border-color:var(--green)}
+.uNode .nm{display:block;font:800 15px var(--mono)}
+.uNode .st{display:block;margin-top:4px;font:700 11px var(--mono);letter-spacing:.07em;text-transform:uppercase;color:var(--muted)}
+.uNode.observed button{border-color:var(--green);box-shadow:0 0 0 1px rgba(47,245,139,.16),0 6px 18px rgba(0,0,0,.22)}
+.uNode.failed button{border-color:var(--red)}
+.uNode.unknown button{border-color:var(--border);opacity:.78}
+.universeDetail{margin-top:12px;border:1px solid var(--border);border-radius:30px;padding:18px;background:rgba(255,255,255,.025)}
+.universeDetail h3{margin:0 0 8px;font-size:20px}
+.universeDetail .udMeta{display:flex;flex-wrap:wrap;gap:7px 15px;margin-bottom:8px;color:var(--muted);font:600 14px var(--mono)}
+.universeDetail p{margin:6px 0;font-size:16px}
+.gateOutput{margin-top:10px;max-height:320px;overflow:auto;border:1px solid var(--border);border-radius:26px;padding:14px;background:rgba(0,0,0,.12);font:500 14px var(--mono);white-space:pre-wrap}
+.actionShelf{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:14px;padding-top:14px;border-top:1px solid var(--border)}
+.actionNote{color:var(--muted);font:500 14px var(--mono);word-break:break-word}
+.pulseText{color:var(--muted);font:600 14px var(--mono)}
+@media (max-width:760px){
+  .universeGraph{min-height:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;padding:10px}
+  .universeSvg,.uLane{display:none}.uNode{position:static;transform:none}.uNode button{min-width:0;max-width:none;width:100%;height:100%}
+}
+@media (max-width:440px){.universeGraph{grid-template-columns:1fr}}
+.modalBg{position:fixed;inset:0;background:rgba(0,0,0,.72);display:none;align-items:center;justify-content:center;padding:20px;z-index:50}
+.modalBg.open{display:flex}
+.modal{width:min(880px,96vw);max-height:88vh;overflow:auto;background:var(--panel2);border:1px solid var(--border);border-radius:36px;box-shadow:0 24px 80px rgba(0,0,0,.42)}
+.modalHead{display:flex;align-items:center;justify-content:space-between;padding:15px 18px;border-bottom:1px solid var(--border)}
+.modalHead h3{margin:0;font-size:22px}
+.modalBody{padding:18px}
+.detailGrid{display:grid;grid-template-columns:150px 1fr;gap:10px 14px}
+@media (max-width:650px){.detailGrid{grid-template-columns:1fr}}
+.detailGrid .k{font:700 14px var(--mono);color:var(--muted);text-transform:uppercase;letter-spacing:.08em}
+.detailGrid .v{font:600 16px var(--mono);word-break:break-word;white-space:pre-wrap}
+footer{margin-top:18px;color:var(--muted);font-size:16px}
+pre{margin:0;white-space:pre-wrap}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <section class="top">
+    <div class="card">
+      <div class="kicker">PrivateNESS / observationary 1.1</div>
+      <h1>Touch reality.</h1>
+      <div class="lede">Tap anything quiet or unobserved. The Observationary will look again, show what it found, and—when a recognized local service exists—let you start it deliberately.</div>
+      <div class="topline" id="statusPills"></div>
+      <div class="actions">
+        <button class="btn" id="reloadBtn">Observe now</button>
+        <label class="btn">Import snapshot JSON<input type="file" id="fileInput" accept="application/json,.json"></label>
+        <span class="pulseText" id="refreshPulse">Live observation every 5 seconds</span>
+      </div>
+    </div>
+    <div class="card">
+      <div class="kicker">Observation metadata</div>
+      <div class="meta">
+        <div class="metaBox"><div class="lbl">Generated at</div><div class="val" id="mGenerated">Not loaded</div></div>
+        <div class="metaBox"><div class="lbl">Host</div><div class="val" id="mHost">Not loaded</div></div>
+        <div class="metaBox"><div class="lbl">Platform</div><div class="val" id="mPlatform">Not loaded</div></div>
+        <div class="metaBox"><div class="lbl">Trust root</div><div class="val code" id="mRoot">dpo:PrivateNESS.Network</div></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="grid">
+    <button type="button" class="card metric metricAction" onclick="observeItem('ness')"><span class="lbl">PrivateNESS daemon</span><span class="big" id="nessOk">Unknown</span><span class="sub code" id="nessSub">127.0.0.1:6660</span></button>
+    <button type="button" class="card metric metricAction" onclick="observeItem('anchor')"><span class="lbl">Emercoin Core</span><span class="big" id="emcOk">Unknown</span><span class="sub code" id="emcSub">127.0.0.1:6662</span></button>
+    <button type="button" class="card metric metricAction" onclick="observeItem('x402')"><span class="lbl">x402 / ness402d</span><span class="big" id="x402Ok">Unknown</span><span class="sub code" id="x402Sub">unix:///run/ness402d.sock</span></button>
+    <button type="button" class="card metric metricAction" onclick="loadBestState()"><span class="lbl">Observed listeners</span><span class="big" id="listenCount">0</span><span class="sub" id="listenSub">No state loaded</span></button>
+  </section>
+
+  <section class="panel" style="margin-bottom:18px">
+    <h2>Transport substrate</h2>
+    <div class="panelBody">
+      <div class="transportGrid" id="transportGrid"></div>
+    </div>
+  </section>
+
+  <section class="panel" style="margin-bottom:18px">
+    <h2>Cross-network reality map</h2>
+    <div class="panelBody">
+      <div class="universeControls">
+        <button class="btn" data-universe-mode="architecture">Architecture</button>
+        <button class="btn active" data-universe-mode="evidence">Repository evidence</button>
+        <button class="btn" data-universe-mode="runtime">This machine</button>
+        <button class="btn" id="gateBtn" disabled>Run independent-derivation gate</button>
+      </div>
+      <div class="universeLegend" id="universeLegend"></div>
+      <div class="universeGraph" id="universeGraph" aria-label="Cross-network PrivateNESS architecture and evidence graph">
+        <svg class="universeSvg" id="universeSvg" viewBox="0 0 1000 800" preserveAspectRatio="none" aria-hidden="true"></svg>
+      </div>
+      <div class="universeDetail" id="universeDetail" aria-live="polite"></div>
+      <div class="gateOutput" id="gateOutput" hidden></div>
+    </div>
+  </section>
+
+  <section class="two">
+    <div class="panel">
+      <h2>Service checks</h2>
+      <div class="panelBody tableWrap">
+        <table class="table" id="checksTable">
+          <thead><tr><th>Check</th><th>Status</th><th>Observed details</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>Network listeners</h2>
+      <div class="panelBody">
+        <div class="notice" style="margin-bottom:10px">Double-click a listener for its full command line. “Stop” asks the local loopback manager to end only that freshly observed process.</div>
+        <div class="tableWrap">
+          <table class="table" id="listenersTable">
+            <thead><tr><th>Proto</th><th>Bind</th><th>PID</th><th>Process</th><th>Action</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="two" style="margin-top:18px">
+    <div class="panel">
+      <h2>Wallet / chain observations</h2>
+      <div class="panelBody">
+        <div class="walletActions">
+          <label class="btn">Browse NESS wallet<input class="walletFile" type="file" id="nessWalletInput" accept=".json,.wlt,.wallet,application/json"></label>
+          <label class="btn">Browse Emercoin wallet/export<input class="walletFile" type="file" id="emcWalletInput"></label>
+          <button class="btn" id="clearWallets">Clear loaded wallet views</button>
+        </div>
+        <div class="small">Wallet files are read locally by the browser. They are not uploaded to the manager. Secret-looking fields are not rendered. Binary <span class="code">wallet.dat</span> files are fingerprinted only, not parsed.</div>
+        <div class="list" id="walletList" style="margin-top:12px"><div class="notice">No wallet or chain observations loaded yet.</div></div>
+        <div class="walletLocal" id="walletLocal"></div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>Agent registry observations</h2>
+      <div class="panelBody list" id="agentsList">
+        <div class="notice">No real agent registry imported.</div>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel" style="margin-top:18px">
+    <h2>Event log</h2>
+    <div class="panelBody"><div class="log" id="eventLog"><div class="notice">No events observed yet.</div></div></div>
+  </section>
+
+  <section class="panel" style="margin-top:18px">
+    <h2>Raw state excerpt</h2>
+    <div class="panelBody"><pre class="code" id="rawBlock">No state loaded.</pre></div>
+  </section>
+
+  <footer>
+    Live observation: <span class="code">./start-observationary.sh</span>. The surface observes again every five seconds and after every local action. Skywire is required; Yggdrasil, I2P and Tor remain optional.
+  </footer>
+</div>
+
+<div class="modalBg" id="listenerModal">
+  <div class="modal">
+    <div class="modalHead"><h3>Listener process details</h3><button class="btn" id="closeModal">Close</button></div>
+    <div class="modalBody"><div class="detailGrid" id="listenerDetails"></div></div>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+let currentState = null;
+let managerToken = '';
+let managerAvailable = false;
+let locallyLoadedWallets = [];
+let universeMode = 'evidence';
+let universeSelection = 'observer';
+let gateState = null;
+let actionBusy = false;
+let refreshBusy = false;
+let pendingActivation = '';
+const itemResults = new Map();
+
+$('reloadBtn').addEventListener('click', loadBestState);
+$('fileInput').addEventListener('change', async (e) => {
+  const file = e.target.files && e.target.files[0];
+  if (!file) return;
+  const text = await file.text();
+  managerAvailable = false; managerToken = '';
+  renderState(JSON.parse(text));
+});
+$('nessWalletInput').addEventListener('change', e => handleWalletFile(e, 'NESS'));
+$('emcWalletInput').addEventListener('change', e => handleWalletFile(e, 'Emercoin'));
+$('clearWallets').addEventListener('click', () => { locallyLoadedWallets = []; renderLocalWallets(); $('nessWalletInput').value=''; $('emcWalletInput').value=''; });
+$('closeModal').addEventListener('click', () => $('listenerModal').classList.remove('open'));
+$('listenerModal').addEventListener('click', e => { if (e.target === $('listenerModal')) $('listenerModal').classList.remove('open'); });
+document.querySelectorAll('[data-universe-mode]').forEach(btn => btn.addEventListener('click', () => {
+  universeMode = btn.dataset.universeMode;
+  document.querySelectorAll('[data-universe-mode]').forEach(x => x.classList.toggle('active', x === btn));
+  renderUniverse();
+}));
+$('gateBtn').addEventListener('click', runGate);
+
+function statusClass(ok){ return ok === true ? 'ok' : ok === false ? 'bad' : 'warn'; }
+function statusText(ok){ return ok === true ? 'OK' : ok === false ? 'NO' : 'UNKNOWN'; }
+
+async function loadBestState(){
+  if(refreshBusy || actionBusy) return;
+  refreshBusy = true;
+  $('refreshPulse').textContent = 'Observing…';
+  try {
+    const r = await fetch('/api/state', {cache:'no-store'});
+    if (!r.ok) throw new Error('HTTP '+r.status);
+    const s = await r.json();
+    managerAvailable = !!s.manager?.available;
+    managerToken = s.manager?.token || '';
+    renderState(s);
+    $('refreshPulse').textContent = 'Observed now · again in 5 seconds';
+    refreshBusy = false;
+    return;
+  } catch (_) {}
+  try {
+    const r = await fetch('./ness-dashboard-state.json', {cache:'no-store'});
+    if (!r.ok) throw new Error('HTTP '+r.status);
+    managerAvailable = false; managerToken = '';
+    renderState(await r.json());
+    $('refreshPulse').textContent = 'Snapshot loaded · live manager not reached';
+  } catch (err) {
+    managerAvailable = false; managerToken = '';
+    renderState({
+      generated_at:null, host:{hostname:null,platform:null}, trust_root:'dpo:PrivateNESS.Network',
+      checks:{}, transports:{}, listeners:[],
+      events:[{timestamp:new Date().toISOString(),level:'warn',message:'No live manager or snapshot loaded: '+err.message}]
+    });
+    $('refreshPulse').textContent = 'Waiting for the live manager · retrying in 5 seconds';
+  } finally {
+    refreshBusy = false;
+  }
+}
+
+function renderState(state){
+  currentState = state;
+  $('mGenerated').textContent = state.generated_at || 'Not observed';
+  $('mHost').textContent = state.host?.hostname || 'Not observed';
+  $('mPlatform').textContent = state.host?.platform || 'Not observed';
+  $('mRoot').textContent = state.trust_root || 'dpo:PrivateNESS.Network';
+
+  const checks = state.checks || {};
+  const tr = state.transports || {};
+  const listeners = state.listeners || [];
+  const pills = [
+    ['NESS', checks.ness_http_health?.ok,'ness'], ['EMC', checks.emercoin_rpc?.ok,'anchor'], ['x402', checks.ness402_socket?.ok,'x402'],
+    ['SKYWIRE REQUIRED', tr.skywire?.ok,'skywire'], ['YGG optional', tr.yggdrasil?.ok,'ygg'], ['I2P optional', tr.i2p?.ok,'i2p'], ['TOR optional', tr.tor?.ok,'tor'],
+    ['MANAGER', managerAvailable,'manager']
+  ];
+  $('statusPills').innerHTML = pills.map(([name, ok, item]) => `<button type="button" class="pill" onclick="${item==='manager'?'loadBestState()':`observeItem('${item}')`}"><span class="dot ${ok===true?'ok':ok===false?'bad':'warn'}"></span>${escapeHtml(name)}: ${statusText(ok)}</button>`).join('');
+
+  updateMetric('nessOk','nessSub', checks.ness_http_health, '127.0.0.1:6660');
+  updateMetric('emcOk','emcSub', checks.emercoin_rpc, '127.0.0.1:6662');
+  updateMetric('x402Ok','x402Sub', checks.ness402_socket, 'unix:///run/ness402d.sock');
+  $('listenCount').textContent = String(listeners.length || 0);
+  $('listenSub').textContent = listeners.length ? (managerAvailable ? 'Live local state' : 'Snapshot state') : 'No listeners observed';
+
+  renderTransports(tr);
+  renderUniverse();
+  renderChecks(checks);
+  renderListeners(listeners);
+  renderWallet(state);
+  renderAgents(state);
+  renderEvents(state.events || []);
+  $('rawBlock').textContent = JSON.stringify(state, (k,v) => k === 'token' ? '[session token hidden]' : v, 2).slice(0, 16000);
+}
+
+function updateMetric(idBig, idSub, obj, fallback){
+  const elBig=$(idBig), elSub=$(idSub);
+  elBig.textContent=statusText(obj?.ok); elBig.className='big '+statusClass(obj?.ok);
+  elSub.textContent=(obj?.endpoint||fallback||'')+(obj?.http_code!=null?' | HTTP '+obj.http_code:'');
+}
+
+function renderTransports(transports){
+  const order = ['lbrty','wireguard','skywire','yggdrasil','i2p','tor'];
+  $('transportGrid').innerHTML = order.map(key => {
+    const t = transports?.[key];
+    const mandatory = key === 'skywire' || t?.mandatory;
+    const state = t ? (t.ok ? 'OBSERVED' : t.binary ? 'OFF' : 'NOT OBSERVED') : 'UNKNOWN';
+    const cls = t ? (t.ok ? 'ok' : mandatory ? 'bad' : 'warn') : 'warn';
+    const details=[];
+    if (t?.binary) details.push('binary: '+t.binary);
+    if (t?.public_key) details.push('visor PK: '+t.public_key);
+    if (t?.processes?.length) details.push('processes: '+t.processes.map(p => p.pid+':'+p.name).join(', '));
+    if (t?.probe_output) details.push('probe: '+t.probe_output.replace(/\s+/g,' ').slice(0,220));
+    if (!details.length) details.push('No evidence in current observation.');
+    return `<button type="button" class="transport ${mandatory?'mandatory':''}" onclick="observeItem('${key}')"><h3><span>${escapeHtml(t?.name || key.toUpperCase())}${mandatory?' · REQUIRED':' · optional'}</span><span class="state ${cls}">${state}</span></h3><div class="detail">${details.map(escapeHtml).join('<br>')}</div><div class="small" style="margin-top:8px">Tap to observe${t?.ok?' again':t?.binary?' and start':' this device'}</div></button>`;
+  }).join('');
+}
+
+const U_NODES = [
+ {id:'rompel',label:'Rompel floor',x:105,y:72,evidence:'artifact',kind:'foundation',detail:'One-way functions are the minimum assumption for digital authentication. This is the floor, not a product status.',source:'Rompel, STOC 1990'},
+ {id:'chaos',label:'Chaos Key / PBAT',x:310,y:72,evidence:'future',kind:'physical',detail:'Physical irreversible observation and bounded attestation remain future work. No deployed hardware is claimed here.',source:'identity_bedrock / wheel artifacts'},
+ {id:'observer',label:'Local observer',x:520,y:72,evidence:'implemented',kind:'derivation',detail:'The observer accepts evidence, recomputes what it can, refuses what it cannot, and derives state locally. ness.sh 2.9 implements the source/check split.',source:'ness.sh 2.9 + EmerEyes lineage'},
+ {id:'anchor',label:'Emercoin NVS',x:730,y:72,evidence:'implemented',kind:'chain',detail:'Public ownership, names, history and commitments. The local runtime probes dpo:PrivateNESS.Network through emercoin-cli when available.',source:'emercoin/emercoin @ c8c9d3fc',url:'https://github.com/emercoin/emercoin/commit/c8c9d3fca964ae164c2ec045eb975431807836d2'},
+ {id:'worm',label:'WORM XML',x:900,y:72,evidence:'artifact',kind:'semantics',detail:'Finite world objects and deterministic recognition. Working WORM record generation exists in PrivatenessTools; the formal core lives in the paper/artifact lineage, not a verified standalone WORM repository.',source:'PrivatenessTools @ 1fe3531a + NESS_Paper_EN.md',url:'https://github.com/Jeff-Bouchard/PrivatenessTools/commit/1fe3531a1fe525f9a606348e473814fcebb3ca44'},
+
+ {id:'mempool',label:'Mempool-first events',x:100,y:225,evidence:'artifact',kind:'event',detail:'Authenticated provisional events provide the fast interaction plane; confirmed chain state remains the anchor.',source:'NESS_Paper_EN.md'},
+ {id:'doom',label:'DOOM lockstep',x:290,y:225,evidence:'artifact',kind:'model',detail:'Compact intent exchange and independent deterministic state advancement supply the synchronization model.',source:'NESS_Paper_EN.md + ness.sh doom commands'},
+ {id:'ness',label:'NESS chain',x:500,y:225,evidence:'implemented',kind:'accounting',detail:'Skycoin-type chain for NESS accounting and NCH energy. Runtime status comes only from the local 127.0.0.1:6660 health probe.',source:'NESS-Network/ness3 @ db00bfcc',url:'https://github.com/NESS-Network/ness3/commit/db00bfccf672635eb87a2af1a7d431f970eb572e'},
+ {id:'randpay',label:'EMC RandPay',x:710,y:225,evidence:'implemented',kind:'payment',detail:'Probability is 1/risk; win or lose, the service is served. Emercoin core ships implementation and a three-step shell test.',source:'RandPayRequest.cpp + randpay-test.sh @ c8c9d3fc',url:'https://github.com/emercoin/emercoin/blob/c8c9d3fca964ae164c2ec045eb975431807836d2/test/emercoin/randpay-test.sh'},
+ {id:'oneway',label:'One-way swap',x:900,y:225,evidence:'prototype',kind:'accounting',detail:'Proof-bearing irreversible conversion using unspendable outputs. The design is established; no searched repository established a production implementation.',source:'DOA / one-way-swap artifact lineage'},
+
+ {id:'lbrty',label:'LBRTY access',x:105,y:390,evidence:'policy',kind:'transport',detail:'Current deployment policy: use LBRTY first when in range. Presence of a binary/process is observation; an active route is not inferred from that.',source:'multi-mesh-survivalv2.pdf'},
+ {id:'wireguard',label:'WireGuard',x:300,y:390,evidence:'implemented',kind:'fabric',detail:'L2 (SoftEther dropped, Dec 2026). Observed only from a kernel interface of type wireguard or a userspace WireGuard process; the wg binary alone is not evidence.',source:'wireguard.com + /sys/class/net/*/uevent'},
+ {id:'skywire',label:'Skywire required',x:500,y:390,evidence:'implemented',kind:'transport',detail:'Reward-bearing routing policy requires Skywire at least once. Runtime becomes observed only from a visor process or successful visor public-key probe.',source:'skycoin/skywire + ness.sh connect'},
+ {id:'ygg',label:'Yggdrasil',x:690,y:390,evidence:'implemented',kind:'optional',detail:'Optional IPv6 mesh diversity. Not required by WORM. Runtime is based on a matching process, not a decorative toggle.',source:'NESS-Network/yggdrasil-go'},
+ {id:'i2p',label:'I2P / Tor',x:885,y:390,evidence:'implemented',kind:'optional',detail:'Optional anonymity overlays according to route policy. I2P-over-Yggdrasil is a deployment choice; neither is promoted to authority.',source:'multi-mesh-survivalv2.pdf'},
+
+ {id:'poprf',label:'POPRF + WORM info',x:105,y:555,evidence:'artifact',kind:'capability',detail:'PrivateNESS uses the partially oblivious PRF variant. A WORM object supplies the shared public info/context, binding the oblivious computation to the object while retaining verifiability.',source:'POPRF / EmerNVS / WORM artifact lineage'},
+ {id:'x402',label:'HTTP 402 -> 200',x:300,y:555,evidence:'prototype',kind:'capability',detail:'The Apache handler returns 402 without Capability and 200 with it. The PrivateNESS provider file is still a stub; complete RandPay/POPRF/Skywire integration is not claimed in this repository.',source:'Jeff-Bouchard/mod_402 @ 6ff8e2d3',url:'https://github.com/Jeff-Bouchard/mod_402/commit/6ff8e2d30caab3a0cfa207547cb644c44a0a15dd'},
+ {id:'tools',label:'PrivatenessTools',x:500,y:555,evidence:'implemented',kind:'application',detail:'Key generation, WORM/NVS records, signed/encrypted node and file operations. Local source-tree observation is reported separately.',source:'Jeff-Bouchard/PrivatenessTools @ 1fe3531a',url:'https://github.com/Jeff-Bouchard/PrivatenessTools/commit/1fe3531a1fe525f9a606348e473814fcebb3ca44'},
+ {id:'poisoner',label:'Data Poisoner',x:700,y:555,evidence:'implemented',kind:'application',detail:'Manifest V3 privacy extension with strict-mode plausible telemetry poisoning. The public dev branch evidence is older than the >0.19 artifact lineage, so the graph says exactly that.',source:'privateness-data-poisoner/dev @ 4d229a9f',url:'https://github.com/Jeff-Bouchard/privateness-data-poisoner/commit/4d229a9f54a9ffb179e5b146732ed93b0d18497b'},
+ {id:'agents',label:'AI agents / memory',x:895,y:555,evidence:'implemented',kind:'application',detail:'emer-ai-tools is a verified mainnet MVP for agent identity and durable NVS memory. The separate PrivateNESS MCP repository has real HTTP/3 scaffolding but placeholder auth and billing; autonomous monetizing derived agents are not claimed as complete.',source:'emercoin/emer-ai-tools @ 7fb1239c',url:'https://github.com/emercoin/emer-ai-tools/commit/7fb1239c6fb40e1415150945a423aab5f12315b2'},
+
+ {id:'voprf',label:'VOPRF · retired',x:500,y:710,evidence:'retired',kind:'retired path',detail:'Deliberately discarded for PrivateNESS. VOPRF verifies the server key but does not bind the computation to WORM’s shared public object context; POPRF does.',source:'Retired design decision: VOPRF → POPRF for WORM objects'}
+];
+const U_EDGES = [
+ ['rompel','observer','evidence'],['chaos','observer','evidence'],['anchor','observer','evidence'],['anchor','worm','evidence'],['worm','observer','evidence'],
+ ['mempool','doom','evidence'],['doom','observer','evidence'],['mempool','ness','evidence'],['ness','observer','evidence'],['randpay','x402','evidence'],['oneway','ness','evidence'],
+ ['lbrty','wireguard','policy'],['wireguard','skywire','policy'],['skywire','ygg','policy'],['ygg','i2p','policy'],['skywire','observer','evidence'],
+ ['poprf','x402','evidence'],['worm','poprf','evidence'],['voprf','poprf','retired'],['x402','tools','evidence'],['worm','tools','evidence'],['tools','poisoner','evidence'],['tools','agents','evidence'],['anchor','agents','evidence']
+];
+
+function runtimeFor(id){
+  const s=currentState||{}, c=s.checks||{}, t=s.transports||{}, src=s.sources||{};
+  const map={
+    observer: !!s.generated_at,
+    anchor: s.chain?.anchor?.observed===true ? true : c.emercoin_rpc?.ok,
+    worm: gateState?.counts?.verified>0 ? true : (src.privateness_tools?.observed ? true : null),
+    ness: c.ness_http_health?.ok,
+    lbrty: t.lbrty?.ok,
+    wireguard: t.wireguard?.ok,
+    skywire: t.skywire?.ok,
+    ygg: t.yggdrasil?.ok,
+    i2p: (t.i2p?.ok||t.tor?.ok) ? true : (t.i2p&&t.tor ? false : null),
+    x402: c.ness402_socket?.ok,
+    tools: src.privateness_tools?.observed,
+    poprf: src.privateness_tools?.observed ? null : null,
+    voprf: null,
+  };
+  return Object.prototype.hasOwnProperty.call(map,id) ? map[id] : null;
+}
+function universeState(n){
+  if(universeMode==='architecture') return {cls:'policy',label:n.kind};
+  if(universeMode==='evidence') return {cls:n.evidence,label:n.evidence};
+  const v=runtimeFor(n.id); return v===true?{cls:'observed',label:'observed here'}:v===false?{cls:'failed',label:'not observed'}:{cls:'unknown',label:'not probed'};
+}
+function renderUniverse(){
+  const graph=$('universeGraph'), svg=$('universeSvg'); if(!graph||!svg)return;
+  graph.querySelectorAll('.uNode,.uLane').forEach(x=>x.remove());
+  svg.innerHTML=U_EDGES.map(([a,b,k])=>{const x=U_NODES.find(n=>n.id===a),y=U_NODES.find(n=>n.id===b),bend=(x.y+y.y)/2;return `<path class="${k}" d="M ${x.x} ${x.y} C ${x.x} ${bend}, ${y.x} ${bend}, ${y.x} ${y.y}"></path>`}).join('');
+  [['Foundation / identity',18],['Events / accounting',172],['Transport / fabric',336],['Capabilities / applications',500],['Retired path',650]].forEach(([name,y])=>{const d=document.createElement('div');d.className='uLane';d.style.top=y+'px';d.textContent=name;graph.appendChild(d)});
+  U_NODES.forEach(n=>{const st=universeState(n),d=document.createElement('div');d.className='uNode '+st.cls;d.style.left=(n.x/10)+'%';d.style.top=(n.y/8)+'%';d.innerHTML=`<button type="button" data-unode="${n.id}"><span class="nm">${escapeHtml(n.label)}</span><span class="st">${escapeHtml(st.label)}</span></button>`;graph.appendChild(d)});
+  graph.querySelectorAll('[data-unode]').forEach(b=>b.addEventListener('click',()=>{universeSelection=b.dataset.unode;showUniverseNode();if(universeMode==='runtime'&&runtimeFor(universeSelection)!==true)observeItem(universeSelection)}));
+  $('universeLegend').innerHTML=universeMode==='runtime'
+   ? '<span class="legendBit"><span class="legendMark implemented"></span>observed here</span><span class="legendBit"><span class="legendMark prototype"></span>not observed</span><span class="legendBit"><span class="legendMark future"></span>not probed</span>'
+   : '<span class="legendBit"><span class="legendMark implemented"></span>implemented evidence</span><span class="legendBit"><span class="legendMark artifact"></span>formal artifact</span><span class="legendBit"><span class="legendMark prototype"></span>prototype / skeleton</span><span class="legendBit"><span class="legendMark policy"></span>deployment policy</span><span class="legendBit"><span class="legendMark future"></span>future work</span><span class="legendBit"><span class="legendMark retired"></span>retired decision</span>';
+  const gate=currentState?.gate||{};$('gateBtn').disabled=!(managerAvailable&&gate.available);$('gateBtn').textContent=gateState?'Re-run independent-derivation gate':'Run independent-derivation gate';
+  showUniverseNode();
+}
+function showUniverseNode(){
+  const n=U_NODES.find(x=>x.id===universeSelection)||U_NODES[0],st=universeState(n),rt=runtimeFor(n.id);
+  const runtime=rt===true?'observed on this machine':rt===false?'not observed on this machine':'no local probe for this component';
+  const result=itemResults.get(n.id),activation=result?.activation||{};
+  let action='';
+  if(n.id==='voprf'){
+    action='<span class="actionNote">Retired by design. POPRF is the active WORM-bound path.</span>';
+  }else if(managerAvailable){
+    action=`<button class="btn" onclick="observeItem('${n.id}')" ${actionBusy?'disabled':''}>Observe ${rt===true?'again':'now'}</button>`;
+    if(activation.available){
+      action += pendingActivation===n.id
+        ? `<span class="actionNote">Will run: ${escapeHtml(activation.display)}</span><button class="btn" onclick="enableItem('${n.id}',true)">Confirm start</button><button class="btn" onclick="cancelEnable()">Keep it off</button>`
+        : `<button class="btn" onclick="enableItem('${n.id}',false)">Start locally</button>`;
+    }else if(result?.note||activation.note){
+      action += `<span class="actionNote">${escapeHtml(result?.note||activation.note)}</span>`;
+    }
+  }else{
+    action='<span class="actionNote">Start the live Observationary to observe or activate this machine.</span>';
+  }
+  const observedEvidence=result?.evidence?`<p><strong>Latest touch:</strong> <span class="code">${escapeHtml(JSON.stringify(result.evidence).slice(0,900))}</span></p>`:'';
+  $('universeDetail').innerHTML=`<h3>${escapeHtml(n.label)}</h3><div class="udMeta"><span>view: ${escapeHtml(universeMode)}</span><span>state: ${escapeHtml(st.label)}</span><span>${escapeHtml(runtime)}</span></div><p>${escapeHtml(n.detail)}</p><p><strong>Evidence:</strong> ${n.url?`<a href="${n.url}" target="_blank" rel="noopener">${escapeHtml(n.source)}</a>`:escapeHtml(n.source)}</p>${observedEvidence}<div class="actionShelf">${action}</div>`;
+}
+async function runGate(){
+  if(!managerAvailable)return;$('gateBtn').disabled=true;$('gateBtn').textContent='Running evidence gate…';
+  try{const r=await fetch('/api/gate',{cache:'no-store'});gateState=await r.json();$('gateOutput').hidden=false;$('gateOutput').textContent=gateState.output||gateState.note||JSON.stringify(gateState,null,2);}
+  catch(err){$('gateOutput').hidden=false;$('gateOutput').textContent='Gate failed to run: '+err.message;}
+  renderUniverse();
+}
+
+async function observeItem(item){
+  universeSelection=item;
+  if(!managerAvailable||!managerToken){showUniverseNode();return;}
+  if(actionBusy)return;
+  actionBusy=true;pendingActivation='';$('refreshPulse').textContent='Touching '+item+'…';showUniverseNode();
+  try{
+    const r=await fetch('/api/action',{method:'POST',headers:{'Content-Type':'application/json','X-NESS-Admin-Token':managerToken},body:JSON.stringify({item,action:'observe'})});
+    const data=await r.json();
+    if(data.result)itemResults.set(item,data.result);
+    if(data.state)renderState(data.state);
+    if(!r.ok)throw new Error(data.error||('HTTP '+r.status));
+    $('refreshPulse').textContent='Touched '+item+' · again in 5 seconds';
+  }catch(err){
+    itemResults.set(item,{note:'Observation could not run: '+err.message,activation:{available:false}});
+    $('refreshPulse').textContent='Observation paused · '+err.message;
+  }finally{actionBusy=false;showUniverseNode();}
+}
+
+function cancelEnable(){pendingActivation='';showUniverseNode();}
+async function enableItem(item,confirmed){
+  if(!confirmed){pendingActivation=item;showUniverseNode();return;}
+  if(!managerAvailable||!managerToken||actionBusy)return;
+  actionBusy=true;$('refreshPulse').textContent='Starting '+item+'…';showUniverseNode();
+  try{
+    const r=await fetch('/api/action',{method:'POST',headers:{'Content-Type':'application/json','X-NESS-Admin-Token':managerToken},body:JSON.stringify({item,action:'enable'})});
+    const data=await r.json();
+    if(data.result)itemResults.set(item,{...data.result,note:data.ok?'Start command completed; the fresh probe is authoritative.':(data.error||data.output||'Start did not complete.'),activation:{available:!data.result?.observed,...data.activation}});
+    if(data.state)renderState(data.state);
+    if(!r.ok||!data.ok)throw new Error(data.error||data.output||('HTTP '+r.status));
+    $('refreshPulse').textContent='Started and re-observed '+item+' · again in 5 seconds';
+  }catch(err){$('refreshPulse').textContent='Start was not confirmed · '+err.message;}
+  finally{pendingActivation='';actionBusy=false;showUniverseNode();}
+}
+
+function renderChecks(checks){
+  const targets={ness_http_health:'ness',emercoin_rpc:'anchor',ness402_socket:'x402'};
+  const rows = Object.entries(checks).map(([name,v]) => {
+    const details=[]; if(v?.endpoint)details.push(v.endpoint); if(v?.http_code!=null)details.push('HTTP '+v.http_code); if(v?.note)details.push(v.note); if(v?.body_excerpt)details.push(v.body_excerpt);
+    const label=targets[name]?`<button class="btn" onclick="observeItem('${targets[name]}')">${escapeHtml(name)}</button>`:escapeHtml(name);
+    return `<tr><td class="code">${label}</td><td class="${statusClass(v?.ok)}"><strong>${statusText(v?.ok)}</strong></td><td class="code">${escapeHtml(details.join(' | ')||'No detail')}</td></tr>`;
+  }).join('') || `<tr><td colspan="3" class="code">No checks in state.</td></tr>`;
+  $('checksTable').querySelector('tbody').innerHTML = rows;
+}
+
+function renderListeners(listeners){
+  const tbody = $('listenersTable').querySelector('tbody');
+  tbody.innerHTML = listeners.map((l,i) => {
+    const canKill = managerAvailable && Number.isInteger(Number(l.pid)) && Number(l.pid)>2;
+    const proc = l.process || (l.exe ? l.exe.split(/[\\/]/).pop() : '');
+    return `<tr data-listener="${i}" ondblclick="showListener(${i})"><td class="code">${escapeHtml(l.proto||'')}</td><td class="code">${escapeHtml((l.addr||'')+(l.port?':'+l.port:''))}</td><td class="code">${escapeHtml(l.pid??'—')}</td><td class="code">${escapeHtml(proc||'unknown')}</td><td><button class="btn danger" ${canKill?'':'disabled'} onclick="event.stopPropagation();killListener(${i})">Stop</button></td></tr>`;
+  }).join('') || `<tr><td colspan="5" class="code">No listeners observed.</td></tr>`;
+}
+
+function showListener(i){
+  const l = currentState?.listeners?.[i]; if(!l)return;
+  const kv = [['Protocol',l.proto],['Bind',(l.addr||'')+(l.port?':'+l.port:'')],['PID',l.pid],['User',l.user],['Process',l.process],['Executable',l.exe],['Full command line',l.cmdline],['Raw observation',l.raw]];
+  $('listenerDetails').innerHTML = kv.map(([k,v]) => `<div class="k">${escapeHtml(k)}</div><div class="v">${escapeHtml(v??'')}</div>`).join('');
+  $('listenerModal').classList.add('open');
+}
+
+async function killListener(i){
+  const l = currentState?.listeners?.[i];
+  if(!l || !managerAvailable || !managerToken) return;
+  const desc = l.cmdline || l.process || ('PID '+l.pid);
+  if(!confirm(`Terminate listener PID ${l.pid}?\n\n${desc}`)) return;
+  const r = await fetch('/api/kill', {method:'POST',headers:{'Content-Type':'application/json','X-NESS-Admin-Token':managerToken},body:JSON.stringify({pid:l.pid})});
+  const data = await r.json().catch(()=>({ok:false,error:'invalid response'}));
+  if(!r.ok || !data.ok){ alert('Kill failed: '+(data.error||('HTTP '+r.status))); return; }
+  await new Promise(res=>setTimeout(res,700));
+  loadBestState();
+}
+
+function renderWallet(state){
+  const wrap=$('walletList'); const items=[];
+  if(state.chain){ if(state.chain.best_block)items.push(['Best block',state.chain.best_block]); if(state.chain.network)items.push(['Network',state.chain.network]); if(state.chain.config_path)items.push(['Emercoin config',state.chain.config_path]); }
+  if(state.wallet){ if(state.wallet.default_wallet)items.push(['Default wallet',state.wallet.default_wallet]); if(state.wallet.note)items.push(['Wallet note',state.wallet.note]); }
+  wrap.innerHTML = items.length ? items.map(([k,v])=>`<div class="row"><h3>${escapeHtml(k)}</h3><small class="code">${escapeHtml(String(v))}</small></div>`).join('') : '<div class="notice">No wallet or chain observations loaded yet.</div>';
+  renderLocalWallets();
+}
+
+async function handleWalletFile(event, kind){
+  const file = event.target.files && event.target.files[0]; if(!file)return;
+  const buf = await file.arrayBuffer();
+  const digest = await crypto.subtle.digest('SHA-256', buf);
+  const sha = Array.from(new Uint8Array(digest)).map(b=>b.toString(16).padStart(2,'0')).join('');
+  let parsed=null, safe=[];
+  try { parsed = JSON.parse(new TextDecoder().decode(buf)); safe = collectSafeWalletFields(parsed); } catch(_) {}
+  locallyLoadedWallets.push({kind,name:file.name,size:file.size,sha256:sha,json:!!parsed,safe});
+  renderLocalWallets();
+  event.target.value='';
+}
+
+function collectSafeWalletFields(obj){
+  const result=[]; const secret=/seed|private|secret|mnemonic|password|passphrase|xprv|wif|cipher|encrypted|crypto/i; const publicish=/address|public|label|coin|type|version|filename|name|id/i;
+  function walk(v,path,depth){
+    if(depth>7 || result.length>=30 || v==null)return;
+    if(Array.isArray(v)){ for(let i=0;i<Math.min(v.length,30);i++) walk(v[i],path+'['+i+']',depth+1); return; }
+    if(typeof v==='object'){
+      for(const [k,val] of Object.entries(v)){
+        if(secret.test(k)) continue;
+        const p=path?path+'.'+k:k;
+        if((typeof val==='string'||typeof val==='number'||typeof val==='boolean') && publicish.test(k)) result.push([p,String(val).slice(0,300)]);
+        else walk(val,p,depth+1);
+        if(result.length>=30)break;
+      }
+    }
+  }
+  walk(obj,'',0); return result;
+}
+
+function renderLocalWallets(){
+  const wrap=$('walletLocal');
+  wrap.innerHTML = locallyLoadedWallets.map((w,idx)=>{
+    const fields = w.safe.length ? w.safe.map(([k,v])=>`<div class="walletKV"><b>${escapeHtml(k)}</b><span class="code">${escapeHtml(v)}</span></div>`).join('') : '<div class="notice">No public JSON fields rendered. Binary/unknown wallet content remains unread.</div>';
+    return `<div class="row"><h3>${escapeHtml(w.kind)} wallet: ${escapeHtml(w.name)}</h3><div class="walletKV"><b>Size</b><span>${w.size} bytes</span><b>SHA-256</b><span class="code">${w.sha256}</span><b>Format</b><span>${w.json?'JSON parsed locally':'binary / unknown, not parsed'}</span></div><div style="margin-top:10px">${fields}</div><div style="margin-top:10px"><button class="btn" onclick="removeWallet(${idx})">Remove view</button></div></div>`;
+  }).join('');
+}
+function removeWallet(i){ locallyLoadedWallets.splice(i,1); renderLocalWallets(); }
+
+function renderAgents(state){
+  const agents=state.agents||[]; $('agentsList').innerHTML = agents.length ? agents.map(a=>`<div class="row"><h3>${escapeHtml(a.alias||a.id||'agent')}</h3><small class="code">${escapeHtml(a.id||'')}</small><div style="margin-top:8px">${escapeHtml(a.summary||'')}</div></div>`).join('') : '<div class="notice">No real agent registry imported.</div>';
+}
+function renderEvents(events){
+  $('eventLog').innerHTML = events.length ? events.map(ev=>`<div class="ev"><div class="ts">${escapeHtml(ev.timestamp||'')}</div><div class="tag ${tagClass(ev.level)}">${escapeHtml((ev.level||'info').toUpperCase())}</div><div>${escapeHtml(ev.message||'')}</div></div>`).join('') : '<div class="notice">No events observed yet.</div>';
+}
+function tagClass(level){ level=(level||'info').toLowerCase(); return ['ok','warn','bad','info'].includes(level)?level:(level==='error'||level==='deny'?'bad':'info'); }
+function escapeHtml(s){ return String(s).replace(/[&<>\"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+
+loadBestState();
+setInterval(()=>{if(document.visibilityState==='visible'&&!actionBusy)loadBestState();},5000);
+</script>
+</body>
+</html>

@@ -1,0 +1,8 @@
+# Shell scripts, the menu and Dockerfiles must keep LF line endings on every checkout, Windows
+# included: a CRLF script fails in bash with "$'\r': command not found" (on the Pi, in containers).
+*.sh          text eol=lf
+menu          text eol=lf
+Dockerfile*   text eol=lf
+*.py          text eol=lf
+docker-compose.yml text eol=lf
+.env.example  text eol=lf

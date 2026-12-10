@@ -1,0 +1,15 @@
+.env
+.env.*
+!.env.example
+*.db*
+*.sqlite*
+burn_data/
+storage_data/
+console_state.json
+__pycache__/
+native/
+docs/
+tests/
+redteam/out/
+Dockerfile
+.dockerignore

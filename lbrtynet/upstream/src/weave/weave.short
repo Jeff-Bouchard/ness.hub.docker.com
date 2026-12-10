@@ -1,0 +1,27 @@
+#ifndef WEAVE_H
+#define WEAVE_H
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+#define WEAVE_VERSION "0.7.2"
+
+/* Logging Macros */
+#define LOG_INFO(fmt, ...)  fprintf(stderr, "[INFO] " fmt "\n", ##__VA_ARGS__)
+#define LOG_WARN(fmt, ...)  fprintf(stderr, "[WARN] " fmt "\n", ##__VA_ARGS__)
+#define LOG_ERR(fmt, ...)   fprintf(stderr, "[ERROR] " fmt "\n", ##__VA_ARGS__)
+
+/* Types */
+typedef struct weave_ctx {
+    int verbose;
+    char node_id[64];
+} weave_ctx_t;
+
+extern weave_ctx_t g_ctx;
+
+/* Function prototypes */
+int blade_load(void **head, const char *path);
+
+#endif

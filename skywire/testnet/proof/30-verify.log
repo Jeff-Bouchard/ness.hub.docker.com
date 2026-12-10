@@ -1,0 +1,24 @@
+--- 30-verify.sh on seed:
+== local visor
+  [checked, ok]     visor answers on localhost:3435, pk 03bc098801966bda4af954841333d6b3aada1959992849b5be11c9d1bef7663482
+== seed: embedded services (as reported by the running visor)
+  [checked, ok]     dmsg-discovery running
+  [checked, ok]     setup-node running
+  [checked, ok]     transport-setup running
+  [checked, ok]     transport-discovery running
+  [checked, ok]     route-finder running
+  [checked, ok]     service-discovery running
+  [checked, ok]     address-resolver running
+  [not checked]     route to seed (no SEED_PK given; pass it to test a node)
+
+pass=8 fail=0 not-checked=1
+rc=0
+--- 30-verify.sh on node1:
+== local visor
+  [checked, ok]     visor answers on localhost:3436, pk 028fa7b8fe3e9612eaca78cbb1044cac8089ad6ec4bfbe31c46bfbf6353d814b4e
+== node -> seed
+  [checked, ok]     dmsg transport to seed
+  [checked, ok]     route ping: Route setup: 7.64 ms; Ping 1: 0.44 ms | Speed: 4540.254 KB/s
+
+pass=3 fail=0 not-checked=0
+rc=0

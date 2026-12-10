@@ -155,7 +155,7 @@ ENV LANG=C.UTF-8
 ENV LC_ALL=C.UTF-8
 
 # Fixed version download
-ARG EMERCOIN_VERSION=0.8.5
+ARG EMERCOIN_VERSION=0.8.6
 RUN wget https://github.com/emercoin/emercoin/releases/download/v${EMERCOIN_VERSION}/emercoin-${EMERCOIN_VERSION}-x86_64-linux-gnu.tar.gz
 RUN echo "expected_sha256_hash  emercoin-${EMERCOIN_VERSION}-x86_64-linux-gnu.tar.gz" | sha256sum -c
 
@@ -235,7 +235,7 @@ Sign manifests with Emercoin blockchain:
 emercoin-cli signmessage <address> $(cat emercoin.manifest)
 
 # Store in blockchain
-emercoin-cli name_new "ness:manifest:emercoin:0.8.5" \
+emercoin-cli name_new "ness:manifest:emercoin:0.8.6" \
     '{"hash":"abc123...","signature":"xyz789...","timestamp":1609459200}'
 ```
 
@@ -248,7 +248,7 @@ Every node verifies binary equivalence:
 # verify-node.sh
 
 # Get expected hash from blockchain
-EXPECTED_HASH=$(emercoin-cli name_show "ness:manifest:emercoin:0.8.5" | jq -r '.hash')
+EXPECTED_HASH=$(emercoin-cli name_show "ness:manifest:emercoin:0.8.6" | jq -r '.hash')
 
 # Calculate actual hash
 ACTUAL_HASH=$(sha256sum /usr/local/bin/emercoind | cut -d' ' -f1)
@@ -275,7 +275,7 @@ def verify_peer(peer_address):
     peer_hash = peer.get_binary_hash()
     
     # Get expected hash from blockchain
-    expected_hash = emercoin.name_show("ness:manifest:emercoin:0.8.5")['hash']
+    expected_hash = emercoin.name_show("ness:manifest:emercoin:0.8.6")['hash']
     
     # Verify signature
     if not emercoin.verifymessage(expected_hash, signature):
@@ -294,9 +294,9 @@ def verify_peer(peer_address):
 **Each architecture must have its own manifest:**
 
 ```text
-ness:manifest:emercoin:0.8.5:amd64   → hash: abc123...
-ness:manifest:emercoin:0.8.5:arm64   → hash: def456...
-ness:manifest:emercoin:0.8.5:armv7   → hash: 789xyz...
+ness:manifest:emercoin:0.8.6:amd64   → hash: abc123...
+ness:manifest:emercoin:0.8.6:arm64   → hash: def456...
+ness:manifest:emercoin:0.8.6:armv7   → hash: 789xyz...
 ```
 
 Nodes verify against their architecture's manifest.
@@ -307,15 +307,15 @@ Nodes verify against their architecture's manifest.
 
 ```bash
 # Build with digest
-docker build -t ness-network/emercoin-core:0.8.5 .
-docker push ness-network/emercoin-core:0.8.5
+docker build -t ness-network/emercoin-core:0.8.6 .
+docker push ness-network/emercoin-core:0.8.6
 
 # Get digest
-DIGEST=$(docker inspect --format='{{index .RepoDigests 0}}' ness-network/emercoin-core:0.8.5)
+DIGEST=$(docker inspect --format='{{index .RepoDigests 0}}' ness-network/emercoin-core:0.8.6)
 # ness-network/emercoin-core@sha256:abc123...
 
 # Store digest in blockchain
-emercoin-cli name_new "ness:image:emercoin:0.8.5" \
+emercoin-cli name_new "ness:image:emercoin:0.8.6" \
     '{"digest":"sha256:abc123...","arch":"amd64"}'
 ```
 
@@ -326,7 +326,7 @@ emercoin-cli name_new "ness:image:emercoin:0.8.5" \
 services:
   emercoin-core:
     # WRONG - tag can be changed
-    image: ness-network/emercoin-core:0.8.5
+    image: ness-network/emercoin-core:0.8.6
     
     # RIGHT - digest is immutable
     image: ness-network/emercoin-core@sha256:abc123def456...
@@ -375,7 +375,7 @@ name: Verify Reproducible Builds
 
 on:
   push:
-    branches: [main]
+    branches: [master]
   pull_request:
 
 jobs:

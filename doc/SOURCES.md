@@ -83,5 +83,4 @@ For file‑specific references, see the **"References / Sources"** sections in:
 - `CRYPTOGRAPHIC-SECURITY.md`
 - `pyuheprng/README.md`
 - `NETWORK-ARCHITECTURE.md`
-- `ipfs/README.md` (already contains an IPFS resources section)
-- `PORTAINER.md`, `INCENTIVE-SECURITY.md`, and other docs where additional external links are appropriate.
+- `INCENTIVE-SECURITY.md`, and other docs where additional external links are appropriate.
