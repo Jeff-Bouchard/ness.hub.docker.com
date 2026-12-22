@@ -5,7 +5,9 @@ http://localhost). A tablet or phone reaching this machine at http://<LAN-IP> ge
 neither, so NESS Voice video calls need this listener.
 
     HTTPS_PORT=46643            enable it (off when unset or 0)
-    HTTPS_HOST=0.0.0.0          address to bind (default: all, so the LAN reaches it)
+    HTTPS_HOST=::               address to bind (default: every IPv4 and IPv6 address, so the
+                                LAN and overlay networks reach it: Yggdrasil, Skywire VPN,
+                                WireGuard/Tailscale/ZeroTier, ...)
     HTTPS_CERT / HTTPS_KEY      your own certificate and key (PEM); otherwise a
                                 self-signed one is made once in ./tls/ for this
                                 machine's names and LAN addresses
@@ -17,9 +19,12 @@ from __future__ import annotations
 
 import datetime
 import ipaddress
+import json
 import os
+import shutil
 import socket
 import ssl
+import subprocess
 import threading
 from pathlib import Path
 
@@ -34,20 +39,47 @@ def https_port() -> int:
         return 0
 
 
+def _usable(addr: str) -> bool:
+    try:
+        ip = ipaddress.ip_address(addr.split("%")[0])
+    except ValueError:
+        return False
+    return not (ip.is_link_local or ip.is_multicast or ip.is_unspecified)
+
+
 def lan_addresses() -> list[str]:
+    """Every address another machine may use to reach this one: loopback, LAN, and overlay
+    interfaces (Yggdrasil 200::/7, VPN tunnels, CGNAT 100.64/10 ...)."""
     found = {"127.0.0.1"}
+    ip_cmd = shutil.which("ip")
+    if ip_cmd:
+        try:
+            out = subprocess.run([ip_cmd, "-j", "addr"], capture_output=True, text=True, timeout=5).stdout
+            for iface in json.loads(out or "[]"):
+                for a in iface.get("addr_info", []):
+                    if a.get("local") and _usable(a["local"]):
+                        found.add(a["local"])
+        except (OSError, ValueError, subprocess.SubprocessError):
+            pass
+    for family, probe in ((socket.AF_INET, "10.255.255.255"), (socket.AF_INET6, "200::1")):
+        try:
+            with socket.socket(family, socket.SOCK_DGRAM) as s:
+                s.connect((probe, 1))          # no packet is sent
+                if _usable(s.getsockname()[0]):
+                    found.add(s.getsockname()[0])
+        except OSError:
+            pass
     try:
-        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
-            s.connect(("10.255.255.255", 1))          # no packet is sent
-            found.add(s.getsockname()[0])
+        for info in socket.getaddrinfo(socket.gethostname(), None):
+            if _usable(info[4][0]):
+                found.add(info[4][0])
     except OSError:
         pass
-    try:
-        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
-            found.add(info[4][0])
-    except OSError:
-        pass
-    return sorted(found)
+    return sorted(found, key=lambda a: (":" in a, a))
+
+
+def url_host(addr: str) -> str:
+    return f"[{addr}]" if ":" in addr else addr
 
 
 def _self_signed(cert: Path, key: Path) -> None:
@@ -84,9 +116,20 @@ def cert_paths() -> tuple[Path, Path]:
     if cert and key:
         return Path(cert), Path(key)
     cert_p, key_p = TLS_DIR / "suite-cert.pem", TLS_DIR / "suite-key.pem"
-    if not (cert_p.is_file() and key_p.is_file()):
-        _self_signed(cert_p, key_p)
+    if not (cert_p.is_file() and key_p.is_file()) or _missing_addresses(cert_p):
+        _self_signed(cert_p, key_p)     # new, or this machine gained an address (a new overlay)
     return cert_p, key_p
+
+
+def _missing_addresses(cert: Path) -> bool:
+    try:
+        from cryptography import x509
+        crt = x509.load_pem_x509_certificate(cert.read_bytes())
+        sans = crt.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
+        have = {str(a) for a in sans.get_values_for_type(x509.IPAddress)}
+    except Exception:
+        return True
+    return any(str(ipaddress.ip_address(a)) not in have for a in lan_addresses())
 
 
 def start(app, host: str | None = None) -> int:
@@ -94,7 +137,7 @@ def start(app, host: str | None = None) -> int:
 
     Binds HTTPS_HOST (default 0.0.0.0: the point is reaching it from the LAN), separate from
     HTTP_HOST, which the launcher keeps on 127.0.0.1."""
-    host = host or os.environ.get("HTTPS_HOST", "0.0.0.0")
+    host = host or os.environ.get("HTTPS_HOST", "::")
     port = https_port()
     if not port:
         return 0
@@ -104,6 +147,12 @@ def start(app, host: str | None = None) -> int:
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     ctx.minimum_version = ssl.TLSVersion.TLSv1_2
     ctx.load_cert_chain(str(cert), str(key))
-    server = make_server(host, port, app, threaded=True, ssl_context=ctx)
+    try:
+        # "::" is dual-stack on Linux, macOS and Windows: IPv4 and IPv6 on one socket
+        server = make_server(host, port, app, threaded=True, ssl_context=ctx)
+    except OSError:
+        if host != "::":
+            raise
+        server = make_server("0.0.0.0", port, app, threaded=True, ssl_context=ctx)   # no IPv6 here
     threading.Thread(target=server.serve_forever, name="ness-https", daemon=True).start()
     return port

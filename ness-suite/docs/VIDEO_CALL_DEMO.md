@@ -32,6 +32,22 @@ first start makes a self-signed certificate in `ness-suite/tls/`. If a firewall 
 PC: **Voice → Call a contact →** pick the tablet → **Start voice call**. Tablet: **Accept call**. The other party's
 video fills the call panel, your own preview sits in the corner.
 
+## Remote machines on one overlay "LAN"
+
+The same setup works between distant machines joined by an overlay network: Yggdrasil, the
+Skywire VPN, WireGuard, Tailscale, ZeroTier. Each machine then has an overlay address the other can reach.
+
+- The HTTPS listener binds every IPv4 **and IPv6** address (`HTTPS_HOST=::`), so Yggdrasil's
+  `200::/7` addresses reach it. At start it prints one URL per address, e.g.
+  `https://[200:1234:...]:46643/voip`: open that one on the remote device.
+- The self-signed certificate lists every address this machine has. When a new overlay
+  address appears it is made again (the remote device then asks for **Advanced → Proceed** once more).
+- The video goes directly between the two machines (WebRTC). Over an overlay, the browsers find
+  each other by their overlay addresses, so no STUN or TURN server is needed.
+- **Brave:** Settings → Privacy and security → **WebRTC IP handling policy** must be **Default**.
+  "Default public interface only" or "Disable non-proxied UDP" hides the overlay interface, and the
+  call then connects but shows no video and plays no sound. Check it on both devices.
+
 ## Over Skywire: not for camera or microphone (checked 2026-12-22)
 
 The suite is reachable through Skywire (mesh port 46603, `https://skywire.dev/?skynet=<node>:46603/...`),
@@ -54,4 +70,5 @@ For a live video demo, use the LAN HTTPS setup above. For a call over Skywire, u
 - Two Chromium browsers (fake camera), PC-sized and Galaxy-Tab-sized, completed a call with video both
   ways over the HTTPS listener; Camera off and End call worked on both sides.
 - The same call through the Skywire mesh listener with a stand-in visor (direct to the mesh port, not inside the skywire.dev tab browser, where the camera is blocked as above).
-- **Not yet tested:** a real Android tablet or real Brave.
+- **Not yet tested:** a real Android tablet, real Brave, and a real overlay (this test machine has
+  no IPv6, so the listener's IPv4 fallback ran here, not its IPv6 path).

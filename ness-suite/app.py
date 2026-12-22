@@ -2831,7 +2831,7 @@ if __name__ == "__main__":
         _https = _tls.start(app) if HAS_FLASK else 0
         if _https:
             for _ip in _tls.lan_addresses():
-                print(f"  HTTPS            : https://{_ip}:{_https}/voip")
+                print(f"  HTTPS            : https://{_tls.url_host(_ip)}:{_https}/voip")
     except Exception as _exc:
         print(f"[HTTPS] not started: {_exc}")
     app.run(

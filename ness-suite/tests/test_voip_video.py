@@ -35,3 +35,20 @@ def test_https_listener_makes_a_self_signed_cert(tmp_path, monkeypatch):
     ctx.load_cert_chain(str(cert), str(key))
     monkeypatch.setenv("HTTPS_PORT", "0")
     assert tls_listener.start(object()) == 0      # off unless HTTPS_PORT is set
+
+
+def test_https_listener_lists_overlay_addresses_and_brackets_ipv6(tmp_path, monkeypatch):
+    import tls_listener
+    assert tls_listener.url_host("200:1234::1") == "[200:1234::1]"
+    assert tls_listener.url_host("10.0.0.5") == "10.0.0.5"
+    assert not tls_listener._usable("fe80::1")          # link-local: useless to another machine
+    assert tls_listener._usable("200:abcd::1")          # Yggdrasil
+    monkeypatch.setattr(tls_listener, "TLS_DIR", tmp_path)
+    monkeypatch.delenv("HTTPS_CERT", raising=False)
+    monkeypatch.delenv("HTTPS_KEY", raising=False)
+    monkeypatch.setattr(tls_listener, "lan_addresses", lambda: ["127.0.0.1"])
+    cert, _ = tls_listener.cert_paths()
+    first = cert.read_bytes()
+    assert tls_listener.cert_paths()[0].read_bytes() == first          # same addresses: kept
+    monkeypatch.setattr(tls_listener, "lan_addresses", lambda: ["127.0.0.1", "200:abcd::1"])
+    assert tls_listener.cert_paths()[0].read_bytes() != first          # new overlay address: remade
