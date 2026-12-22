@@ -32,18 +32,26 @@ first start makes a self-signed certificate in `ness-suite/tls/`. If a firewall 
 PC: **Voice → Call a contact →** pick the tablet → **Start voice call**. Tablet: **Accept call**. The other party's
 video fills the call panel, your own preview sits in the corner.
 
-## Over Skywire (from anywhere)
+## Over Skywire: not for camera or microphone (checked 2026-12-22)
 
-The suite is also reachable through Skywire on its mesh port (`SUITE_MESH_PORT`, 46603): the
-browser visor link the console shows for pairing (`https://skywire.dev/?skynet=<node>:46603/...`).
-A paired guest's card now links **NESS Voice: video calls** (`/voip`). Skywire carries the page and the
-call signaling. The audio and video go peer to peer over WebRTC (STUN in `NESS_VOIP_STUN_URLS`).
-On networks that block that, a TURN relay is needed (`NESS_VOIP_TURN_URLS`, `NESS_VOIP_TURN_SECRET`).
+The suite is reachable through Skywire (mesh port 46603, `https://skywire.dev/?skynet=<node>:46603/...`),
+but **no page opened in the skywire.dev tab browser can use the camera or microphone**, NESS Voice
+included. The tab browser (vendored `0magnet/netscrape`, `browser.go`) puts each site in a cross-origin
+`<iframe>` and never sets `allow="camera; microphone"`, so the browser refuses `getUserMedia`. A test
+in Chromium: such an iframe gets `NotAllowedError`, and the same iframe with that `allow` gets the camera.
+The SOCKS-proxy route opens `http://<pk>.skynet`: plain http, not a secure context, so no camera either.
+
+What Skywire itself offers (skycoin/skywire at a199b751, 2026-12-19):
+- **Skychat voice calls**: live, audio only (Opus), all media over the mesh, in the native visor and
+  in the skywire.dev browser visor (`pkg/skychat/call`, `docs/skychat-voice-rfc.md`).
+- **Skychat video messages**: recorded clips sent in the chat, not live video.
+- **No live video calls** anywhere in Skywire or Skychat.
+
+For a live video demo, use the LAN HTTPS setup above. For a call over Skywire, use Skychat voice.
 
 ## Checked so far
 
 - Two Chromium browsers (fake camera), PC-sized and Galaxy-Tab-sized, completed a call with video both
   ways over the HTTPS listener; Camera off and End call worked on both sides.
-- The same call through the Skywire mesh listener, with a stand-in for the visor's key injection.
-- **Not yet tested:** a real Android tablet, real Brave, or the real skywire.dev browser visor
-  (whether its tab lets the page use the camera).
+- The same call through the Skywire mesh listener with a stand-in visor (direct to the mesh port, not inside the skywire.dev tab browser, where the camera is blocked as above).
+- **Not yet tested:** a real Android tablet or real Brave.

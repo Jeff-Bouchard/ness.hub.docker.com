@@ -301,8 +301,7 @@ def register(app, deps, allowed) -> None:
         if role == "guest":
             body = ("<p class=ok>You are a guest of this NESS node.</p>"
                     "<p>Its owner invited your Skywire key. The suite is open to you:</p>"
-                    "<p><a href='/'>Open the NESS Suite</a></p>"
-                    "<p><a href='/voip'>NESS Voice: video calls</a></p>")
+                    "<p><a href='/'>Open the NESS Suite</a></p>")
             node = wallet_node(visor_pk())
             if node:
                 body += ("<p style='opacity:.85;font-size:.9em'>Your NESS wallet in Skywire can use this node: "
