@@ -78,6 +78,7 @@ If any factor fails, the node can still run whatever it wants, but higher-level 
 
 *   [**NATIVE.md**](doc/NATIVE.md) - the native stack (no containers): what runs, where, how to repair it
 *   [**PI-IMAGE.md**](doc/PI-IMAGE.md) - the Raspberry Pi image: flash, boot, scan, pair your phone
+*   [**NESS-CATCH-UP.md**](doc/NESS-CATCH-UP.md) - the NESS node on Skycoin develop: map, tests on the real chain, strategy (proposal)
 *   [**DEPLOY.md**](doc/DEPLOY.md) - the containers: building, images, Docker Hub
 *   [**SERVICES.md**](doc/SERVICES.md) - every service, its dependencies and ports
 *   [**CRYPTOGRAPHIC-SECURITY.md**](doc/CRYPTOGRAPHIC-SECURITY.md) - entropy architecture (UHE-PRNG, RC4OK), kernel flags
