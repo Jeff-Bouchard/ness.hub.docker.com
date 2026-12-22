@@ -427,9 +427,14 @@
               </div>
               <div class="call-live-controls" id="call-live-controls" hidden>
                 <div class="call-meta"><span id="call-time-label">Call duration</span><b id="charged-time">00:00</b><span>·</span><span id="call-time-source">Session timer</span></div>
+                <div class="call-video-stage" id="call-video-stage" hidden>
+                  <video id="remote-video" autoplay playsinline muted aria-label="Other party's camera"></video>
+                  <video id="local-video" autoplay playsinline muted aria-label="Your camera preview" hidden></video>
+                </div>
                 <audio id="remote-audio" autoplay playsinline></audio>
                 <div class="call-controls">
                   <button class="control-button" id="mute-call" type="button" aria-pressed="false" aria-label="Mute microphone"><svg class="voice-icon" aria-hidden="true"><use id="mute-icon-use" href="#voice-icon-mic"></use></svg><small>Mute</small></button>
+                  <button class="control-button" id="camera-toggle" type="button" aria-pressed="false" aria-label="Turn camera off" hidden><svg class="voice-icon" aria-hidden="true"><use href="#voice-icon-contact"></use></svg><small>Camera off</small></button>
                   <button class="control-button control-end" id="end-call" type="button" aria-label="End call"><svg class="voice-icon" aria-hidden="true"><use href="#voice-icon-phone-end"></use></svg><small>End call</small></button>
                   <button class="control-button" id="speaker-toggle" type="button" aria-pressed="false" aria-label="Mute call audio" title="Mute call audio"><svg class="voice-icon" aria-hidden="true"><use id="speaker-icon-use" href="#voice-icon-volume"></use></svg><small id="speaker-toggle-label">Mute audio</small></button>
                 </div>

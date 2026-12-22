@@ -112,6 +112,7 @@
   let peerConnection = null;
   let peerConnectionPreparationPromise = null;
   let localStream = null;
+  let cameraOff = false;
   let nativeMediaSessionCallId = null;
   let nativeMediaSessionActive = false;
   let nativeMediaLastRenewalAt = 0;
@@ -3176,7 +3177,17 @@
     }
 
     try {
-      localStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: false });
+      const audioConstraints = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
+      // Video calling: ask for the camera with the microphone; a missing or refused
+      // camera falls back to an audio-only call instead of failing the call.
+      try {
+        localStream = await navigator.mediaDevices.getUserMedia({ audio: audioConstraints, video: { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 24, max: 30 }, facingMode: "user" } });
+      } catch (videoError) {
+        console.warn("NESS Voice camera unavailable, continuing audio-only:", videoError && videoError.name);
+        localStream = await navigator.mediaDevices.getUserMedia({ audio: audioConstraints, video: false });
+      }
+      cameraOff = false;
+      attachLocalVideo();
     } catch (error) {
       if (nativeMediaSessionCallId === callId && platformBridge) {
         platformBridge.stopCallMediaSession({ callId, reason: "media_setup_failed" }).catch(() => {});
@@ -3234,6 +3245,35 @@
 
     remoteStream = new MediaStream();
     $("remote-audio").srcObject = remoteStream;
+    if ($("remote-video")) $("remote-video").srcObject = remoteStream;
+  }
+  function hasLiveVideo(stream) {
+    return Boolean(stream && stream.getVideoTracks().some(track => track.readyState === "live"));
+  }
+  function updateVideoStage() {
+    const stage = $("call-video-stage");
+    if (!stage) return;
+    const remoteVideo = hasLiveVideo(remoteStream) || hasLiveVideo($("remote-video") && $("remote-video").srcObject);
+    const localVideo = hasLiveVideo(localStream) && !cameraOff;
+    stage.hidden = !(remoteVideo || localVideo);
+    stage.classList.toggle("has-remote-video", remoteVideo);
+    if ($("local-video")) $("local-video").hidden = !localVideo;
+    const cam = $("camera-toggle");
+    if (cam) {
+      const available = hasLiveVideo(localStream);
+      cam.hidden = !available;
+      cam.setAttribute("aria-pressed", String(cameraOff));
+      cam.setAttribute("aria-label", cameraOff ? "Turn camera on" : "Turn camera off");
+      cam.querySelector("small").textContent = cameraOff ? "Camera on" : "Camera off";
+    }
+  }
+  function attachLocalVideo() {
+    const local = $("local-video");
+    if (!local) return;
+    local.srcObject = hasLiveVideo(localStream) ? new MediaStream(localStream.getVideoTracks()) : null;
+    local.muted = true;
+    if (local.srcObject) local.play().catch(() => {});
+    updateVideoStage();
   }
   function scheduleIceRestart() {
     if (!currentCall || currentCall.role !== "caller" || !peerConnection) return;
@@ -3336,6 +3376,10 @@
     $("call-pending-actions").hidden = true;
     $("call-live-controls").hidden = false;
     localStream.getTracks().forEach(track => peerConnection.addTrack(track, localStream));
+    // No local camera: still receive the other party's video.
+    if (!localStream.getVideoTracks().length && currentCall && currentCall.role === "caller") {
+      try { peerConnection.addTransceiver("video", { direction: "recvonly" }); } catch (_) {}
+    }
     // Prefer Opus when the browser exposes codec preference controls.
     try {
       const capabilities = RTCRtpSender.getCapabilities && RTCRtpSender.getCapabilities("audio");
@@ -3351,12 +3395,25 @@
       }
     } catch (_) {}
     peerConnection.ontrack = (event) => {
+      let stream = remoteStream;
       if (event.streams && event.streams[0]) {
-        $("remote-audio").srcObject = event.streams[0];
+        stream = event.streams[0];
       } else {
         remoteStream.addTrack(event.track);
-        $("remote-audio").srcObject = remoteStream;
       }
+      $("remote-audio").srcObject = stream;
+      const remoteVideo = $("remote-video");
+      if (remoteVideo) {
+        remoteVideo.srcObject = stream;
+        remoteVideo.muted = true; // sound plays through #remote-audio only
+        if (event.track.kind === "video") {
+          event.track.addEventListener("unmute", updateVideoStage);
+          event.track.addEventListener("mute", updateVideoStage);
+          event.track.addEventListener("ended", updateVideoStage);
+          remoteVideo.play().catch(() => {});
+        }
+      }
+      updateVideoStage();
       $("remote-audio").play().catch(() => toast("Tap the audio control to enable playback."));
     };
     peerConnection.onicecandidate = (event) => {
@@ -3513,7 +3570,7 @@
   }
   async function sendOffer() {
     await preparePeerConnection();
-    const offer = await peerConnection.createOffer({ offerToReceiveAudio: true });
+    const offer = await peerConnection.createOffer({ offerToReceiveAudio: true, offerToReceiveVideo: true });
     await peerConnection.setLocalDescription(offer);
     await sendSignal("offer", { sdp: peerConnection.localDescription.sdp });
   }
@@ -4380,6 +4437,10 @@
     if (remoteStream) remoteStream.getTracks().forEach(t => t.stop());
     localStream = remoteStream = null;
     $("remote-audio").srcObject = null;
+    if ($("remote-video")) $("remote-video").srcObject = null;
+    if ($("local-video")) $("local-video").srcObject = null;
+    cameraOff = false;
+    updateVideoStage();
     $("active-call-panel").hidden = true;
     $("incoming-call-actions").hidden = true;
     $("call-pending-actions").hidden = true;
@@ -4830,6 +4891,11 @@
       $("mute-call").setAttribute("aria-label", audioMuted ? "Unmute microphone" : "Mute microphone");
       $("mute-call").querySelector("small").textContent = audioMuted ? "Unmute" : "Mute";
       setVoiceIcon("mute-icon-use", audioMuted ? "mic-off" : "mic");
+    });
+    if ($("camera-toggle")) $("camera-toggle").addEventListener("click", () => {
+      cameraOff = !cameraOff;
+      if (localStream) localStream.getVideoTracks().forEach(track => { track.enabled = !cameraOff; });
+      updateVideoStage();
     });
     $("speaker-toggle").addEventListener("click", () => {
       const audio = $("remote-audio");

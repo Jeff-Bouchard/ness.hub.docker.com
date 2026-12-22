@@ -1,0 +1,37 @@
+"""NESS Voice video calling: camera with audio-only fallback, remote/local video, camera toggle, LAN HTTPS."""
+import os
+import ssl
+
+HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def _read(rel):
+    with open(os.path.join(HERE, rel), encoding="utf-8") as handle:
+        return handle.read()
+
+
+def test_client_requests_camera_and_falls_back_to_audio_only():
+    js = _read("static/js/voip.js")
+    assert "video: { width: { ideal: 1280 }" in js
+    assert "video: false" in js                     # audio-only fallback stays
+    assert "offerToReceiveVideo: true" in js
+    assert 'addTransceiver("video", { direction: "recvonly" })' in js
+
+
+def test_call_panel_has_video_stage_and_camera_toggle():
+    html = _read("templates/voip.html")
+    for element_id in ("call-video-stage", "remote-video", "local-video", "camera-toggle", "remote-audio"):
+        assert f'id="{element_id}"' in html
+    assert '<video id="remote-video" autoplay playsinline muted' in html   # sound only via #remote-audio
+
+
+def test_https_listener_makes_a_self_signed_cert(tmp_path, monkeypatch):
+    import tls_listener
+    monkeypatch.setattr(tls_listener, "TLS_DIR", tmp_path)
+    monkeypatch.delenv("HTTPS_CERT", raising=False)
+    monkeypatch.delenv("HTTPS_KEY", raising=False)
+    cert, key = tls_listener.cert_paths()
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    ctx.load_cert_chain(str(cert), str(key))
+    monkeypatch.setenv("HTTPS_PORT", "0")
+    assert tls_listener.start(object()) == 0      # off unless HTTPS_PORT is set

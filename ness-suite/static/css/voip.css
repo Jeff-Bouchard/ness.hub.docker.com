@@ -2124,3 +2124,14 @@ body.voice-call-modal-open { overflow:hidden; }
   .contacts-scan-trigger { transition: none; }
   .contact-qr-scan-overlay span { animation: none; }
 }
+
+/* Video calling */
+.call-video-stage { position:relative; width:100%; max-width:720px; margin:12px auto 0; aspect-ratio:16/9; background:#05080c; border-radius:14px; overflow:hidden; }
+.call-video-stage[hidden] { display:none; }
+.call-video-stage #remote-video { width:100%; height:100%; object-fit:contain; background:#05080c; }
+.call-video-stage:not(.has-remote-video) #remote-video { visibility:hidden; }
+.call-video-stage #local-video { position:absolute; right:10px; bottom:10px; width:28%; max-width:200px; aspect-ratio:4/3; object-fit:cover; border-radius:10px; border:2px solid rgba(255,255,255,.55); background:#111; transform:scaleX(-1); }
+.call-video-stage:not(.has-remote-video) #local-video { position:static; width:100%; max-width:none; height:100%; border:0; border-radius:0; }
+.call-video-stage #local-video[hidden] { display:none; }
+/* With the other party on camera, the video replaces the avatar */
+#active-call-panel:has(.call-video-stage.has-remote-video) #call-avatar { display:none; }
