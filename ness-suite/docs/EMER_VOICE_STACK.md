@@ -1,81 +1,150 @@
-# Emer-Voice: the NESS calling stack on Emercoin
+# Emer-Voice: NESS calls addressed by Skywire public key
 
 Design, 2026-12-22. Status: proposal. Nothing below is built yet except where marked **exists**.
 
-Goal: NESS Voice calls that need no central server to find each other. Emercoin ENUM tells you
-*where* someone is. SIP carries the call setup between nodes. WebRTC carries the audio and video. The
-NESS identity key proves *who* answered.
+Goal: real-time **HD video** calls (720p30 minimum, 1080p30 target) that need no central server.
+You call a **Skywire public key**, or a name that DNS (RFC 1035) resolves to one. Skywire carries
+the call setup, proves who is on the other end, and carries the media too. WebRTC does the codecs,
+jitter buffer and encryption. Emercoin gives keys human names. SIP is kept only as a bridge to phone numbers.
 
 ```
- L5  trust      NESS Voice P-256 identity key signs the DTLS fingerprint      (exists: identity-bound SDP)
- L4  media      WebRTC: ICE + DTLS-SRTP, Opus + VP8/H.264, audio and video     (exists: video added 2026-12-22)
- L3  signaling  SIP: Kamailio per node, WSS for browsers, UDP/TLS for phones   (to build)
- L2  resolve    EmcDNS (built into Emercoin Core): NAPTR from enum: records    (exists in emercoind, not enabled in the hub)
- L1  naming     Emercoin NVS: enum:<number>:<n>, signed by a ver:<name> verifier (exists: ness-enumer, ENUMER format)
- L0  reach      LAN, overlay (Yggdrasil, Skywire VPN), public IP; TURN on the node (exists: HTTPS dual-stack, TURN secret)
+ L5  trust      NESS Voice P-256 identity key signs the DTLS fingerprint        (exists: identity-bound SDP)
+ L4  media      WebRTC: ICE + DTLS-SRTP, Opus + VP8/H.264, audio and video       (exists: video added 2026-12-22)
+ L3  signaling  node to node over Skywire dmsg/skynet; the caller's key is
+                authenticated by the visor (X-Skywire-Remote-PK)                (exists: inbound mesh listener; to build: call relay)
+ L2  address    Skywire public key (66 hex)                                     (exists: mesh pairing, mesh_peers.json)
+ L1  naming     RFC 1035 DNS: EmerDNS names → <pk>.skynet (CNAME/SRV/TXT), served by
+                emercoind's EmcDNS and Skywire's own mesh DNS (meshgw)          (to build: the bridge; both DNS servers exist)
+ L0  media path TURN on the callee's node, its UDP port forwarded over a Skywire
+                datagram route (squicr = real datagrams); LAN/overlay IP as an option (to build: config; Skywire parts exist)
+ gw  phones     Emercoin ENUM (EmcDNS) + SIP (Kamailio), for numbers only        (optional, ness-enumer)
 ```
 
-## What Emercoin already does (checked in emercoin/emercoin 69273be, `src/emcdns.cpp`)
+## Why the Skywire key instead of SIP and phone numbers
 
-- **Records:** `enum:<ITU-T digits>:<n>`, n = 0, 1, 2… all joined into one answer. Value lines:
-  - `SIG=ver:<verifier>|<base64 signature>`: the verifier's signature over the record name
-  - `TTL=<seconds>` (default 24 h)
-  - `E2U+sip=<order>|<pref>|!^(.*)$!sip:\1@node.example!`. Any E2U service can appear here, e.g. `E2U+web:https`.
-- **Verifier:** NVS record `ver:<name>`. Its owner address (p2pkh/p2wpkh) is the signing key. Its
-  value may carry a revocation list (`SRL=<bits>|srl:<template>`), so a number can be withdrawn.
-- **DNS service:** `emcdns=1`, `emcdnsport=…`, `emcdnsallowed=…$enum` (`$` = signed ENUM zone,
-  `~` = unsigned/open), `enumtrust=ver:<name>,…` (verifiers this node trusts), `enumtollfree=…`.
-  NAPTR (type 35) queries for `<reversed digits>.<zone>` are answered from `enum:` records with a
-  valid trusted signature. Any standard SIP server (Kamailio `enum` module) or softphone with ENUM
-  (Antisip) can use it as a plain DNS server.
-- **ness-enumer** (Jeff-Bouchard/ness-enumer) already reads and writes ENUMER keys
-  (`enum:12027139373:0`), parses the signed `SIG=… E2U+sip=…` value, and has the Kamailio ENUM
-  route and an SMS gateway.
+What SIP would add, Skywire already gives the suite:
+
+| Need | SIP + ENUM | Skywire key |
+|---|---|---|
+| Address | a phone number in an `enum:` record (digits only) | the visor's public key: no registration, no number to verify |
+| Find the node | NAPTR lookup, then DNS/IP for the SIP host | dmsg finds the visor by key through the dmsg servers, behind any NAT |
+| Who is calling | SIP digest or TLS client cert, set up per node | the visor authenticates the caller (Noise handshake) and injects its key; the suite trusts only that header (**exists**, `mesh.py`) |
+| Reliable delivery | SIP retransmission timers | dmsg streams are reliable; the suite retries on its own |
+| Browser transport | SIP over WSS, which needs a certificate the browser accepts | the browser talks only to its own node, over the same origin it already uses |
+| Extra service | Kamailio on every node, plus rtpengine for phones | TURN on each node (already configured in the suite) |
+| HD media | SIP doesn't carry media; RTP goes over the open internet | datagram routes carry it inside the mesh (see below) |
+
+SIP is still the right tool for one job: reaching people who only have a phone number or a SIP
+phone. That is the optional gateway at the end, and ness-enumer already covers it.
 
 ## The call, end to end
 
 ```
-Alice (browser, node A)                     Emercoin                      Bob (tablet, node B)
-  │  dial +<Bob's number>                                                     │ REGISTER sip:<bob>@nodeB (WSS)
-  ├─ INVITE (SIP over WSS) ─▶ Kamailio A                                      │
-  │                           ├─ NAPTR <digits>.enum ─▶ EmcDNS ── enum:<n>:0, SIG ok (ver:ness)
-  │                           │◀─ sip:<bob>@nodeB ────────────────┘
-  │                           ├─ INVITE ─▶ Kamailio B (overlay / public / TLS) ─▶ Bob's WSS
-  │  SDP offer = WebRTC offer + X-NESS-Identity: sig(Alice key, DTLS fingerprint, call-id)
-  │◀──────────────────────── 200 OK + SDP answer + X-NESS-Identity (Bob) ─────┤
-  ╞════════════════ WebRTC media, peer to peer (DTLS-SRTP), TURN on a node if needed ═══════╡
+Alice's browser ── node A (suite) ═══ Skywire dmsg/skynet ═══ node B (suite) ── Bob's browser
+     │                  │                                          │                 │
+     │ call <pk_B>      │ POST <pk_B>.skynet:46603/api/voip/relay  │                 │
+     ├─────────────────▶├─────────────── offer (signed SDP) ──────▶│ caller = pk_A   │
+     │                  │                                          │ (visor-injected)│
+     │                  │                                          ├── ring ────────▶│
+     │                  │◀──────────── answer (signed SDP) ────────┤◀── accept ──────┤
+     │◀─────────────────┤                                          │                 │
+     ╞════════════ WebRTC media peer to peer over LAN / overlay / public IP; TURN on a node if needed ═══════╡
 ```
 
-- **Why SIP adds stability:** transaction retransmission and timers, REGISTER refresh with keepalive,
-  forking to every device a person has registered, re-INVITE for ICE restart, and decades of
-  NAT-traversal practice. NESS Voice's own HTTP signaling (exists) stays as the fallback path.
-- **No central server:** each node is its own SIP domain. Emercoin is the only shared directory, and
-  every node reads it from its own `emercoind`.
-- **SIP proxies can't impersonate:** Kamailio only relays SDP. The DTLS fingerprint is signed by
-  the NESS identity key, and the caller checks it against the key in the trusted contact (or
-  published on chain). A proxy that rewrites SDP breaks the signature: exactly today's rule.
-- **Interop:** the same `enum:` record makes a NESS user reachable from any SIP phone (Antisip, PBX).
-  Bridging a WebRTC browser to a plain-RTP phone needs rtpengine on the node (DTLS-SRTP ↔ RTP).
+- **Alice's browser** talks only to its own node over the existing NESS Voice API (**exists**).
+- **Node A → node B:** a new relay endpoint on the mesh listener. Node A reaches it through its
+  visor's resolving proxy (`<pk>.skynet:46603`, SOCKS5). Node B reads the caller's key from the
+  visor's header, never from the message.
+- **Who may ring you:** node B rings only for keys in its contacts (a paired mesh peer or a NESS
+  trusted contact). Unknown keys get the same treatment as today's unknown callers.
+- **Proxies can't impersonate:** the DTLS fingerprint in the SDP is signed with the NESS identity
+  key, and the browser checks it against the trusted contact. That's today's rule, unchanged.
+- **Fallback:** today's polling signaling on one node stays as it is.
 
-## Decisions needed
+### HD media over Skywire
 
-1. **Numbers.** ENUM keys are digits.
-   - a. Real E.164 numbers, verified by SMS. ness-enumer's SMS gateway does this; the verifier signs only proven numbers.
-   - b. A NESS number space for identities with no phone number: the verifier signs a number it assigns and binds to a NESS key. Interoperable inside every node that sets `enumtrust=ver:ness`. Do not call it E.164.
-   - Both can coexist under one verifier.
-2. **Who verifies.** One project verifier `ver:ness` (one key, SRL for revocation), or each node
-   operator's own `ver:<node>` and nodes trust a list. The first is simpler; the second has no single key to steal.
-3. **Browser TLS for WSS.** Browsers refuse a WebSocket to a self-signed certificate they haven't
-   accepted. Options: accept it once on the node's HTTPS page (works today on LAN and overlay), an
-   EmerDNS name plus a real certificate, or carry SIP over the existing HTTPS origin (same certificate, no extra accept).
+Skywire already has what real-time video needs (checked in skycoin/skywire a199b751):
 
-## Build order (each phase works on its own)
+- **Datagram routes** (`pkg/router/datagram_route_group.go`, RFC #2607, all landed): `net.PacketConn`
+  semantics over routed hops, each packet sealed with ChaCha20-Poly1305 plus anti-replay. Over the
+  **QUIC transport (`squicr`)** they travel as real unreliable datagrams (RFC 9221): a late packet
+  is dropped, never waited for. Over other transports, packets are carried reliably and in order,
+  which is fine on one clean hop but stalls on loss.
+- **UDP port forwarding** (`pkg/visor/udp_bridge.go`, `forwarded_ports.json` with the `udp` flag):
+  a local UDP port tied to a peer's UDP port over a datagram route.
+- Skywire's own voice design says the same: media on datagram routes, never on a raw internet path (`docs/skychat-voice-rfc.md`).
 
-1. **Resolve** *(small)*: suite reads `enum:<n>:k` via `name_show` over the Emercoin RPC client the suite already has (`ssh.py` uses it for `name_new`),
-   checks `SIG` with `verifymessage` against the `ver:` owner address, parses `E2U+sip`. Hub sets
-   `emcdns=1`, `emcdnsallowed=…$enum`, `enumtrust=ver:ness` in emercoin.conf.
-2. **Publish** *(small)*: register a NESS identity's number: the verifier signs, `name_new enum:<n>:0`
-   with `SIG=`, `TTL=`, `E2U+sip=` (ness-enumer already has the write path).
-3. **Signal** *(main work)*: Kamailio service in the hub (registrar + WSS + ENUM routing via EmcDNS);
-   NESS Voice speaks SIP over WSS (vendored JsSIP) with its WebRTC engine unchanged; HTTP signaling kept as fallback.
-4. **Interop** *(optional)*: rtpengine for SIP phones; Antisip config from the ENUM record.
+A browser can't speak Skywire, but it speaks TURN. So:
+
+```
+Alice's browser ──UDP── 127.0.0.1:<fwd> ═══ datagram route (squicr) ═══ Bob's node: TURN :3478 ──UDP── Bob's browser
+   iceTransportPolicy: "relay", TURN = the forwarded port                    Bob's browser uses the same TURN locally
+```
+
+- Bob's node runs TURN (the suite already has a TURN secret). Alice's node forwards one local UDP
+  port to Bob's TURN port over Skywire. Alice's browser uses only that TURN server, with relay-only
+  ICE, so no media touches the open internet. TURN relays between the two allocations on Bob's machine.
+- All TURN traffic for one client goes to the server's single listening port, so one forwarded port is enough.
+- Media stays WebRTC end to end: DTLS-SRTP inside the Skywire encryption, and the NESS identity
+  signature on the fingerprint still applies.
+- **Bandwidth for HD:** 720p30 about 1.5–2.5 Mbit/s, 1080p30 about 3–4.5 Mbit/s each way, plus
+  audio. Each hop of the route must sustain that. Prefer one hop over a direct `squicr` (or `sudph`)
+  transport between the two visors; the suite should check route latency and throughput before
+  offering HD and fall back to 720p or 480p.
+- **Option:** direct IP (LAN, Yggdrasil, the Skywire VPN) when both sides allow it. It's faster to
+  set up but the media then leaves the mesh. The operator chooses.
+
+### HTTPS for the camera, from Skywire itself
+
+Skywire's resolver mints certificates for `*.skynet` and `*.dmsg` from a local CA
+(`pkg/skynetca`), so `https://<pk>.skynet:<port>/voip` is a secure context **at the top level**.
+The camera works there, unlike in the skywire.dev tab (an iframe without camera permission). On
+the tablet this needs a native visor or the Skywire VPN router, not the browser visor.
+
+## RFC 1035: names for Skywire keys
+
+A 66-character key is hard to read out on a call. Two DNS servers already exist, and the work is to join them:
+
+- **Skywire's mesh DNS** (`pkg/vpnrouter/meshgw/dns.go`, miekg/dns): answers `<pk>.skynet` and
+  `<pk>.dmsg` with a leased synthetic IPv4 that the VPN router tunnels to that key. Any unmodified
+  program can then connect by name. It has one handler per zone, so adding a zone is a small change.
+- **EmcDNS** (in emercoind): an RFC 1035 server for Emercoin `dns:` records (A, AAAA, CNAME, MX,
+  NS, PTR, SRV, TXT, NAPTR), signed with `SIG=` when the zone requires it.
+
+The bridge: an EmerDNS name carries standard records that point at the key:
+
+```
+dns:alice.ness   CNAME=<pk>.skynet
+                 TXT=nessid=<P-256 identity key>
+                 SRV=_turn._udp|0|0|3478|<pk>.skynet
+                 SIG=<signature, for a signed zone>
+```
+
+- The mesh DNS gets a handler for the EmerDNS zones that asks the local emercoind and follows the
+  CNAME into its own `.skynet` handler, so `alice.ness` resolves straight to a tunnel to Alice's visor.
+- The suite does the same lookup itself (`name_show dns:alice.ness`) for contacts and dialing.
+- The `nessid` TXT lets the caller check that the NESS identity matches before ringing.
+
+## Gateway to phone numbers (optional, SIP + ENUM)
+
+Only for calls to or from people with a phone number or SIP phone. Checked in emercoin/emercoin
+69273be, `src/emcdns.cpp`:
+
+- **Records:** `enum:<ITU-T digits>:<n>` with lines `SIG=ver:<verifier>|<signature>`,
+  `TTL=<seconds>`, `E2U+sip=<order>|<pref>|!^(.*)$!sip:\1@host!`.
+- **Verifier:** NVS `ver:<name>`. Its owner address signs, and its value can carry a revocation list (`SRL=`).
+- **DNS:** `emcdns=1`, `emcdnsallowed=…$enum` (signed zone) or `~enum` (open), `enumtrust=ver:<name>`.
+  Emercoin then answers NAPTR queries itself, so Kamailio's `enum` module or Antisip can use it as a plain DNS server.
+- **ness-enumer** already reads and writes these records and has the Kamailio route and an SMS gateway for verifying numbers.
+- A browser-to-phone call needs rtpengine on the node to turn DTLS-SRTP into plain RTP.
+
+## Build order (each step works on its own)
+
+1. **Relay** *(main work)*: `/api/voip/relay` on the mesh listener (offer, answer, ICE, hangup);
+   the outbound client through the visor's resolving proxy; contacts keyed by Skywire key; ringing
+   only for known keys.
+2. **HD media over Skywire**: TURN on each node, the UDP forward to the callee's TURN over a
+   datagram route, relay-only ICE, prefer a direct `squicr` transport, HD only when the route can carry it.
+3. **Names (RFC 1035)**: the EmerDNS zone handler in Skywire's mesh DNS (an upstream change to
+   skycoin/skywire), plus `dns:<name>` publish and resolve in the suite.
+4. **Phone gateway** *(optional)*: ness-enumer + Kamailio + rtpengine, with EmcDNS answering ENUM.
