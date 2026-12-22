@@ -122,8 +122,8 @@ Each step can be stopped or undone without touching the next.
    `USER_BURN_FACTOR` / `USER_MAX_DECIMALS` variables: the file sets both. Adapt `privateness-cli`,
    `lib/doctor.sh` and the Pi image. Develop needs Go 1.27.4 or newer, so native and Pi installs should get a
    prebuilt binary.
-2. **Automatic backup.** The installer copies the chain directory before the new node first opens it. This is the
-   only way back, because the old node refuses a database that develop has opened.
+2. **Automatic backup.** The installer copies the chain directory before the new node first opens it. The old
+   node refuses a database that develop has opened, so without the copy it must download the chain again.
 3. **Replay test in the repository.** It downloads the real chain and replays it on the pinned commit. The pin moves
    only when every hash is equal.
 4. **Public followers**, one at a time: back up, upgrade, wait for the same head as the others. The live node
