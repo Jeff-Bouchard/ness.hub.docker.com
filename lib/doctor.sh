@@ -103,7 +103,10 @@ doctor_scan() {
       else _d_bad "Skywire installed, not running"; _d_add "start Skywire now and at boot (systemctl enable --now skywire)" _dfix_skywire_start; fi
     elif _d_has_apt; then _d_bad "Skywire not installed"; _d_add "install Skywire from Skycoin's apt repository (skyrepo.deb, then skywire-bin), on 466xx ports, and start it" "_dfix_skywire && _dfix_skywire_ports && _dfix_skywire_start"; fi
     # the NESS node (Privateness): this box's chain, and the node Skywire tab wallets use over the mesh
-    if [ -x /usr/local/bin/privateness ] && bash "$HUB/privateness/ness-node-setup.sh" unit-ok; then
+    if [ -x /usr/local/bin/privateness ] && ! bash "$HUB/privateness/ness-node-setup.sh" bin-ok; then
+      _d_bad "NESS node program is not the hub's Skycoin commit"
+      _d_add "move the NESS node to the hub's Skycoin commit: build it, keep a copy of a 0.27.1 chain, restart ness-node.service" "_dfix_nessnode && _dfix_nessnode_start"
+    elif [ -x /usr/local/bin/privateness ] && bash "$HUB/privateness/ness-node-setup.sh" unit-ok; then
       local nst
       if nst="$(bash "$HUB/privateness/ness-node-setup.sh" status 2>/dev/null)"; then _d_ok "$nst"
       elif [ "${NESS_IMAGE_BUILD:-0}" = 1 ]; then systemctl is-enabled -q ness-node 2>/dev/null && _d_ok "NESS node installed (starts at first boot)" \
@@ -111,11 +114,11 @@ doctor_scan() {
       else _d_bad "NESS node installed, not answering on 127.0.0.1:$PRIVATENESS_PORT_RPC"
         _d_add "start the NESS node now and at boot (systemctl enable --now ness-node)" _dfix_nessnode_start; fi
     elif [ -x /usr/local/bin/privateness ]; then
-      _d_bad "NESS node unit not on the hub's ports"
+      _d_bad "NESS node unit or ness.toml not the hub's"
       _d_add "rewrite ness-node.service: P2P $PRIVATENESS_PORT_P2P, API 127.0.0.1:$PRIVATENESS_PORT_RPC, then restart it" "_dfix_nessnode_unit && _dfix_nessnode_start"
     else
       _d_bad "NESS node not installed"
-      _d_add "build the NESS node from github.com/ness-network/ness (pinned commit) with Go, run it as ness-node.service on 466xx ports (API on loopback: read + inject, no wallet)" "_dfix_nessnode && _dfix_nessnode_start"
+      _d_add "build the NESS node (Skycoin develop at the hub's commit, with ness.toml), run it as ness-node.service on 466xx ports (API on loopback: read + inject, no wallet)" "_dfix_nessnode && _dfix_nessnode_start"
     fi
     if ness_lbrty_installed; then
       if pgrep -x weave >/dev/null 2>&1; then _d_ok "LBRTYnet (weave) running"
@@ -241,7 +244,8 @@ _dfix_wallet_publish() {
   _d_skynet_published "$NESS_WALLET_MESH_PORT" && _d_ok "NESS node offered to tab wallets: <this visor's key>:$NESS_WALLET_MESH_PORT"
 }
 _dfix_nessnode() {
-  command -v go >/dev/null 2>&1 || { _d_has_apt && _d_apt golang-go git; } || { _d_bad "Go is needed to build the NESS node"; return 1; }
+  # the script brings its own pinned Go
+  command -v git >/dev/null 2>&1 || { _d_has_apt && _d_apt git; } || { _d_bad "git is needed to build the NESS node"; return 1; }
   bash "$HUB/privateness/ness-node-setup.sh" install
 }
 _dfix_nessnode_unit() { bash "$HUB/privateness/ness-node-setup.sh" unit; }

@@ -233,9 +233,6 @@ services:
       - PRIVATENESS_PORT_RPC=${PRIVATENESS_PORT_RPC:?set by lib/ports.sh - run ./deploy-ness.sh or ./menu}
       - PRIVATENESS_PORT_P2P=${PRIVATENESS_PORT_P2P:?set by lib/ports.sh - run ./deploy-ness.sh or ./menu}
       - COIN=privateness
-      - USER_BURN_FACTOR=20             # Privateness params (fiber.toml); the node's API reads Skycoin's 10/3 without them
-      - USER_MAX_DECIMALS=6
-      - PRIVATENESS_GUI_DIR=/opt/privateness/gui/static
     volumes:
       - privateness-data:/data
     restart: unless-stopped

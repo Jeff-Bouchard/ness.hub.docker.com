@@ -78,7 +78,7 @@ If any factor fails, the node can still run whatever it wants, but higher-level 
 
 *   [**NATIVE.md**](doc/NATIVE.md) - the native stack (no containers): what runs, where, how to repair it
 *   [**PI-IMAGE.md**](doc/PI-IMAGE.md) - the Raspberry Pi image: flash, boot, scan, pair your phone
-*   [**NESS-CATCH-UP.md**](doc/NESS-CATCH-UP.md) - the NESS node on Skycoin develop: map, tests on the real chain, strategy (proposal)
+*   [**NESS-CATCH-UP.md**](doc/NESS-CATCH-UP.md) - the NESS node on Skycoin develop: map, tests on the real chain, strategy (the hub is done)
 *   [**DEPLOY.md**](doc/DEPLOY.md) - the containers: building, images, Docker Hub
 *   [**SERVICES.md**](doc/SERVICES.md) - every service, its dependencies and ports
 *   [**CRYPTOGRAPHIC-SECURITY.md**](doc/CRYPTOGRAPHIC-SECURITY.md) - entropy architecture (UHE-PRNG, RC4OK), kernel flags
@@ -131,7 +131,7 @@ All share the network held by **lbrtynet**.
 | emercoin-core | `emercoin-core/` | Emercoin node: EmerNVS, EmerDNS, RC4OK |
 | pyuheprng-privatenesstools | `pyuheprng-privatenesstools/` | entropy floor: UHE-PRNG (Gibson) + RC4OK into `/dev/random`, only while Emercoin answers; PrivatenessTools CLI inside |
 | ness-suite | `ness-suite/` | the NESS Suite and its console (the trunk, above) |
-| privateness | `privateness/` | the NESS node (github.com/ness-network/ness, pinned), API on loopback: read + inject |
+| privateness | `privateness/` | the NESS node: unmodified Skycoin at a pinned commit + `ness.toml`, API on loopback: read + inject |
 | skywire | `skywire/` | Skycoin Skywire visor |
 | ssh-gateway | `.` (`ssh-gateway/Dockerfile`) | EmerSSH gateway: emcssh (Emercoin, pinned) + OpenSSH, public keys from NVS |
 | dns-reverse-proxy | `dns-reverse-proxy/` | DNS for EmerDNS names, policy from NVS |
@@ -219,15 +219,17 @@ minutes is recreated once more. Two runs at once: the second waits.
 missing system packages (python3-venv, python3-pip, build tools and headers for ARM wheels, libnanomsg-dev),
 rebuilds a Python venv that has no pip, moves your `emercoin.conf` off stock ports (backup kept), installs
 and starts **Yggdrasil** (apt), **Skywire** (Skycoin's apt repository, set to the hub's 466xx ports in
-`/etc/skywire.conf`), **LBRTYnet** (built from Rat's sources) and the **NESS node** (built with Go from
-github.com/ness-network/ness at a pinned commit, `ness-node.service`, see below), installs Docker with `--docker`, sets
+`/etc/skywire.conf`), **LBRTYnet** (built from Rat's sources) and the **NESS node** (built from
+github.com/skycoin/skycoin at a pinned commit, `ness-node.service`, see below), installs Docker with `--docker`, sets
 `random.trust_cpu=off random.trust_bootloader=off` (after next reboot, backup kept) and raises swap on a
 32-bit Pi. A failed fix does not stop the others; sudo asks your password once. Run it as yourself: the
 native stack lives in your home (`~/.ness`); run with sudo, it lives under `/root/.ness`.
 
 **The NESS node, and NESS in Skywire's wallet.** The native stack runs a Privateness node
 (`privateness/ness-node-setup.sh`: user `ness-node`, chain in `/var/lib/ness-node/chain`, P2P 46606,
-API on 127.0.0.1:46660 with the READ, STATUS and TXN sets only: no wallet, no seed). The suite offers
+API on 127.0.0.1:46660 with the READ, STATUS and TXN sets only: no wallet, no seed). It is unmodified Skycoin
+(`privateness/SKYCOIN_COMMIT`) made NESS by one file, `privateness/ness.toml`; a chain of the older 0.27.1 node
+is copied to `data.db.before-develop` before its first start. The suite offers
 it to Skywire's tab wallet, whose keys stay in the browser (`ness-suite/nessnode.py`): the doctor
 publishes `<this visor's key>:46604` on the mesh, and only the endpoints a wallet uses pass (balances,
 outputs, transactions, inject). Who may use it: `NESS_WALLET_MESH=paired` (default: the Skywire keys you

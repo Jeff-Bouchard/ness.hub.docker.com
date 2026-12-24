@@ -109,7 +109,7 @@ chacun). Tous partagent le réseau tenu par **lbrtynet**.
 | emercoin-core | `emercoin-core/` | nœud Emercoin : EmerNVS, EmerDNS, RC4OK |
 | pyuheprng-privatenesstools | `pyuheprng-privatenesstools/` | plancher d'entropie : UHE-PRNG (Gibson) + RC4OK dans `/dev/random`, seulement quand Emercoin répond ; CLI PrivatenessTools inclus |
 | ness-suite | `ness-suite/` | la NESS Suite et sa console (le tronc, plus haut) |
-| privateness | `privateness/` | le nœud NESS (github.com/ness-network/ness, épinglé), API en boucle locale : lecture + injection |
+| privateness | `privateness/` | le nœud NESS : Skycoin non modifié à un commit épinglé + `ness.toml`, API en boucle locale : lecture + injection |
 | skywire | `skywire/` | visor Skywire de Skycoin |
 | ssh-gateway | `.` (`ssh-gateway/Dockerfile`) | passerelle EmerSSH : emcssh (Emercoin, épinglé) + OpenSSH, clés publiques depuis NVS |
 | dns-reverse-proxy | `dns-reverse-proxy/` | DNS pour les noms EmerDNS, politique depuis NVS |
@@ -196,7 +196,7 @@ installe les paquets système manquants (python3-venv, python3-pip, outils de co
 les paquets Python sur ARM, libnanomsg-dev), reconstruit un venv Python sans pip, sort votre `emercoin.conf`
 des ports par défaut (copie gardée), installe et démarre **Yggdrasil** (apt), **Skywire** (dépôt apt de
 Skycoin, réglé sur les ports 466xx du hub dans `/etc/skywire.conf`), **LBRTYnet** (compilé depuis les
-sources de Rat) et le **nœud NESS** (compilé avec Go depuis github.com/ness-network/ness à un commit épinglé,
+sources de Rat) et le **nœud NESS** (compilé depuis github.com/skycoin/skycoin à un commit épinglé,
 `ness-node.service`, voir plus bas), installe Docker avec `--docker`, ajoute `random.trust_cpu=off random.trust_bootloader=off`
 (au prochain redémarrage, copie gardée) et monte le swap sur un Pi 32 bits. Une réparation qui échoue
 n'arrête pas les autres ; sudo demande votre mot de passe une fois. Lancez-le en tant que vous-même : la
@@ -204,7 +204,9 @@ pile native vit dans votre dossier (`~/.ness`) ; lancée avec sudo, elle vit sou
 
 **Le nœud NESS, et NESS dans le portefeuille de Skywire.** La pile native fait tourner un nœud Privateness
 (`privateness/ness-node-setup.sh` : utilisateur `ness-node`, chaîne dans `/var/lib/ness-node/chain`, P2P 46606,
-API sur 127.0.0.1:46660 avec les ensembles READ, STATUS et TXN seulement : ni portefeuille ni graine). La suite
+API sur 127.0.0.1:46660 avec les ensembles READ, STATUS et TXN seulement : ni portefeuille ni graine). C'est
+Skycoin non modifié (`privateness/SKYCOIN_COMMIT`), rendu NESS par un seul fichier, `privateness/ness.toml` ; la
+chaîne de l'ancien nœud 0.27.1 est copiée dans `data.db.before-develop` avant le premier démarrage. La suite
 l'offre au portefeuille de Skywire dans l'onglet, dont les clés restent dans le navigateur (`ness-suite/nessnode.py`) :
 le docteur publie `<clé de ce visor>:46604` sur le mesh, et seuls les points d'accès qu'un portefeuille utilise
 passent (soldes, sorties, transactions, injection). Qui peut s'en servir : `NESS_WALLET_MESH=paired` (par défaut :

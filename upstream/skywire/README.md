@@ -42,7 +42,7 @@ pass (11 wallet tests), `go vet ./pkg/wallet/coins` clean, the js/wasm build abo
 - Not run end to end in a browser: the wallet UI, a NESS balance read through the mesh, and an inject.
   The hub side was tested against a real NESS node (`ness-suite/tests/nessnode-live-test.sh`, 21 checks).
 
-Found while doing this, for the NESS node itself (github.com/ness-network/ness at 9dd55e9): its API and
-daemon import Skycoin's vendored `params` package, so without `USER_BURN_FACTOR=20 USER_MAX_DECIMALS=6`
-in its environment `/api/v1/health` tells wallets Skycoin's values (burn factor 10, 3 decimals) instead of
-Privateness's (20, 6). The hub sets both for its node (native unit and container).
+Found while doing this, for the old NESS node (github.com/ness-network/ness at 9dd55e9): without
+`USER_BURN_FACTOR=20 USER_MAX_DECIMALS=6` in its environment, `/api/v1/health` tells wallets Skycoin's values
+(burn factor 10, 3 decimals) instead of Privateness's (20, 6). The hub's node is now unmodified Skycoin and
+reads both from `privateness/ness.toml`, so nothing has to be set.

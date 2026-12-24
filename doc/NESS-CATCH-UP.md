@@ -1,6 +1,7 @@
 # NESS on Skycoin develop: map and catch-up strategy
 
-Status: proposal, 2026-12-22. No hub code has been changed yet.
+Status, 2026-12-24: **the hub runs on it** (rollout steps 1 to 3 below, `privateness/`). The public nodes, the
+publisher and the record (steps 4 to 6) have not been touched.
 
 **Recommendation:** stop maintaining a NESS copy of Skycoin. Run unmodified Skycoin at a pinned `develop`
 commit, with one NESS configuration file. Catching up then means changing one commit number and passing one
@@ -117,15 +118,15 @@ user_max_decimals = 6
 
 Each step can be stopped or undone without touching the next.
 
-1. **Hub.** Add the file above, build Skycoin at the pinned commit in `privateness/Dockerfile` and
-   `privateness/ness-node-setup.sh`, and change flags from `-flag` to `--flag`. Remove the old GUI files and the
-   `USER_BURN_FACTOR` / `USER_MAX_DECIMALS` variables: the file sets both. Adapt `privateness-cli`,
-   `lib/doctor.sh` and the Pi image. Develop needs Go 1.27.4 or newer, so native and Pi installs should get a
-   prebuilt binary.
-2. **Automatic backup.** The installer copies the chain directory before the new node first opens it. The old
-   node refuses a database that develop has opened, so without the copy it must download the chain again.
-3. **Replay test in the repository.** It downloads the real chain and replays it on the pinned commit. The pin moves
-   only when every hash is equal.
+1. **Hub: done.** `privateness/ness.toml` is the file above, plus 198.245.62.172 among the default peers (it is in the
+   record's list). `privateness/SKYCOIN_COMMIT` holds the one commit both the container and the native install build
+   from. Go 1.27.5 is fetched by checksum, so the machine needs only git; a machine with 450 MB of memory can build it.
+2. **Automatic backup: done.** `privateness/chain-backup.sh` copies `data.db` to `data.db.before-develop` once, before
+   the new node first opens it, and refuses to start if the copy fails. The old node refuses a database that develop
+   has opened, so the copy is the way back; the steps are at the top of that script.
+3. **Replay test: done.** `privateness/ness-node-setup.sh replay` downloads the real chain, runs every block through
+   the pinned commit, tries five forged blocks, and compares every hash and unspent output. **To move the pin:** change
+   `SKYCOIN_COMMIT`, run it, and keep the change only if it passes.
 4. **Public followers**, one at a time: back up, upgrade, wait for the same head as the others. The live node
    sees 151.80.37.6, 167.114.97.165, 179.61.232.155 and 198.245.62.172 on 0.27.1. One of them may be the
    publisher: identify it first and leave it for step 5. Start with `ness.magnetosphere.net`, which only needs
@@ -135,7 +136,7 @@ Each step can be stopped or undone without touching the next.
 6. **Clean up.** Restore a node behind `mobile.privateness.network` or remove it from the record, bring
    `peers2.txt` in line with the peers that answer, and mark the old node code in `ness-network/ness` as retired.
 
-After that, a Skycoin update is: change the pin, run steps 1 and 3, release.
+After that, a Skycoin update is: change the pin, run the replay test, release.
 
 ## 7. Later, as separate decisions
 

@@ -140,7 +140,7 @@ main() {
   rm -f "$ROOT/usr/sbin/policy-rc.d"
   rm -f "$ROOT"/opt/ness/hub/.env "$ROOT"/opt/ness/hub/.env.* "$ROOT"/opt/ness/hub/.ness-secrets.env
   rm -rf "$ROOT"/opt/ness/hub/.ness-deploy.lock "$ROOT"/opt/ness/hub/lbrtynet/build   # weave is installed in /usr/local/bin
-  rm -rf "$ROOT"/opt/ness/hub/privateness/build "$ROOT"/root/go   # the NESS node is installed in /usr/local/bin
+  rm -rf "$ROOT"/opt/ness/hub/privateness/build   # the NESS node is installed in /usr/local/bin; its Go was in there
   rm -rf "$ROOT"/var/lib/ness-node                                # its chain is made by each Pi (none was started here)
   rm -f "$ROOT/opt/skywire/skywire.json"; rm -rf "$ROOT"/opt/skywire/local/*
   rm -f "$ROOT/etc/yggdrasil/yggdrasil.conf"
@@ -149,8 +149,6 @@ main() {
   : > "$ROOT/etc/machine-id"; rm -f "$ROOT/var/lib/dbus/machine-id"
   if [ -n "$CA" ]; then rm -f "$CA"; chroot "$ROOT" update-ca-certificates --fresh >/dev/null 2>&1; fi
   rm -f "$ROOT/etc/resolv.conf"; [ -n "$RESOLV_BAK" ] && mv "$RESOLV_BAK" "$ROOT/etc/resolv.conf"
-  # Go only built the NESS node; the Pi rewrites its unit without it (ports), so it leaves the image
-  chroot "$ROOT" /usr/bin/env -i "${envs[@]}" apt-get purge -y -q --autoremove golang-go >/dev/null 2>&1 || true
   chroot "$ROOT" apt-get clean
   echo ness > "$ROOT/etc/hostname"; sed -i 's/\braspberrypi\b/ness/g' "$ROOT/etc/hosts"
   printf 'NESS image %s, hub %s, built %s from %s\n' "$DATE" "$REV" "$(date -u +%FT%TZ)" "$(basename "$BASE")" > "$ROOT/opt/ness/IMAGE"

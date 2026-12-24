@@ -28,7 +28,7 @@ The official **Raspberry Pi OS Lite (64-bit)**, its SHA-256 checked against rasp
 | Yggdrasil | Debian package, enabled (its config and keys are made on the Pi at first boot) |
 | Skywire | Skycoin's apt repository, set to the hub's 466xx ports in `/etc/skywire.conf`, enabled |
 | LBRTYnet | built from Rat's sources, enabled |
-| NESS node | `/usr/local/bin/privateness`, built from github.com/ness-network/ness at the hub's pinned commit, `ness-node.service` enabled (its chain syncs on the Pi; Go is removed after the build) |
+| NESS node | `/usr/local/bin/privateness`, built from github.com/skycoin/skycoin at the hub's pinned commit with `/etc/ness-node/ness.toml`, `ness-node.service` enabled (its chain syncs on the Pi; the Go it was built with is removed) |
 | kernel | `random.trust_cpu=off random.trust_bootloader=off` |
 | `ness.service` | `/opt/ness/ness-boot.sh` at every boot (below) |
 

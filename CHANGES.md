@@ -1,5 +1,24 @@
 # Container and Configuration Changes
 
+## 2026-12-24 — the NESS node is unmodified Skycoin
+
+- The node is no longer built from the 2021 copy in github.com/ness-network/ness but from
+  github.com/skycoin/skycoin itself, at the commit in `privateness/SKYCOIN_COMMIT` (develop, 0.28.8). One file makes
+  it NESS: `privateness/ness.toml` (6 decimals, 5% burn, 165M coins, nothing locked). Why and how it was
+  measured: `doc/NESS-CATCH-UP.md`.
+- **Update:** `./deploy-ness.sh`. The doctor sees the old program, builds the new one and restarts the node. The old
+  chain is first copied to `data.db.before-develop`: the old node cannot open a chain the new one has opened.
+  How to go back is at the top of `privateness/chain-backup.sh`.
+- `privateness/ness-node-setup.sh replay` runs the whole real chain through the pinned Skycoin. Run it before
+  moving the pin.
+- `status` now also refuses a node that answers with another chain: with no configuration file, this program is
+  silently a Skycoin node.
+- No more `USER_BURN_FACTOR` / `USER_MAX_DECIMALS`, GUI files, or Debian's Go. The build fetches Go 1.27.5 by checksum
+  and works with 450 MB of memory.
+- Checked: blocks 1 to 2566 replayed with every hash equal; upgrade from a chain written by the real 0.27.1 node,
+  native (systemd) and container; full disk; going back; 21 checks of the suite's wallet path; arm64 and armv7 builds.
+  Not checked: a real Raspberry Pi, and a rebuilt Pi image.
+
 ## 2026-12-10 — executable scripts, however the hub arrives
 
 - Eleven files that start with `#!` were stored without their exec bit: the five root wrappers

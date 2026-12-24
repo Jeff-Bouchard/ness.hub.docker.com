@@ -6,21 +6,22 @@ set -e
 
 : "${PRIVATENESS_PORT_RPC:?set by lib/ports.sh (docker-compose.yml)}"
 : "${PRIVATENESS_PORT_P2P:?set by lib/ports.sh (docker-compose.yml)}"
-# Privateness coin hour rules (fiber.toml): the node's API reads Skycoin's 10 / 3 decimals without them
-export USER_BURN_FACTOR="${USER_BURN_FACTOR:-20}"
-export USER_MAX_DECIMALS="${USER_MAX_DECIMALS:-6}"
+# The NESS chain and its rules. Fixed here: with an empty FIBER_TOML the same program is a Skycoin node.
+export FIBER_TOML=/etc/ness-node/ness.toml
+
+/usr/local/lib/ness-node/chain-backup.sh /data
 
 echo "Privateness node: P2P ${PRIVATENESS_PORT_P2P}, API 127.0.0.1:${PRIVATENESS_PORT_RPC}, data /data"
 
-exec privateness \
-    -data-dir=/data \
-    -port="${PRIVATENESS_PORT_P2P}" \
-    -web-interface-addr=127.0.0.1 \
-    -web-interface-port="${PRIVATENESS_PORT_RPC}" \
-    -enable-api-sets=READ,STATUS,TXN \
-    -enable-gui=false \
-    -launch-browser=false \
-    -disable-pex \
-    -no-ping-log \
-    -log-level=warn \
+exec privateness daemon \
+    --data-dir=/data \
+    --port="${PRIVATENESS_PORT_P2P}" \
+    --web-interface-addr=127.0.0.1 \
+    --web-interface-port="${PRIVATENESS_PORT_RPC}" \
+    --enable-api-sets=READ,STATUS,TXN \
+    --enable-gui=false \
+    --launch-browser=false \
+    --disable-pex \
+    --no-ping-log \
+    --log-level=warn \
     "$@"
