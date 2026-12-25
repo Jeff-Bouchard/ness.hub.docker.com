@@ -1,0 +1,27 @@
+[package]
+name = "ness-link"
+version = "1.0.0"
+edition = "2024"
+publish = false
+description = "Carries this hub's NESS peer port to other hubs over our own relays"
+
+# Exact versions; Cargo.lock pins every crate below them with its checksum.
+# iroh (QUIC with hole punching) and iroh-relay (the relay server): github.com/n0-computer/iroh,
+# MIT or Apache-2.0. No default features: no n0 relays, no n0 name service, no router port mapping.
+[dependencies]
+iroh = { version = "=1.7.0", default-features = false, features = ["tls-ring"] }
+iroh-relay = { version = "=1.7.0", default-features = false, features = ["server", "tls-ring"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rcgen = { version = "0.14", default-features = false, features = ["ring"] }
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+serde_json = "1"
+data-encoding = "2"
+sha2 = "0.10"
+
+[dev-dependencies]
+http = "1"
+
+[profile.release]
+opt-level = "s"
+lto = "thin"
+strip = true

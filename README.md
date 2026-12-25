@@ -79,7 +79,8 @@ If any factor fails, the node can still run whatever it wants, but higher-level 
 *   [**NATIVE.md**](doc/NATIVE.md) - the native stack (no containers): what runs, where, how to repair it
 *   [**PI-IMAGE.md**](doc/PI-IMAGE.md) - the Raspberry Pi image: flash, boot, scan, pair your phone
 *   [**NESS-CATCH-UP.md**](doc/NESS-CATCH-UP.md) - the NESS node on Skycoin develop: map, tests on the real chain, strategy (the hub is done)
-*   [**SMARTHOLDEM-XBTS.md**](doc/SMARTHOLDEM-XBTS.md) - adding SmartHoldem and XBTS without depending on them: the independence test, what was tried, order of work (proposal)
+*   [**NESS-LINK.md**](doc/NESS-LINK.md) - hubs behind home routers joined over our own relays; the cut test and its result
+*   [**SMARTHOLDEM-XBTS.md**](doc/SMARTHOLDEM-XBTS.md) - adding SmartHoldem and XBTS without depending on them: the independence test, what was tried, order of work (steps 1 and 2 are built)
 *   [**DEPLOY.md**](doc/DEPLOY.md) - the containers: building, images, Docker Hub
 *   [**SERVICES.md**](doc/SERVICES.md) - every service, its dependencies and ports
 *   [**CRYPTOGRAPHIC-SECURITY.md**](doc/CRYPTOGRAPHIC-SECURITY.md) - entropy architecture (UHE-PRNG, RC4OK), kernel flags
@@ -133,6 +134,7 @@ All share the network held by **lbrtynet**.
 | pyuheprng-privatenesstools | `pyuheprng-privatenesstools/` | entropy floor: UHE-PRNG (Gibson) + RC4OK into `/dev/random`, only while Emercoin answers; PrivatenessTools CLI inside |
 | ness-suite | `ness-suite/` | the NESS Suite and its console (the trunk, above) |
 | privateness | `privateness/` | the NESS node: unmodified Skycoin at a pinned commit + `ness.toml`, API on loopback: read + inject |
+| ness-link, ness-link-record, ness-relay | `ness-link/` | joins this hub's NESS node to other hubs, also behind home routers, over our own relays (profiles `link`, `relay`, `full`) |
 | skywire | `skywire/` | Skycoin Skywire visor |
 | ssh-gateway | `.` (`ssh-gateway/Dockerfile`) | EmerSSH gateway: emcssh (Emercoin, pinned) + OpenSSH, public keys from NVS |
 | dns-reverse-proxy | `dns-reverse-proxy/` | DNS for EmerDNS names, policy from NVS |
@@ -171,6 +173,8 @@ free and names whoever holds one; `./resolve_port_conflicts.sh` prints the same 
 | `EMERCOIN_PORT_RPC` | 46662 | 127.0.0.1 | Emercoin JSON-RPC (`-rpcport=` this) |
 | `PRIVATENESS_PORT_RPC` | 46660 | 127.0.0.1 | NESS node API: READ, STATUS, TXN (chain + inject; no wallet, no seed) |
 | `PRIVATENESS_PORT_P2P` | 46606 | outgoing | NESS node P2P (`-port=` this; peer exchange off) |
+| `NESS_RELAY_PORT` | 46670 (TCP + UDP) | public, only with `NESS_RELAY=on` | relay where hubs behind home routers meet |
+| `NESS_LINK_PORT` | 46671/udp | public | NESS link to other hubs (works without an open port, over a relay) |
 | `SUITE_MESH_PORT` | 46603 | 127.0.0.1, Skynet | the console over Skywire (owner/guest by Skywire key) |
 | `NESS_WALLET_MESH_PORT` | 46604 | 127.0.0.1, Skynet | the NESS node for Skywire tab wallets (read + inject, `NESS_WALLET_MESH`) |
 | `SSH_GATEWAY_PORT` | 46622 | public | EmerSSH gateway (pubkey only) |
@@ -244,7 +248,8 @@ or commits of your own there; otherwise it says what to type). The hub lives on 
 `./deploy-ness.sh` builds every image on this machine (Docker Hub's `nessnetwork/*` images are
 old or missing) and starts **lbrtynet** (holds the network), **emercoin-core**,
 **pyuheprng-privatenesstools** (UHE-PRNG + RC4OK) and **ness-suite**. `./e2e-test.sh` then checks
-the running stack against the real services. One compose file: `docker-compose.yml`; its ports
+the running stack against the real services. `./cut-test.sh` checks the opposite: what still works between two hubs
+when every outside host is gone ([NESS-LINK.md](doc/NESS-LINK.md)). One compose file: `docker-compose.yml`; its ports
 come from `lib/ports.sh`, so run it through these scripts (plain `docker compose` stops and says so).
 
 ### Service Startup Order
@@ -252,7 +257,7 @@ come from `lib/ports.sh`, so run it through these scripts (plain `docker compose
 1.  **lbrtynet** (Tier 0, holds the shared network and every published port)
 2.  **emercoin-core** (waits for lbrtynet; healthcheck required)
 3.  **pyuheprng-privatenesstools**, **ness-suite**, **skywire** (wait for emercoin-core)
-4.  **ssh-gateway**, **dns-reverse-proxy**, **privateness**
+4.  **ssh-gateway**, **dns-reverse-proxy**, **privateness**, then **ness-link** (when the record or `.env` names a relay or a hub)
 5.  **yggdrasil**, **i2p-yggdrasil** (profile `overlay`/`full`), **doom** (profile `doom`/`full`)
 
 ## Network Architecture

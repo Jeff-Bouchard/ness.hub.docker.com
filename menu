@@ -63,6 +63,11 @@ TIER1="emercoin-core ness-suite privateness skywire pyuheprng-privatenesstools s
 TIER2="yggdrasil i2p-yggdrasil"                                       # Secondary
 TIER3="dns-reverse-proxy"                                             # Third
 OPTIONAL="doom"                                                       # FOSS multiplayer: Chocolate Doom + Freedoom
+# The NESS link and, with NESS_RELAY=on, the relay (ness-link/): shown and started when .env asks for them
+LINK=""
+if bash "$SCRIPT_DIR/ness-link/ness-link-setup.sh" wanted 2>/dev/null; then LINK="ness-link-record ness-link"; fi
+if grep -qE '^NESS_RELAY=on' "$SCRIPT_DIR/.env" 2>/dev/null; then LINK="$LINK ness-relay"; fi
+OPTIONAL="$OPTIONAL $LINK"
 ALL_SVCS="$TIER0 $TIER1 $TIER2 $TIER3 $OPTIONAL"
 
 # Native mode: what runs without containers, and how to see it.
@@ -74,6 +79,7 @@ native_up() {
         skywire)  ness_skywire_running ;;
         yggdrasil) pgrep -x yggdrasil >/dev/null 2>&1 ;;
         lbrtynet) pgrep -x weave >/dev/null 2>&1 ;;
+        ness-link|ness-link-record|ness-relay) systemctl is-active -q "$1" 2>/dev/null ;;
         *) return 1 ;;
     esac
 }
@@ -83,6 +89,7 @@ native_note() {  # suffix for the service list in native mode
         skywire)   [ -n "$(ness_skywire_bin)" ] || printf ' — not found (./deploy-ness.sh installs it)' ;;
         yggdrasil) command -v yggdrasil >/dev/null 2>&1 || printf ' — not found (native: doc/NATIVE.md)' ;;
         lbrtynet)  ness_lbrty_installed || printf ' — not found (./deploy-ness.sh installs it)' ;;
+        ness-link|ness-link-record|ness-relay) [ -x /usr/local/bin/ness-link ] || printf ' — not found (./deploy-ness.sh installs it)' ;;
         *) printf ' — needs Docker or Podman' ;;
     esac
 }
@@ -264,6 +271,11 @@ apply_firewall_rules() {
     iptables -A "$chain" -p tcp --dport "$EMERCOIN_PORT_P2P" -j ACCEPT     # Emercoin P2P
     iptables -A "$chain" -p udp --dport "$DNS_PORT" -j ACCEPT              # NVS DNS
     iptables -A "$chain" -p tcp --dport "$DNS_PORT" -j ACCEPT
+    case "$LINK" in *ness-link*) iptables -A "$chain" -p udp --dport "$NESS_LINK_PORT" -j ACCEPT ;; esac
+    case "$LINK" in *ness-relay*)
+        iptables -A "$chain" -p tcp --dport "$NESS_RELAY_PORT" -j ACCEPT
+        iptables -A "$chain" -p udp --dport "$NESS_RELAY_PORT" -j ACCEPT ;;
+    esac
     iptables -A "$chain" -p tcp --dport 80 -j ACCEPT
     iptables -A "$chain" -p tcp --dport 443 -j ACCEPT
     iptables -A "$chain" -j DROP
@@ -420,6 +432,7 @@ do_start() {
     smart_start privateness "$PRIVATENESS_PORT_RPC"
     smart_start skywire "$SKYWIRE_PORT"
     smart_start ssh-gateway "${SSH_GATEWAY_PORT}"
+    for svc in $LINK; do COMPOSE_PROFILES=link,relay smart_start "$svc"; done
     
     # Tier 2 & 3 only for full profile (overlay routes are optional)
     if [ "$PROFILE" = "full" ]; then

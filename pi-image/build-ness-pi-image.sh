@@ -141,6 +141,7 @@ main() {
   rm -f "$ROOT"/opt/ness/hub/.env "$ROOT"/opt/ness/hub/.env.* "$ROOT"/opt/ness/hub/.ness-secrets.env
   rm -rf "$ROOT"/opt/ness/hub/.ness-deploy.lock "$ROOT"/opt/ness/hub/lbrtynet/build   # weave is installed in /usr/local/bin
   rm -rf "$ROOT"/opt/ness/hub/privateness/build   # the NESS node is installed in /usr/local/bin; its Go was in there
+  rm -rf "${ROOT:?}"/opt/ness/hub/ness-link/build "${ROOT:?}"/var/lib/ness-link "${ROOT:?}"/var/lib/ness-relay   # link keys: made by each Pi
   rm -rf "$ROOT"/var/lib/ness-node                                # its chain is made by each Pi (none was started here)
   rm -f "$ROOT/opt/skywire/skywire.json"; rm -rf "$ROOT"/opt/skywire/local/*
   rm -f "$ROOT/etc/yggdrasil/yggdrasil.conf"
@@ -169,6 +170,7 @@ main() {
   ls "$ROOT"/opt/ness/hub/.env* "$ROOT"/home/*/.ness 2>/dev/null | grep -q . && leak="$leak hub-env"
   [ -e "$ROOT/usr/local/share/ca-certificates/ness-build-extra.crt" ] && leak="$leak build-ca"
   [ -e "$ROOT/var/lib/ness-node" ] && leak="$leak ness-node-chain"
+  ls -d "$ROOT"/var/lib/ness-link "$ROOT"/var/lib/ness-relay >/dev/null 2>&1 && leak="$leak ness-link-keys"
   [ -z "$leak" ] || die "the image still holds:$leak"
   say "checked: no Skywire/Yggdrasil/SSH keys, no machine-id, no .env, no build CA in the image"
 

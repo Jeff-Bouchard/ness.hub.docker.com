@@ -1,6 +1,7 @@
 # SmartHoldem and XBTS in the NESS stack: strategy
 
-Status, 2026-12-24: **a proposal.** Nothing described here is installed in the hub yet.
+Status, 2026-12-25: **steps 1 and 2 of section 6 are built** ([NESS-LINK.md](NESS-LINK.md)); no public relay runs yet.
+Everything else is a proposal.
 
 **Highest rule:** full-stack independence as operational property.
 
@@ -81,9 +82,9 @@ It works without them, but no setting removes them.
 
 Each step stands alone and can be undone.
 
-1. **Cut test in the hub.** Two hubs, every outside host blocked, one line per part: works or does not. It turns the
+1. **Cut test in the hub.** *(built: `./cut-test.sh`)* Two hubs, every outside host blocked, one line per part: works or does not. It turns the
    rule into something a release can fail.
-2. **NESS relays and a NESS link.** Our own `iroh-relay`, on at least two servers with different operators, and a small
+2. **NESS relays and a NESS link.** *(built: `ness-link/`; the relays and the lines in Emercoin are still to come)* Our own `iroh-relay`, on at least two servers with different operators, and a small
    program in each hub that carries the NESS peer port through it. Node ids and relay addresses are published
    under NESS names in Emercoin, so no outside DNS is needed. Skywire stays; this is a second road beside it.
 3. **Repair what fails in the hub today** (section 7).
@@ -96,10 +97,13 @@ Each step stands alone and can be undone.
 | Part | Depends on | Repair |
 |---|---|---|
 | Skywire | without another setting, `skywire-cli config gen` joins Skycoin's hosted discovery and routing services | make our own deployment the default; `skywire/testnet/` already describes one |
-| NESS peers | one web address for the list, five fixed addresses | also read peers from Emercoin |
+| NESS peers | one web address for the list, five fixed addresses | the NESS link finds hubs in Emercoin; the rest once the record names some |
+| Emercoin | asks about 120 STUN servers of strangers for its own address at every start; DNS seeds | set or switch off; peers from our own list |
+| NESS Suite | two fixed explorer addresses | read them from this hub's own NESS node |
+| DNS, SSH gateway, Skywire, Yggdrasil, I2P in Docker | broken even with the internet on | one by one: [the cut test's result](NESS-LINK.md#result-2026-12-25-7-of-12-parts-work) |
 | Call and message alerts on phones | Google's push service, when it is configured | keep it optional; the app must work without it |
 
-This list comes from reading the configuration. The cut test will show whether it is complete.
+The first version of this list came from reading the configuration. The cut test added the last three rows.
 
 ## 8. What to ask SmartHoldem and XBTS
 

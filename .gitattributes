@@ -8,3 +8,5 @@ docker-compose.yml text eol=lf
 .env.example  text eol=lf
 *.toml        text eol=lf
 privateness/SKYCOIN_COMMIT text eol=lf
+*.rs          text eol=lf
+ness-link/Cargo.lock text eol=lf

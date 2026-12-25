@@ -33,6 +33,8 @@ I2P_CONSOLE_PORT=46657
 I2P_HTTP_PROXY=46644
 DOOM_PORT=46666
 DOOM_WEB_PORT=46687
+NESS_RELAY_PORT=46670
+NESS_LINK_PORT=46671
 "
 
 # Stock ports of everything the hub runs or used to run. Any of these in .env is refused.

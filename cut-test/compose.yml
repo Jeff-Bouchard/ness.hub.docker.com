@@ -1,0 +1,63 @@
+# Laid over docker-compose.yml by ./cut-test.sh: the hub as it is, once per hub, in one sealed network.
+# What differs from a real hub, and why:
+#   names, ports     two hubs on one machine: own container names, no published ports
+#   Emercoin         a test chain of its own (regtest): nobody can make real blocks in a closed room
+#   NESS             the hub's ness.toml with a throwaway publisher key, made for this run
+services:
+  lbrtynet:
+    container_name: ${CUT_HUB}-lbrtynet
+    pull_policy: never
+    ports: !reset []
+    dns: ["${CUT_WATCH}"]
+    networks: !override
+      cut:
+        ipv4_address: ${CUT_IP}
+  emercoin-core:
+    container_name: ${CUT_HUB}-emercoin-core
+    pull_policy: never
+    command: !override ["-regtest", "-rpccookiefile=/data/.cookie", "-addnode=${CUT_OTHER}:${EMERCOIN_PORT_P2P}", "-rpcauth=${EMERCOIN_RPC_AUTH}", "-port=${EMERCOIN_PORT_P2P}", "-rpcport=${EMERCOIN_PORT_RPC}"]
+  privateness:
+    container_name: ${CUT_HUB}-privateness
+    pull_policy: never
+    command: ${CUT_NESS_ARGS}
+    volumes:
+      - ${CUT_DIR}/ness.toml:/etc/ness-node/ness.toml:ro
+  ness-link:
+    container_name: ${CUT_HUB}-ness-link
+    pull_policy: never
+  ness-link-record:
+    container_name: ${CUT_HUB}-ness-link-record
+    pull_policy: never
+  ness-relay:
+    container_name: ${CUT_HUB}-ness-relay
+    pull_policy: never
+  ness-suite:
+    container_name: ${CUT_HUB}-ness-suite
+    pull_policy: never
+  pyuheprng-privatenesstools:
+    container_name: ${CUT_HUB}-pyuheprng-privatenesstools
+    pull_policy: never
+  dns-reverse-proxy:
+    container_name: ${CUT_HUB}-dns-reverse-proxy
+    pull_policy: never
+  ssh-gateway:
+    container_name: ${CUT_HUB}-ssh-gateway
+    image: nessnetwork/ssh-gateway
+    pull_policy: never
+  skywire:
+    container_name: ${CUT_HUB}-skywire
+    pull_policy: never
+  yggdrasil:
+    container_name: ${CUT_HUB}-yggdrasil
+    pull_policy: never
+  i2p-yggdrasil:
+    container_name: ${CUT_HUB}-i2p-yggdrasil
+    pull_policy: never
+  doom:
+    container_name: ${CUT_HUB}-doom
+    pull_policy: never
+
+networks:
+  cut:
+    name: ${CUT_NET}
+    external: true

@@ -120,6 +120,20 @@ doctor_scan() {
       _d_bad "NESS node not installed"
       _d_add "build the NESS node (Skycoin develop at the hub's commit, with ness.toml), run it as ness-node.service on 466xx ports (API on loopback: read + inject, no wallet)" "_dfix_nessnode && _dfix_nessnode_start"
     fi
+    # the NESS link: other hubs' NESS nodes over our own relays. Nothing needs it, so a failed build stops nothing.
+    if bash "$HUB/ness-link/ness-link-setup.sh" wanted; then
+      local lst
+      if ! bash "$HUB/ness-link/ness-link-setup.sh" bin-ok; then
+        _d_bad "NESS link not installed, or not this hub's version"
+        _d_add "build the NESS link and run it as ness-link.service (UDP $NESS_LINK_PORT; half an hour or more on a Raspberry Pi; NESS works without it)" "_dfix_link install && _dfix_link start"
+      elif ! bash "$HUB/ness-link/ness-link-setup.sh" unit-ok; then
+        _d_bad "NESS link units do not match .env"; _d_add "rewrite the NESS link's units from .env and restart it" "_dfix_link unit && _dfix_link start"
+      elif lst="$(bash "$HUB/ness-link/ness-link-setup.sh" status 2>/dev/null)"; then _d_ok "$(head -2 <<<"$lst" | paste -sd' ' -)"
+      elif [ "${NESS_IMAGE_BUILD:-0}" = 1 ]; then _d_ok "NESS link installed (starts at first boot)"
+      else _d_bad "NESS link installed, not running"; _d_add "start the NESS link now and at boot" "_dfix_link start"; fi
+    elif [ -x /usr/local/bin/ness-link ]; then
+      _d_bad "NESS link installed, but NESS_LINK=off in .env"; _d_add "take the NESS link off this machine (its keys stay)" "_dfix_link remove"
+    else _d_ok "NESS link not installed: NESS_LINK=off, or no relay and no hub is named in the record or in .env"; fi
     if ness_lbrty_installed; then
       if pgrep -x weave >/dev/null 2>&1; then _d_ok "LBRTYnet (weave) running"
       else _d_bad "LBRTYnet (weave) installed, not running"; _d_add "start LBRTYnet now and at boot (lbrtynet-setup.sh start)" _dfix_lbrty_start; fi
@@ -248,6 +262,7 @@ _dfix_nessnode() {
   command -v git >/dev/null 2>&1 || { _d_has_apt && _d_apt git; } || { _d_bad "git is needed to build the NESS node"; return 1; }
   bash "$HUB/privateness/ness-node-setup.sh" install
 }
+_dfix_link() { bash "$HUB/ness-link/ness-link-setup.sh" "$1"; }
 _dfix_nessnode_unit() { bash "$HUB/privateness/ness-node-setup.sh" unit; }
 _dfix_nessnode_start() {
   if [ "${NESS_IMAGE_BUILD:-0}" = 1 ]; then ness_sudo systemctl enable ness-node; return; fi

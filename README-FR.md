@@ -110,6 +110,7 @@ chacun). Tous partagent le réseau tenu par **lbrtynet**.
 | pyuheprng-privatenesstools | `pyuheprng-privatenesstools/` | plancher d'entropie : UHE-PRNG (Gibson) + RC4OK dans `/dev/random`, seulement quand Emercoin répond ; CLI PrivatenessTools inclus |
 | ness-suite | `ness-suite/` | la NESS Suite et sa console (le tronc, plus haut) |
 | privateness | `privateness/` | le nœud NESS : Skycoin non modifié à un commit épinglé + `ness.toml`, API en boucle locale : lecture + injection |
+| ness-link, ness-link-record, ness-relay | `ness-link/` | relie le nœud NESS de ce hub à d'autres hubs, même derrière une box, par nos propres relais (profils `link`, `relay`, `full`) ; voir [NESS-LINK.md](doc/NESS-LINK.md) |
 | skywire | `skywire/` | visor Skywire de Skycoin |
 | ssh-gateway | `.` (`ssh-gateway/Dockerfile`) | passerelle EmerSSH : emcssh (Emercoin, épinglé) + OpenSSH, clés publiques depuis NVS |
 | dns-reverse-proxy | `dns-reverse-proxy/` | DNS pour les noms EmerDNS, politique depuis NVS |
@@ -146,6 +147,8 @@ chaque port est libre et nomme qui l'occupe ; `./resolve_port_conflicts.sh` donn
 | `EMERCOIN_PORT_RPC` | 46662 | 127.0.0.1 | JSON-RPC Emercoin (`-rpcport=` ce port) |
 | `PRIVATENESS_PORT_RPC` | 46660 | 127.0.0.1 | API du nœud NESS : READ, STATUS, TXN (chaîne + injection ; ni portefeuille ni graine) |
 | `PRIVATENESS_PORT_P2P` | 46606 | sortant | P2P du nœud NESS (`-port=` ce port ; échange de pairs désactivé) |
+| `NESS_RELAY_PORT` | 46670 (TCP + UDP) | public, seulement avec `NESS_RELAY=on` | relais où se rejoignent les hubs derrière une box |
+| `NESS_LINK_PORT` | 46671/udp | public | lien NESS vers d'autres hubs (marche aussi sans port ouvert, par un relais) |
 | `SUITE_MESH_PORT` | 46603 | 127.0.0.1, Skynet | la console par Skywire (propriétaire/invité par clé Skywire) |
 | `NESS_WALLET_MESH_PORT` | 46604 | 127.0.0.1, Skynet | le nœud NESS pour les portefeuilles Skywire dans l'onglet (lecture + injection, `NESS_WALLET_MESH`) |
 | `SSH_GATEWAY_PORT` | 46622 | public | Passerelle EmerSSH (clé publique seulement) |

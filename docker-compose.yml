@@ -23,6 +23,9 @@ services:
       - "${SSH_GATEWAY_PORT:?set by lib/ports.sh - run ./deploy-ness.sh or ./menu}:2222"          # SSH — EmerSSH PKI, pubkey-only
       - "${DNS_PORT:?set by lib/ports.sh - run ./deploy-ness.sh or ./menu}:53/udp"                # DNS — NVS resolver for local clients
       - "${DNS_PORT:?set by lib/ports.sh - run ./deploy-ness.sh or ./menu}:53/tcp"
+      - "${NESS_LINK_PORT:?set by lib/ports.sh - run ./deploy-ness.sh or ./menu}:${NESS_LINK_PORT:?set by lib/ports.sh - run ./deploy-ness.sh or ./menu}/udp"     # NESS link (profile link): sealed, reaches the NESS peer port only
+      - "${NESS_RELAY_PORT:?set by lib/ports.sh - run ./deploy-ness.sh or ./menu}:${NESS_RELAY_PORT:?set by lib/ports.sh - run ./deploy-ness.sh or ./menu}/tcp"   # NESS relay (profile relay): where other hubs meet
+      - "${NESS_RELAY_PORT:?set by lib/ports.sh - run ./deploy-ness.sh or ./menu}:${NESS_RELAY_PORT:?set by lib/ports.sh - run ./deploy-ness.sh or ./menu}/udp"   # NESS relay: tells a hub the address its router gives it
       # --- INTERNAL ONLY (loopback-bound) ---
       - "127.0.0.1:${EMERCOIN_PORT_RPC:?set by lib/ports.sh - run ./deploy-ness.sh or ./menu}:${EMERCOIN_PORT_RPC:?set by lib/ports.sh - run ./deploy-ness.sh or ./menu}"   # Emercoin RPC
       - "127.0.0.1:${SKYWIRE_PORT:?set by lib/ports.sh - run ./deploy-ness.sh or ./menu}:8000"          # Skywire visor UI
@@ -246,6 +249,101 @@ services:
       dns-reverse-proxy:
         condition: service_started
 
+  # The NESS link: this hub's NESS peer port joined to other hubs over our own relays (ness-link/).
+  # NESS works without it: nothing depends on these three.
+  ness-link:
+    image: nessnetwork/ness-link
+    build: ./ness-link
+    pull_policy: build
+    container_name: ness-link
+    network_mode: "service:lbrtynet"
+    environment:
+      - NESS_LINK_PORT=${NESS_LINK_PORT:?set by lib/ports.sh - run ./deploy-ness.sh or ./menu}
+      - PRIVATENESS_PORT_P2P=${PRIVATENESS_PORT_P2P:?set by lib/ports.sh - run ./deploy-ness.sh or ./menu}
+      - NESS_LINK_RELAYS=${NESS_LINK_RELAYS:-}
+      - NESS_LINK_NODES=${NESS_LINK_NODES:-}
+    volumes:
+      - ness-link-data:/var/lib/ness-link           # link.key: this hub's identity on the link
+      - ness-link-record:/var/lib/ness-link-record:ro
+    restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    cap_add:                        # for entrypoint.sh: one local route, then it gives them all up
+      - NET_ADMIN
+      - SETUID
+      - SETGID
+      - SETPCAP
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "ness-link", "status"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    profiles: [link, full]
+    depends_on:
+      lbrtynet:
+        condition: service_healthy
+      privateness:
+        condition: service_started
+      ness-link-record:
+        condition: service_started
+
+  # Reads the link's two lines of dpo:PrivateNESS.Network. Apart from the link, because Emercoin's
+  # password also opens its wallet: the program that talks to the internet never sees it.
+  ness-link-record:
+    image: nessnetwork/ness-link
+    build: ./ness-link
+    pull_policy: build
+    container_name: ness-link-record
+    network_mode: "service:lbrtynet"
+    user: "1000:1000"
+    entrypoint: ["ness-link", "record", "--loop"]
+    environment:
+      - EMERCOIN_PORT_RPC=${EMERCOIN_PORT_RPC:?set by lib/ports.sh - run ./deploy-ness.sh or ./menu}
+      - EMERCOIN_RPC_USER=${EMERCOIN_RPC_USER:-emercoin}
+      - EMERCOIN_RPC_PASS=${EMERCOIN_RPC_PASS:-}
+    volumes:
+      - ness-link-record:/var/lib/ness-link-record
+    restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    profiles: [link, full]
+    depends_on:
+      lbrtynet:
+        condition: service_healthy
+      emercoin-core:
+        condition: service_healthy
+
+  ness-relay:
+    image: nessnetwork/ness-link
+    build: ./ness-link
+    pull_policy: build
+    container_name: ness-relay
+    network_mode: "service:lbrtynet"
+    user: "1000:1000"
+    entrypoint: ["ness-link", "relay"]
+    environment:
+      - NESS_LINK_STATE=/var/lib/ness-relay
+      - NESS_RELAY_PORT=${NESS_RELAY_PORT:?set by lib/ports.sh - run ./deploy-ness.sh or ./menu}
+    volumes:
+      - ness-relay-data:/var/lib/ness-relay         # relay.key, relay.crt: what other hubs pin
+    restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    profiles: [relay]
+    depends_on:
+      lbrtynet:
+        condition: service_healthy
+
   pyuheprng-privatenesstools:
     image: nessnetwork/pyuheprng-privatenesstools
     build: ./pyuheprng-privatenesstools   # [hub] Docker Hub's copy is old and PC-only
@@ -333,6 +431,9 @@ volumes:
   suite-data:
   privateness-data:                 # the NESS chain (privateness container, -data-dir=/data)
   nessentropy-status:
+  ness-link-data:
+  ness-link-record:
+  ness-relay-data:
 
 networks:
   ness-network:

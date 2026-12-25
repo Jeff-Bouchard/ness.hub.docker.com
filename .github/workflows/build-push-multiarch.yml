@@ -27,6 +27,7 @@ on:
       - 'ssh-gateway/**'
       - 'emcssh/**'
       - 'privateness/**'
+      - 'ness-link/**'
       - 'pyuheprng-privatenesstools/**'
       - 'dns-reverse-proxy/**'
       - 'doom/**'
@@ -69,6 +70,7 @@ jobs:
           - { image: skywire,                    context: ./skywire,                    dockerfile: ./skywire/Dockerfile }
           - { image: ssh-gateway,                context: .,                            dockerfile: ./ssh-gateway/Dockerfile }
           - { image: privateness,                context: ./privateness,                dockerfile: ./privateness/Dockerfile }
+          - { image: ness-link,                  context: ./ness-link,                  dockerfile: ./ness-link/Dockerfile }
           - { image: pyuheprng-privatenesstools, context: ./pyuheprng-privatenesstools, dockerfile: ./pyuheprng-privatenesstools/Dockerfile }
           - { image: dns-reverse-proxy,          context: ./dns-reverse-proxy,          dockerfile: ./dns-reverse-proxy/Dockerfile }
           - { image: doom,                       context: ./doom,                       dockerfile: ./doom/Dockerfile }

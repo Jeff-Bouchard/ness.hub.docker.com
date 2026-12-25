@@ -352,6 +352,10 @@ cmd_status() {
     local nst; if nst="$(bash "$HUB/privateness/ness-node-setup.sh" status 2>/dev/null)"; then ok "${nst/NESS node:/NESS node —}"
     else warn "NESS node — installed, not answering on 127.0.0.1:$PRIVATENESS_PORT_RPC (./deploy-ness.sh starts it)"; fi
   else warn "NESS node — not found (./deploy-ness.sh builds and installs it)"; fi
+  if [ -x /usr/local/bin/ness-link ]; then
+    local lst; if lst="$(bash "$HUB/ness-link/ness-link-setup.sh" status 2>&1)"; then ok "$lst"
+    else warn "${lst:-NESS link: installed, not running} (./deploy-ness.sh starts it)"; fi
+  fi
   for t in skywire yggdrasil weave; do
     local name="$t" have=1 run=1
     case "$t" in

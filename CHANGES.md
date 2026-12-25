@@ -1,5 +1,18 @@
 # Container and Configuration Changes
 
+## 2026-12-25 — cut test and NESS link
+
+- `./cut-test.sh`: two hubs from `docker-compose.yml`, every outside host blocked, one line per part. Exit code = parts
+  that do not work. Result today: **7 of 12 work**. DNS, SSH gateway, Skywire, Yggdrasil and I2P do not, and
+  are broken in Docker with the internet on as well. Not repaired here. Details: `doc/NESS-LINK.md`.
+- `ness-link/`: joins the NESS nodes of hubs behind home routers, directly or over our own relays. Relays and hubs are
+  named in `dpo:PrivateNESS.Network`. New ports: 46671/udp (link) and 46670 TCP + UDP (relay, only with
+  `NESS_RELAY=on`). New settings in `.env`: `NESS_LINK`, `NESS_LINK_NODES`, `NESS_LINK_RELAYS`, `NESS_RELAY`.
+- **No link is built or started until the record or your `.env` names a relay or a hub** (Docker profile `full` starts it
+  idle). In Docker the two new ports are published from the next deploy on; nothing listens on them until then.
+  No public relay runs yet.
+- Not checked: real routers, a real Raspberry Pi, ARM builds, a rebuilt Pi image, the GitHub workflow.
+
 ## 2026-12-24 — the NESS node is unmodified Skycoin
 
 - The node is no longer built from the 2021 copy in github.com/ness-network/ness but from

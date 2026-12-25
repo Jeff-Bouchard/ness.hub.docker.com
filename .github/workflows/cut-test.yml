@@ -1,0 +1,19 @@
+name: Cut test
+
+# ./cut-test.sh on GitHub's machine: two hubs from docker-compose.yml, every outside host blocked, one line
+# per part. The run is red while any part does not work: that is its purpose, nothing is excused.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  cut:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./cut-test.sh

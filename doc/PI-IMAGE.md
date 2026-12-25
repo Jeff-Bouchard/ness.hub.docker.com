@@ -32,7 +32,7 @@ The official **Raspberry Pi OS Lite (64-bit)**, its SHA-256 checked against rasp
 | kernel | `random.trust_cpu=off random.trust_bootloader=off` |
 | `ness.service` | `/opt/ness/ness-boot.sh` at every boot (below) |
 
-**No identity is in the image.** Skywire, Yggdrasil and SSH keys, the machine ID, the Emercoin wallet and
+**No identity is in the image.** Skywire, Yggdrasil, NESS link and SSH keys, the machine ID, the Emercoin wallet and
 the hub's `.env` are all made on each Pi at its first boot. The build checks this before it seals the
 image and stops if any of them is there.
 
