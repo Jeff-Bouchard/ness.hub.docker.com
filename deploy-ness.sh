@@ -114,7 +114,8 @@ engine() {
       # not in the docker group yet (the doctor adds you; it takes effect at next login): use sudo meanwhile
       if ness_sudo docker info >/dev/null 2>&1; then pre="sudo"; fi
     fi
-    if [ -n "$pre" ] || docker info >/dev/null 2>&1; then
+    # Docker on Windows can be set to Windows containers: ours are Linux
+    if [ -n "$pre" ] || [ "$(docker info -f '{{.OSType}}' 2>/dev/null)" = linux ]; then
       RT="${pre:+$pre }docker"
       if $RT compose version >/dev/null 2>&1; then E="$RT compose"; return 0; fi
       if command -v docker-compose >/dev/null 2>&1; then E="${pre:+$pre }docker-compose"; return 0; fi

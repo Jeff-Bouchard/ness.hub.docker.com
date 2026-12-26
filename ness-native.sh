@@ -53,12 +53,7 @@ die()  { printf '\033[31m[ness] %s\033[0m\n' "$*" >&2; exit 1; }
 
 need() { command -v "$1" >/dev/null 2>&1 || die "$1 not found — $2"; }
 pick_python() {
-  for p in python3 python py; do
-    if command -v "$p" >/dev/null 2>&1 && "$p" -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 10) else 1)' 2>/dev/null; then
-      echo "$p"; return 0
-    fi
-  done
-  return 1
+  ness_py && echo "$NESS_PY"
 }
 sha256() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi; }
 port_open() {  # bash /dev/tcp works in Linux bash and Git Bash

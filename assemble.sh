@@ -24,7 +24,7 @@ P="${ASSEMBLE_PREFIX:-}"      # container name prefix, for the cut test
 
 R="${ENGINE:-}"
 if [ -n "$R" ]; then :
-elif docker info >/dev/null 2>&1; then R=docker; elif sudo -n docker info >/dev/null 2>&1; then R="sudo -n docker"; elif podman info >/dev/null 2>&1; then R=podman; fi
+elif [ "$(docker info -f '{{.OSType}}' 2>/dev/null)" = linux ]; then R=docker; elif sudo -n docker info >/dev/null 2>&1; then R="sudo -n docker"; elif podman info >/dev/null 2>&1; then R=podman; fi
 [ -n "$R" ] && { [ "$START" = 1 ] && [ "${ASSEMBLE_NATIVE:-0}" != 1 ] || $R inspect "${P}lbrtynet" >/dev/null 2>&1; } || R=""
 [ "${ASSEMBLE_NATIVE:-0}" = 1 ] && R=""
 if [ -n "$R" ]; then . "$HUB/lib/secrets.sh"; ness_secrets_load "$HUB" || exit 1; fi
@@ -47,7 +47,7 @@ in_hub() {   # python in the hub's own network, with no rights and no secret
     $R run --rm -i --network "container:${P}lbrtynet" --cap-drop ALL --security-opt no-new-privileges --read-only --user 1000:1000 \
       -e CHAIN_GATE_PORT -e EMERCOIN_PORT_RPC -e DNS_PORT -e PRIVATENESS_PORT_RPC -e SUITE_HTTP_PORT -e NESS_TOML \
       --entrypoint python nessnetwork/chain-gate -I - "$@" < "$HUB/lib/assemble.py"
-  else EMERCOIN_PORT_RPC="$RPC" python3 -I - "$@" < "$HUB/lib/assemble.py"; fi
+  else MSYS2_ENV_CONV_EXCL=NESS_TOML EMERCOIN_PORT_RPC="$RPC" "$NESS_PY" -I - "$@" < "$HUB/lib/assemble.py"; fi
 }
 RPC=""; [ -n "$R" ] || RPC="$(bash "$HUB/ness-native.sh" rpc-port)"
 export NESS_TOML; NESS_TOML="$(cat "$HUB/privateness/ness.toml")"
@@ -55,7 +55,7 @@ OPEN=""
 prove() {   # proof, seconds to wait while it says "not yet" (0: as long as it takes)
   local end=$((SECONDS + ${2:-60})) out rc said=""
   while :; do
-    out="$(in_hub "$1" 2>&1)"; rc=$?; out="$(tail -1 <<< "$out")"
+    out="$(in_hub "$1" 2>&1)"; rc=$?; out="$(tail -1 <<< "$out" | tr -d '\r')"
     [ $rc = 0 ] && { ok "$out"; return 0; }
     [ $rc = 3 ] || stop "$out"
     if [ "$START" = 0 ] && [ "${2:-60}" = 0 ]; then stop "$out"; fi
@@ -68,7 +68,7 @@ prove() {   # proof, seconds to wait while it says "not yet" (0: as long as it t
 holds() {
   [ -n "$R" ] || return 0
   local out
-  out="$($R inspect "${@/#/$P}" 2>/dev/null | P="$P" python3 -I -c '
+  out="$($R inspect "${@/#/$P}" 2>/dev/null | P="$P" "$NESS_PY" -I -c '
 import json, os, sys
 MAY = {   # capabilities | its own volumes
   "emercoin-core": ("DAC_OVERRIDE", "emercoin-data"), "chain-gate": ("", "chain-gate-socket"), "keybed": ("", "keybed-home keybed-socket keybed-ask"),
@@ -134,16 +134,19 @@ prove chain 0
 prove anchor 60
 
 layer 1 "Radio"
-[ -n "$R" ] || ness_lbrty_installed || stop "LBRTYnet is not installed"
-prove radio 20
-holds lbrtynet
+if [ -z "$R" ] && ness_windows; then note "LBRTYnet has no Windows version. It runs in Docker"
+else
+  [ -n "$R" ] || ness_lbrty_installed || stop "LBRTYnet is not installed"
+  prove radio 20
+  holds lbrtynet
+fi
 
 layer 2 "Tunnel"
 note "WireGuard is yours, outside the hub: nothing here to prove"
 
 layer 2.5 "Mesh"
 up skywire
-prove panel 90 optional
+if [ -n "$R" ] || [ -n "$(ness_skywire_bin)" ]; then prove panel 90 optional; else note "Skywire is not installed. Nothing above stands on it"; OPEN="$OPEN layer $L,"; fi
 holds skywire
 
 layer 3 "Names"
@@ -153,7 +156,7 @@ else note "the DNS part runs in Docker only"; fi
 layer 4 "Login"
 if [ -n "$R" ]; then
   up ssh-gateway; runs ssh-gateway
-  $R exec "${P}ssh-gateway" sh -c '/usr/sbin/sshd -T -f /usr/local/etc/sshd_config' 2>/dev/null | python3 -I -c '
+  $R exec "${P}ssh-gateway" sh -c '/usr/sbin/sshd -T -f /usr/local/etc/sshd_config' 2>/dev/null | "$NESS_PY" -I -c '
 import sys
 c = dict(l.strip().split(" ", 1) for l in sys.stdin if " " in l)
 want = dict(permitrootlogin="no", passwordauthentication="no", kbdinteractiveauthentication="no", allowusers="ness", allowtcpforwarding="no", authorizedkeyscommand="/usr/sbin/emcssh %u")
@@ -179,7 +182,10 @@ for url in ("http://1.1.1.1/", "ftp://1.1.1.1/"):
 PY
 else
   [ "$START" = 0 ] || bash "$HUB/ness-native.sh" start-suite || stop "the NESS Suite does not start"
-  prove node 120; prove suite 60
+  if ness_windows; then
+    printf '     \033[33mnot here\033[0m    %s\n' "your own NESS node has no Windows version yet. It runs in Docker"; hand "$L" part
+  else prove node 120; fi
+  prove suite 60
 fi
 ok "files: sealed here, never sent in clear (./files.sh)"
 layer

@@ -28,7 +28,7 @@ def alive():
 
 
 def state():
-    s = {"now": "setup", "keys": {k: {"is": "wait", "proof": []} for k in STEPS}, "end": "", "text": "", "part": None, "chain": False}
+    s = {"now": "setup", "keys": {k: {"is": "wait", "proof": []} for k in STEPS}, "end": "", "text": "", "part": None, "chain": False, "less": False}
     try:
         lines = (DIR / "events").read_text("utf-8", "replace").splitlines()
     except OSError:
@@ -44,6 +44,8 @@ def state():
             k["is"] = what
         elif what == "proof" and k:
             k["proof"].append(text)
+        elif what == "part":
+            s["less"] = True
         elif what == "wait":
             m = re.search(r"block (\d+)(?: of (\d+))?", text)
             s["chain"] = bool(m)

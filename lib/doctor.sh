@@ -34,14 +34,19 @@ doctor_scan() {
     if [ -n "$_D_PKGS" ]; then _d_bad "missing packages:$_D_PKGS"; _d_add "install packages:$_D_PKGS" _dfix_packages
     else _d_ok "system packages"; fi
   else
-    for p in curl git python3; do command -v "$p" >/dev/null 2>&1 || _d_bad "$p missing — install it with your package manager"; done
-    python3 -c "import venv, ensurepip" 2>/dev/null || _d_bad "python3 venv/pip missing — install your distribution's python3 venv and pip packages"
+    if ness_windows && ! ness_py; then
+      _d_bad "Python 3.10 or newer is missing"
+      if command -v winget >/dev/null 2>&1; then _d_add "install Python 3.12 for this user (winget, from python.org)" _dfix_python_win
+      else _d_bad "no winget here: install Python from python.org, then run this again"; fi
+    fi
+    for p in curl git; do command -v "$p" >/dev/null 2>&1 || _d_bad "$p missing — install it with your package manager"; done
+    ness_windows || "$NESS_PY" -c "import venv, ensurepip" 2>/dev/null || _d_bad "python3 venv/pip missing — install your distribution's python3 venv and pip packages"
   fi
 
   # 2. Python virtual environments that exist but have no pip (created before python3-venv was there)
   local v
   for v in "${NESS_HOME:-$HOME/.ness}/entropy/venv" "$HUB/ness-suite/.venv"; do
-    if [ -d "$v" ] && ! "$v/bin/python" -m pip --version >/dev/null 2>&1; then
+    if [ -d "$v" ] && ! "$v/bin/python" -m pip --version >/dev/null 2>&1 && ! "$v/Scripts/python.exe" -m pip --version >/dev/null 2>&1; then
       _d_bad "broken Python venv (no pip): $v"; _d_add "rebuild the broken venv $v" "_dfix_venv $(printf %q "$v")"
     fi
   done
@@ -166,6 +171,10 @@ doctor_scan() {
 
 # ── fixes ───────────────────────────────────────────────────────────────────────────────────────
 _dfix_packages() { _d_apt $_D_PKGS; }
+_dfix_python_win() {
+  winget install -e --id Python.Python.3.12 --scope user --silent --accept-package-agreements --accept-source-agreements --disable-interactivity </dev/null
+  ness_py
+}
 _dfix_venv() { rm -rf -- "$1" && _d_ok "removed $1 — rebuilt by the install"; }
 _dfix_emcconf() {
   local conf="$1"

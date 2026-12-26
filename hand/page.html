@@ -107,7 +107,7 @@ function draw(s) {
   if (last && s.end === "done" && last.end !== "done") [0, 2, 4, 7].forEach((i, n) => note(i, .3 + n * .16));
   const go = !s.end;
   $("head").textContent = go ? w[s.now + ".now"] : w[s.end];
-  $("do").textContent = go ? (s.now === "setup" ? w["setup.do"] : s.chain ? w.chain : w.rest) : w[s.end + ".do"];
+  $("do").textContent = (go ? (s.now === "setup" ? w["setup.do"] : s.chain ? w.chain : w.rest) : w[s.end + ".do"]) + (s.end === "done" && s.less ? " " + w.part : "");
   $("read").hidden = !(go && s.part !== null);
   if (s.part !== null) { $("fill").style.width = s.part + "%"; $("percent").textContent = s.part + " % " + w.of; }
   const url = s.end === "done" && /^http:\/\/[0-9.]+:\d+\/console$/.test(s.text);

@@ -25,6 +25,7 @@ hand() {
           hand_tell "  $(hand_word stop.do)"; hand_tell ""; hand_tell "    $(hand_line)"; hand_tell ""
           hand_tell "  $(hand_word stop.log)"; hand_tell "    $NESS_HAND/log" ;;
     done) hand_tell ""; hand_tell "  $(printf '\033[1;32m%s\033[0m' "$(hand_word done)")  $t"
+          ! grep -q "	part	" "$NESS_HAND/events" || hand_tell "  $(hand_word part)"
           hand_tell "  $(hand_word done.again)  $(hand_line)"; hand_tell "" ;;
   esac
 }
@@ -50,6 +51,7 @@ hand_plain() {   # what the machine check wants to do, in plain words; what has 
   local k=""
   case "$1" in
     "install packages"*|*venv*) k=small ;;      emercoin.conf*) k=emercoin ;;
+    "install Python"*) k=python ;;
     *"on Skynet"*) k=phone ;;                   *wallets:*) k=wallets ;;
     *[Dd]ocker*) k=docker ;;                    *Yggdrasil*) k=yggdrasil ;;
     *Skywire*) k=skywire ;;                     "take the NESS link off"*) k=unlink ;;
@@ -73,19 +75,18 @@ hand_ask() {   # the one question: 0 yes, 1 no. "?" shows the exact list and ask
 }
 
 hand_page() {   # a desktop gets the page; over SSH the terminal says the same
-  local py="" p open="" i url
+  local open="" i url
   case "$(uname -s)" in
     Darwin) open=open ;;
     MINGW*|MSYS*) open=start ;;
     *) if [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] && [ -z "${SSH_CONNECTION:-}" ]; then command -v xdg-open >/dev/null 2>&1 && open=xdg-open
        elif command -v wslview >/dev/null 2>&1; then open=wslview; fi ;;
   esac
-  for p in python3 python; do "$p" -c 'import http.server' >/dev/null 2>&1 && { py=$p; break; }; done
-  if [ -n "$open" ] && [ -n "$py" ]; then
+  if [ -n "$open" ] && ness_py; then
     local pid=$$; case "$(uname -s)" in MINGW*|MSYS*) pid=0 ;; esac
     # it outlives this window by a few minutes, or the page could not say how it ended
     ( trap '' HUP; umask 077; export HAND_LINE; HAND_LINE="$(hand_line)"
-      exec "$py" -I "$HUB/hand/hand.py" "$NESS_HAND" "$HAND_PORT" "$pid" </dev/null >/dev/null 2>>"$NESS_HAND/log" ) &
+      exec "$NESS_PY" -I "$HUB/hand/hand.py" "$NESS_HAND" "$HAND_PORT" "$pid" </dev/null >/dev/null 2>>"$NESS_HAND/log" ) &
     for i in $(seq 25); do [ -s "$NESS_HAND/url" ] && break; sleep 0.2; done
     url="$(cat "$NESS_HAND/url" 2>/dev/null)"
     if [ -n "$url" ]; then

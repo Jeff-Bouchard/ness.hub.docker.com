@@ -38,6 +38,18 @@ NESS_RELAY_PORT=46670
 NESS_LINK_PORT=46671
 "
 
+# The Python that really runs: on Windows "python3" is often a stand-in that only opens a shop.
+# Looks again when called, for one may have been installed meanwhile. Empty name: none.
+ness_py() {
+  local p
+  for p in python3 python py "${LOCALAPPDATA:-/nowhere}"/Programs/Python/Python3*/python.exe "${PROGRAMFILES:-/nowhere}"/Python3*/python.exe; do
+    if "$p" -c 'import sys; raise SystemExit(sys.version_info < (3, 10))' >/dev/null 2>&1 </dev/null; then NESS_PY="$p"; export NESS_PY; return 0; fi
+  done
+  NESS_PY="python3"; export NESS_PY; return 1
+}
+ness_py || true
+ness_windows() { case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) return 0 ;; esac; return 1; }
+
 # The page that shows the install (hand/). On this machine only, and only while installing.
 export HAND_PORT="${HAND_PORT:-46605}"
 
@@ -105,7 +117,7 @@ ness_bind_auto() {
   fi
   command -v ip >/dev/null 2>&1 || return 0
   ip="$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<NF;i++) if($i=="src"){print $(i+1); exit}}')"
-  python3 -c "import ipaddress,sys; a=ipaddress.ip_address(sys.argv[1]); sys.exit(0 if any(a in ipaddress.ip_network(r) for r in ('10.0.0.0/8','172.16.0.0/12','192.168.0.0/16')) else 1)" "$ip" 2>/dev/null || return 0
+  "$NESS_PY" -c "import ipaddress,sys; a=ipaddress.ip_address(sys.argv[1]); sys.exit(0 if any(a in ipaddress.ip_network(r) for r in ('10.0.0.0/8','172.16.0.0/12','192.168.0.0/16')) else 1)" "$ip" 2>/dev/null || return 0
   ness_env_set "$hub" SUITE_BIND lan
   echo "[ness] headless box: the console will be on this machine's LAN address $ip (./deploy-ness.sh --loopback keeps it on this machine only)"
 }
@@ -127,7 +139,7 @@ ness_bind_load() {
       else
         ip="$mode"
       fi
-      if ! python3 -c "import ipaddress,sys; a=ipaddress.ip_address(sys.argv[1]); sys.exit(0 if a.version==4 and any(a in ipaddress.ip_network(r) for r in ('10.0.0.0/8','172.16.0.0/12','192.168.0.0/16')) else 1)" "$ip" 2>/dev/null; then
+      if ! "$NESS_PY" -c "import ipaddress,sys; a=ipaddress.ip_address(sys.argv[1]); sys.exit(0 if a.version==4 and any(a in ipaddress.ip_network(r) for r in ('10.0.0.0/8','172.16.0.0/12','192.168.0.0/16')) else 1)" "$ip" 2>/dev/null; then
         echo "[ness] SUITE_BIND: $ip is not a private LAN address (10/8, 172.16/12, 192.168/16) — refused (the console must never face the internet over plain HTTP)" >&2
         return 1
       fi
@@ -137,7 +149,7 @@ ness_bind_load() {
         cidr="$(ip -4 -o addr show 2>/dev/null | awk -v a="$ip" '{split($4,x,"/"); if (x[1]==a) {print $4; exit}}')"
       fi
       [ -n "$cidr" ] || { echo "[ness] SUITE_BIND=$ip: cannot read its subnet — set SUITE_LAN_CIDR (e.g. 192.168.1.0/24) in .env" >&2; return 1; }
-      cidr="$(python3 -c "import ipaddress,sys; n=ipaddress.ip_network(sys.argv[1], strict=False); print(n if n.version==4 and n.prefixlen>=16 and any(n.subnet_of(ipaddress.ip_network(r)) for r in ('10.0.0.0/8','172.16.0.0/12','192.168.0.0/16')) else '')" "$cidr" 2>/dev/null)"
+      cidr="$("$NESS_PY" -c "import ipaddress,sys; n=ipaddress.ip_network(sys.argv[1], strict=False); print(n if n.version==4 and n.prefixlen>=16 and any(n.subnet_of(ipaddress.ip_network(r)) for r in ('10.0.0.0/8','172.16.0.0/12','192.168.0.0/16')) else '')" "$cidr" 2>/dev/null)"
       [ -n "$cidr" ] || { echo "[ness] the LAN subnet must be inside 10/8, 172.16/12 or 192.168/16 and no wider than /16" >&2; return 1; }
       host="$(hostname 2>/dev/null | tr 'A-Z' 'a-z')"
       export SUITE_BIND="$mode" SUITE_BIND_ADDR="$ip" CONSOLE_TRUST_LAN="$cidr" \
