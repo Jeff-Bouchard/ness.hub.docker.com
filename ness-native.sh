@@ -233,6 +233,7 @@ install_entropy() {
   # a venv made before python3-venv/pip were installed has no pip: rebuild it
   if [ -d "$ENT/venv" ] && ! "$VPY" -m pip --version >/dev/null 2>&1; then warn "entropy venv has no pip — rebuilding it"; rm -rf "$ENT/venv"; fi
   [ -d "$ENT/venv" ] || "$PY" -m venv "$ENT/venv" || { bad "could not create a Python venv — ./deploy-ness.sh installs python3-venv"; return 1; }
+  VPY="$(venv_py "$ENT/venv")"      # only now is it known where: Scripts/ on Windows, bin/ elsewhere
   "$VPY" -m pip --version >/dev/null 2>&1 || { rm -rf "$ENT/venv"; bad "Python venv has no pip (Debian/Raspberry Pi OS: python3-venv python3-pip) — ./deploy-ness.sh installs them"; return 1; }
   "$VPY" -m pip install -q --disable-pip-version-check -r "$ENT/privatenesstools/requirements.txt" \
     || { bad "pip could not install PrivatenessTools requirements (build tools missing? ./deploy-ness.sh installs them)"; return 1; }

@@ -74,6 +74,9 @@ class Page(http.server.BaseHTTPRequestHandler):
             return self.give("application/json", json.dumps(state()).encode())
         if path[2] == "fredoka.woff2":
             return self.give("font/woff2", (HERE / "fredoka.woff2").read_bytes())
+        m = re.fullmatch(r"(en|fr)-([a-z0-9.]+)\.mp3", path[2])        # one spoken sentence
+        if m and m[2] in words(m[1]) and (HERE / "voice" / m[1] / (m[2] + ".mp3")).is_file():
+            return self.give("audio/mpeg", (HERE / "voice" / m[1] / (m[2] + ".mp3")).read_bytes())
         self.send_error(404)
 
     def give(self, kind, body):
@@ -81,7 +84,7 @@ class Page(http.server.BaseHTTPRequestHandler):
         for k, v in (("Content-Type", kind), ("Content-Length", str(len(body))), ("Cache-Control", "no-store"), ("Referrer-Policy", "no-referrer"),
                      ("X-Content-Type-Options", "nosniff"), ("Cross-Origin-Resource-Policy", "same-origin"),
                      ("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; font-src 'self'; "
-                      "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")):
+                      "connect-src 'self'; media-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")):
             self.send_header(k, v)
         self.end_headers()
         self.wfile.write(body)

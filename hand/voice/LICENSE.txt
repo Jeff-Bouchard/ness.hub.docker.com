@@ -1,0 +1,2 @@
+The spoken sentences are made with the Kokoro-82M voice model (Apache License 2.0, hexgrad),
+voices af_heart (English) and ff_siwis (French; trained on the SIWIS corpus, CC BY 4.0).

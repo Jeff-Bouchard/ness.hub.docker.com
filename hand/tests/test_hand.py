@@ -105,7 +105,7 @@ if PART == "well":
     u = r.url(); g = page(u)
     ck("the browser is sent to the page", (r.t / "opened").read_text().strip() == u)
     ck("wrong name, wrong key, wrong file and every order are refused",
-       [get(u, host="evil.example")[0], get(u, "/x/state")[0], get(u, "/")[0], get(u, "log")[0], get(u, "..")[0], get(u, method="POST")[0], get(u, method="PUT")[0]] == [404] * 5 + [501] * 2)
+       [get(u, host="evil.example")[0], get(u, "/x/state")[0], get(u, "/")[0], get(u, "log")[0], get(u, "en-..%2fmake.mp3")[0], get(u, method="POST")[0], get(u, method="PUT")[0]] == [404] * 5 + [501] * 2)
     ck("listens on this computer only", "7F000001:" + "%04X" % int(re.search(r":(\d+)", u)[1]) in "".join(open("/proc/net/tcp").read().split()) or
        "0100007F:%04X" % int(re.search(r":(\d+)", u)[1]) in open("/proc/net/tcp").read())
     g.wait_for_selector("#read:not([hidden])", timeout=30000)
@@ -114,7 +114,9 @@ if PART == "well":
     g.wait_for_selector("#open:not([hidden])", timeout=30000)
     ck("ends with the way in", g.get_attribute("#open", "href") == "http://127.0.0.1:46601/console" and g.text_content("h1") == "Your NESS is ready")
     ck("six keys lit, tunnel and mesh said to be missing", g.eval_on_selector_all(".key", "k => k.map(x => x.dataset.is).join()") == "ok,ok,skip,skip,ok,ok,ok,ok")
-    g.click("#sound"); g.click(".key >> nth=0"); ck("sound is off until asked for", g.get_attribute("#sound", "aria-pressed") == "true"); shot(g, "done")
+    quiet = not [x for x in g.asked if x.endswith(".mp3")]; g.click("#sound"); g.click(".key >> nth=0"); ck("silent until asked, then it reads aloud", quiet and g.get_attribute("#sound", "aria-pressed") == "true")
+    g.wait_for_function("voice.currentTime > 1 && !voice.paused", timeout=8000); heard = [x.rsplit("/", 1)[1] for x in g.asked if x.endswith(".mp3")]
+    ck("the key pressed is what it reads", heard[-1].startswith("en-0")); shot(g, "done")
     ck("nothing loaded from anywhere else, no errors", all(x.startswith(u) for x in g.asked) and not g.errs)
     ck("ends well, fixed what was agreed", r.finish() == 0 and (r.t / "fixed").exists())
     ck("the terminal stays in plain words", "[ness]" not in r.out and "Your NESS is ready" in r.out and "whole public record" in r.out)
@@ -128,6 +130,8 @@ if PART == "stop":
     r = Run("stop", b"o\n", "fr_FR.UTF-8", FAKE_BAD="coin"); r.go(); u = r.url(); g = page(u, "fr-CA", 390, 844, True)
     g.wait_for_selector("#lineBox:not([hidden])", timeout=60000)
     ck("stops at trust, nothing above starts", g.eval_on_selector_all(".key", "k => k.map(x => x.dataset.is).join()").endswith("ok,ok,stop,wait"))
+    g.click("#sound"); g.wait_for_function("voice.currentTime > .5", timeout=8000)
+    ck("reads the stop aloud, in French", [x.rsplit("/", 1)[1] for x in g.asked if x.endswith(".mp3")][0] == "fr-stop.mp3")
     g.click("#copy"); line = g.evaluate("navigator.clipboard.readText()")
     ck("gives the line that repairs", subprocess.run(["bash", "-n", "-c", line]).returncode == 0 and subprocess.run(["bash", "-c", "set -- %s; [ -f \"$2\" ]" % line]).returncode == 0)
     ck("no text from the machine becomes part of the page", "<b>" not in g.inner_html("main").replace("<b>Conf", "")); shot(g, "stop")
@@ -180,4 +184,6 @@ case "$*" in *-v) printf '%%s' "$2" >/dev/tty; read -rs p </dev/tty; [ "$p" = Zq
 
 if P:
     br.close(); P.stop()
+if PART == "no":
+    ck("every sentence has its voice, and none is out of date", subprocess.run([sys.executable, str(HUB / "hand/voice/make.py"), "--check"]).returncode == 0)
 print("%s failed" % bad); sys.exit(bool(bad))

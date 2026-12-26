@@ -30,7 +30,9 @@ button, .open { font: inherit; font-weight: 500; color: inherit; cursor: pointer
 code { font: 500 1rem/1.4 ui-monospace, Consolas, monospace; color: var(--ink); background: var(--well); padding: .5rem .8rem; border-radius: .6rem; overflow-wrap: anywhere; }
 .bar { height: 1.1rem; max-width: 34rem; border-radius: 1rem; background: var(--well); overflow: hidden; margin: 0 0 .3rem; }
 .bar i { display: block; height: 100%; width: 0; background: var(--sun); border-radius: 1rem; transition: width .6s; }
-.sound { background: none; padding: .3rem 0; text-decoration: underline; text-underline-offset: .25em; font-size: 1.05rem; }
+.sound { display: inline-flex; align-items: center; gap: .6rem; background: var(--key); color: #0d2747; border-radius: 2rem; padding: .7rem 1.3rem .7rem 1.1rem; font-size: 1.25rem; box-shadow: 0 5px 0 var(--edge); }
+.sound svg { width: 1.6rem; height: 1.6rem; fill: currentColor; } .sound[aria-pressed=true] { background: var(--sun); box-shadow: 0 5px 0 #d69d00; }
+.sound:active { transform: translateY(4px); box-shadow: 0 1px 0 var(--edge); }
 #log { display: block; width: fit-content; margin-top: .4rem; }
 .strip { display: flex; gap: 1.5rem; align-items: end; justify-content: space-between; width: 100%; max-width: 66rem; margin: 0 auto; padding: 0 clamp(1.1rem, 4vw, 2.5rem) .8rem; }
 .sound { flex: none; }
@@ -51,7 +53,7 @@ code { font: 500 1rem/1.4 ui-monospace, Consolas, monospace; color: var(--ink); 
   .key span { writing-mode: vertical-rl; transform: rotate(180deg); }
   .key { padding-bottom: .9rem; } .key[data-is=now]::after { inset: auto 20% .75rem; height: .5rem; }
   .piano { height: 11.5rem; gap: 3px; } .black { height: 34%; }
-  .strip { font-size: 1.05rem; } #do { font-size: 1.1rem; } .soft { font-size: .98rem; } }
+  .strip { font-size: 1.05rem; gap: .8rem; } .sound { font-size: 1.05rem; padding: .6rem 1rem .6rem .8rem; } #do { font-size: 1.1rem; } .soft { font-size: .98rem; } }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 </style>
 </head>
@@ -66,7 +68,7 @@ code { font: 500 1rem/1.4 ui-monospace, Consolas, monospace; color: var(--ink); 
   <p class="soft" id="logBox" hidden><span id="logSay"></span> <code id="log"></code></p>
   <p class="soft" id="password"></p>
 </main>
-<div class="strip"><p id="about" aria-live="polite"></p><button class="sound" id="sound" type="button" aria-pressed="false"></button></div>
+<div class="strip"><p id="about" aria-live="polite"></p><button class="sound" id="sound" type="button" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9v6h4l5 4.5v-15L7 9zM15.5 8.2v7.6a4.3 4.3 0 0 0 0-7.6zM15.5 3.6v2.3a6.5 6.5 0 0 1 0 12.2v2.3a8.7 8.7 0 0 0 0-16.8z"/></svg><span id="soundSay"></span></button></div>
 <div class="piano" id="piano"></div>
 <script>
 "use strict";
@@ -76,17 +78,39 @@ document.documentElement.lang = w === W.fr ? "fr" : "en";
 const STEPS = ["0", "1", "2", "2.5", "3", "4", "5", "7"], HZ = [261.63, 293.66, 329.63, 349.23, 392, 440, 493.88, 523.25];
 const say = { wait: "wait", now: "busy", ok: "proven", skip: "skip", stop: "stop" };
 let last = null, picked = null, audio = null, sound = false, missed = 0;
+const voice = new Audio(); let queue = [], next = null, spoke = "";
+
+// a sentence is never cut off by the next step: it is finished, then the newest one is read
+function read(keys, now) {
+  if (!sound) return;
+  if (now || voice.paused) { queue = [...keys]; next = null; play(); } else next = [...keys];
+}
+function play() {
+  if (!queue.length && next) { queue = next; next = null; }
+  const k = queue.shift();
+  if (!k || !sound) return;
+  voice.src = document.documentElement.lang + "-" + k + ".mp3"; voice.play().catch(() => {});
+}
+voice.onended = voice.onerror = () => { voice.pause(); play(); };
+function step(s, now) {      // what the page says at this moment
+  const go = !s.end, k = go ? [s.now + ".now", s.now === "setup" ? "setup.do" : s.chain ? "chain" : "rest"] : [s.end, s.end + ".do"];
+  if (s.end === "done") { if (s.less) k.push("part"); k.push("done.open"); }
+  if (k.join() === spoke && !now) return;
+  const rest = !now && k[1] === "rest" && spoke.endsWith("rest"); spoke = k.join();
+  read(rest ? k.slice(0, 1) : k, now || !go);
+}
 
 function note(i, at = 0) {
   if (!sound) return;
   const t = audio.currentTime + at, g = audio.createGain();
-  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.2, t + .01); g.gain.exponentialRampToValueAtTime(.001, t + 1.3); g.connect(audio.destination);
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.09, t + .01); g.gain.exponentialRampToValueAtTime(.001, t + 1.3); g.connect(audio.destination);
   for (const [m, v] of [[1, "triangle"], [2, "sine"]]) { const o = audio.createOscillator(); o.type = v; o.frequency.value = HZ[i] * m; o.connect(g); o.start(t); o.stop(t + 1.4); }
 }
 const keys = STEPS.map((s, i) => {
   const b = document.createElement("button"), n = document.createElement("span");
   b.type = "button"; b.className = "key"; b.dataset.is = "wait"; n.textContent = w[s]; b.append(n);
-  b.onclick = () => { picked = s; note(i); b.classList.add("play"); setTimeout(() => b.classList.remove("play"), 140); about(); };
+  b.onclick = () => { picked = s; note(i); b.classList.add("play"); setTimeout(() => b.classList.remove("play"), 140); about();
+    read([s, s + ".what", say[last ? last.keys[s].is : "wait"]], true); };
   $("piano").append(b); return b;
 });
 for (const at of [1, 2, 4, 5, 6]) { const d = document.createElement("i"); d.className = "black"; d.style.left = at * 12.5 + "%"; $("piano").append(d); }
@@ -116,15 +140,16 @@ function draw(s) {
   $("lineBox").hidden = go; $("line").textContent = s.line;
   $("logBox").hidden = s.end !== "stop"; $("logSay").textContent = w["stop.log"]; $("log").textContent = s.log;
   show("password", go ? w.password : "");
-  last = s; about();
+  step(s); last = s; about();
 }
 $("copy").textContent = w.copy;
 $("copy").onclick = async () => {
   try { await navigator.clipboard.writeText(last.line); $("copy").textContent = w.copied; setTimeout(() => $("copy").textContent = w.copy, 2000); }
   catch { getSelection().selectAllChildren($("line")); }
 };
-$("sound").textContent = w["sound.on"];
-$("sound").onclick = () => { audio = audio || new AudioContext(); audio.resume(); sound = !sound; $("sound").setAttribute("aria-pressed", sound); $("sound").textContent = w[sound ? "sound.off" : "sound.on"]; note(0); };
+$("soundSay").textContent = w["sound.on"];
+$("sound").onclick = () => { audio = audio || new AudioContext(); audio.resume(); sound = !sound; $("sound").setAttribute("aria-pressed", sound); $("soundSay").textContent = w[sound ? "sound.off" : "sound.on"];
+  if (sound) { note(0); if (last) step(last, true); } else { voice.pause(); queue = []; next = null; } };
 async function look() {
   try { const s = await (await fetch("state", { cache: "no-store" })).json(); missed = 0; draw(s); }
   catch { if (last && !last.end && ++missed > 4) draw({ ...last, end: "lost" }); }
