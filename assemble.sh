@@ -46,7 +46,8 @@ up() {   # services of this layer
 in_hub() {   # python in the hub's own network, with no rights and no secret
   if [ -n "$R" ]; then
     $R run --rm -i --network "container:${P}lbrtynet" --cap-drop ALL --security-opt no-new-privileges --read-only --user 1000:1000 \
-      -e CHAIN_GATE_PORT -e EMERCOIN_PORT_RPC -e DNS_PORT -e PRIVATENESS_PORT_RPC -e SUITE_HTTP_PORT -e NESS_TOML \
+      -e CHAIN_GATE_PORT="$CHAIN_GATE_PORT" -e EMERCOIN_PORT_RPC="$EMERCOIN_PORT_RPC" -e DNS_PORT="$DNS_PORT" -e PRIVATENESS_PORT_RPC="$PRIVATENESS_PORT_RPC" \
+      -e SUITE_HTTP_PORT="$SUITE_HTTP_PORT" -e NESS_TOML="$NESS_TOML" \
       --entrypoint python nessnetwork/chain-gate -I - "$@" < "$HUB/lib/assemble.py"
   else MSYS2_ENV_CONV_EXCL=NESS_TOML EMERCOIN_PORT_RPC="$RPC" PANEL="${SUITE_BIND_ADDR:-127.0.0.1}:$SKYWIRE_PORT" "$NESS_PY" -I - "$@" < "$HUB/lib/assemble.py"; fi
 }

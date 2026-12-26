@@ -68,6 +68,18 @@ jobs:
         if: always()
         with: { name: "cast debian ${{ matrix.release }} ${{ matrix.who }} ${{ matrix.on }} ${{ matrix.docker && 'with Docker' || '' }} ${{ matrix.how }}", path: run.cast }
 
+  mesh:      # Skywire alone, against its real network: minutes instead of an hour
+    strategy:
+      fail-fast: false
+      matrix:
+        how: [direct, docker]
+    runs-on: ubuntu-24.04
+    name: mesh on debian, ${{ matrix.how }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash hand/tests/mesh.sh ${{ matrix.how }}
+
   windows-parts:
     strategy:
       fail-fast: false
