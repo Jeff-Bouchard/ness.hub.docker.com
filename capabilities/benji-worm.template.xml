@@ -153,21 +153,14 @@
     <key note="B5" action="persona.use" cost="1"><uint name="persona" min="0" max="7"/></key>
   </object>
 
-  <!-- 4. ONE AGENT'S GRANT. Only the keys listed here exist for this agent.
+  <!-- 4. ONE AGENT'S GRANT. Blank: it permits nothing. Only the keys written here exist for
+          this agent, and what they are used for is nobody's business but yours.
           budget = coin hours in all, uses = presses in all and per key.
-          from="names" takes the values of list "names" in lists.txt.
-          To let it pay, add for example:
-            <key note="F5" uses="20"><pick name="payee" from="payees"/><uint name="hours" min="1" max="10"/></key>
-          and put only that much in its wallet: the wallet is the last limit. -->
+          A key with a choice takes it from a list in lists.txt, a key with a number a range:
+            <key note="G#5" uses="10"><pick name="name" from="LIST"/></key>
+            <key note="C5" uses="10"><uint name="bytes" min="16" max="64"/></key> -->
   <object name="worm:cap:ness:{agent}" days="30">
-    <cap budget="500" uses="400">
-      <key note="A#4" uses="100"/>
-      <key note="G4" uses="100"><pick name="name" from="names"/></key>
-      <key note="D#4" uses="100"><pick name="endpoint" from="endpoints"/></key>
-      <key note="A4" uses="50"><pick name="record" from="records"/></key>
-      <key note="C5" uses="50"><uint name="bytes" min="16" max="64"/></key>
-      <key note="A5" uses="50"><uint name="hours" min="1" max="5"/></key>
-    </cap>
+    <cap budget="0" uses="0"/>
   </object>
 
 </objects>

@@ -33,6 +33,7 @@ TEXT, NUMBER = (str,), (int, float)
 # method: the types of its parameters. More of them, or others, are refused.
 READ = {
     "getblockcount": (), "getblockchaininfo": (), "getinfo": (), "getnetworkinfo": (),
+    "getconnectioncount": (), "name_mempool": (),
     "getblockhash": (NUMBER,), "getblock": (TEXT, NUMBER + (bool,)), "getblockheader": (TEXT, (bool,)),
     "name_show": (TEXT, TEXT, TEXT), "name_history": (TEXT, (bool,), TEXT), "name_scan": (TEXT, NUMBER, NUMBER, TEXT),
     "name_filter": (TEXT, NUMBER, NUMBER, NUMBER, TEXT, TEXT),

@@ -69,7 +69,7 @@ holds() {
   out="$($R inspect "${@/#/$P}" 2>/dev/null | P="$P" python3 -I -c '
 import json, os, sys
 MAY = {   # capabilities | its own volumes
-  "emercoin-core": ("DAC_OVERRIDE", "emercoin-data"), "chain-gate": ("", "chain-gate-socket"),
+  "emercoin-core": ("DAC_OVERRIDE", "emercoin-data"), "chain-gate": ("", "chain-gate-socket"), "keybed": ("", "keybed-home keybed-socket"),
   "pyuheprng-privatenesstools": ("", "nessentropy-status"), "lbrtynet": ("NET_ADMIN", "lbrtynet-conf lbrtynet-cache"),
   "skywire": ("DAC_OVERRIDE", "skywire-data"), "yggdrasil": ("NET_ADMIN", "yggdrasil-data"), "dns-reverse-proxy": ("", ""),
   "ssh-gateway": ("SETUID SETGID SYS_CHROOT", "ssh-gateway-config chain-gate-socket"), "privateness": ("", "privateness-data"),

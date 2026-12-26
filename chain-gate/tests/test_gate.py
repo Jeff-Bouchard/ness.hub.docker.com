@@ -54,6 +54,7 @@ class GateTest(unittest.TestCase):
     def test_reading(self):
         self.assertEqual(self.ask("name_show", ["dpo:PrivateNESS.Network"])[1], {"result": "ok", "error": None, "id": 7})
         self.assertEqual(self.ask("name_filter", ["^dpo:", 0, 0, 0, "", ""])[0], 200)
+        self.assertEqual([self.ask(m)[0] for m in ("name_mempool", "getconnectioncount")], [200, 200])
         self.assertIn(b"the-wallet-login", base64.b64decode(seen[-1][2][6:]))
 
     def test_the_file_reads_and_never_writes(self):
@@ -90,7 +91,7 @@ class GateTest(unittest.TestCase):
         self.refused("getblockcount", Host="evil.example")
         self.refused(None, raw="[]"); self.refused(None, raw="nonsense"); self.refused(None, raw='[{"method":"stop"}]')
         self.refused(None, raw='{"method":["name_show"],"params":[]}')
-        self.refused("name_show", [["x"]]); self.refused("getblockcount", [1])
+        self.refused("name_show", [["x"]]); self.refused("getblockcount", [1]); self.refused("name_mempool", [1])
 
 
 if __name__ == "__main__":

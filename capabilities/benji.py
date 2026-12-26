@@ -211,7 +211,7 @@ class Ledger:
 
     def write(self, d):
         tmp = self.path + ".new"
-        with open(tmp, "w") as f:
+        with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
             json.dump(d, f)
             f.flush()
             os.fsync(f.fileno())

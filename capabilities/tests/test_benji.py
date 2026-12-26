@@ -44,6 +44,10 @@ def signed(name, xml, key=None, days=30):
     b.set("until", str(int(cli("getblockcount")) + days * 175))
     return proof.sign(key or AUTH, name, {"key": benji.KEY, "cap": benji.CAP, "stop": benji.STOP}[b.tag], b)
 
+FILLED = """<cap budget="500" uses="400"><key note="A#4" uses="100"/><key note="G4" uses="100"><pick name="name" from="names"/></key>
+  <key note="D#4" uses="100"><pick name="endpoint" from="endpoints"/></key><key note="A4" uses="50"><pick name="record" from="records"/></key>
+  <key note="C5" uses="50"><uint name="bytes" min="16" max="64"/></key><key note="A5" uses="50"><uint name="hours" min="1" max="5"/></key></cap>"""
+
 
 try:
     subprocess.run([os.environ["EMERCOIND"], "-regtest", f"-datadir={D}", f"-rpcport={PORT}", "-rpcuser=u",
@@ -63,7 +67,10 @@ try:
     LINE = [l.strip() for l in o.splitlines() if "worm-key=" in l][0]
     before = open(H + "/authority.json").read(); sh("setup"); note(before == open(H + "/authority.json").read(), "setup twice keeps the key")
     force(proof.ROOT_NAME, "Brand=test")
-    c, o = sh("build"); note(c == 0 and "27 objects" in o, "build", o)
+    BLANK = open(HERE + "/benji-worm.template.xml").read(); note(BLANK.count('<cap budget="0" uses="0"/>') == 1 and "ness.cx" not in BLANK, "the template comes blank")
+    open(D + "/filled.xml", "w").write(BLANK.replace('<cap budget="0" uses="0"/>', FILLED))
+    open(H + "/lists.txt", "w").write("names ness.cx\nendpoints ness.cx:443\nrecords worm:user:ness:ness\n")
+    c, o = sh("build", D + "/filled.xml"); note(c == 0 and "27 objects" in o, "build", o)
     c, o = sh("publish"); note(c != 0 and "Nothing written" in o, "publish before the root names our key", o)
     cli("name_update", proof.ROOT_NAME, "Brand=test\n" + LINE + "\nend", "1", ORG); mine()
     n0 = len(json.loads(cli("name_mempool")))
@@ -168,6 +175,9 @@ try:
     b = signed(CAPN, '<cap budget="7" uses="9" from="0"><key note="A5" uses="9"><uint name="hours" min="1" max="1000"/></key></cap>'); force(CAPN, b); sh("open")
     yes("spends 6 of 7", prop("A5", {"hours": 5})); refuse("the rest does not cover it", prop("A5", {"hours": 1}), "budget is used up")
     later = signed(CAPN, '<cap budget="7" uses="9" from="99999"><key note="A#4" uses="9"/></cap>'); force(CAPN, later); refuse("grant not begun", ok(), "not begun")
+
+    blank = signed(CAPN, '<cap budget="0" uses="0" from="0"/>'); force(CAPN, blank); c, o = sh("open"); note(c == 0, "a blank grant opens", o)
+    for n, a in (("A#4", {}), ("G4", G), ("C5", {"bytes": 16}), ("A5", {"hours": 1})): refuse(f"blank grant: {n}", prop(n, a), "not in this agent's grant")
 
     # ledger damage
     force(CAPN, good[CAPN]); L = [H + "/" + f for f in os.listdir(H) if f.startswith("ledger") and proof.b64(proof.parse(good[CAPN])[1].get("nonce"), 16, "n").hex() in f][0]

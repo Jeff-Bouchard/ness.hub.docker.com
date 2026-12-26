@@ -124,6 +124,37 @@ services:
       emercoin-core:
         condition: service_healthy
 
+  # The keybed for one agent (capabilities/README.md). The agent's own container gets the volume
+  # keybed-socket and nothing else of the hub: ./capabilities/benji-worm.sh wire
+  keybed:
+    image: nessnetwork/keybed
+    build:
+      context: .
+      dockerfile: capabilities/Dockerfile
+    pull_policy: build
+    container_name: keybed
+    network_mode: "service:lbrtynet"
+    environment:
+      - EMC_RPC=http://127.0.0.1:${CHAIN_GATE_PORT:?set by lib/ports.sh - run ./deploy-ness.sh or ./menu}   # reads public chain data, no login
+    volumes:
+      - keybed-home:/home/keybed
+      - keybed-socket:/run/keybed
+    restart: unless-stopped
+    pids_limit: 64
+    read_only: true
+    tmpfs:
+      - /tmp:noexec,nosuid,size=16m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      lbrtynet:
+        condition: service_healthy
+      chain-gate:
+        condition: service_healthy
+    profiles: [agents]
+
   # --- NESS Suite: the trunk. Every subsystem above and below shows in /console ---
   ness-suite:
     build: ./ness-suite
@@ -499,6 +530,8 @@ volumes:
   lbrtynet-cache:
   emercoin-data:
   chain-gate-socket:
+  keybed-home:
+  keybed-socket:
   yggdrasil-data:
   i2p-data:
   skywire-data:

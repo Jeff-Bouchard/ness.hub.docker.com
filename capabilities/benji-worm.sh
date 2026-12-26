@@ -10,6 +10,8 @@
 #   ./benji-worm.sh publish            shows what it would write. Writes nothing
 #   ./benji-worm.sh publish --really   asks, then writes to the chain
 #   ./benji-worm.sh open               starts the agent's ledger, once per grant
+#   ./benji-worm.sh wire               gives the keybed container this agent's id, salt
+#                                      and pinned key, never the signing key, and starts it
 #   ./benji-worm.sh permit < file      asks about one proposal
 #   ./benji-worm.sh watch              alerts on records we did not sign
 #   ./benji-worm.sh stop-all           signs the stop list with all="yes"
@@ -97,7 +99,7 @@ cmd_publish(){
   for f in "$OUT"/*.obj; do
     [ -f "$f" ] || die "no objects" "./benji-worm.sh build"
     IFS= read -r name < "$f"
-    if ! st=$(benji state "$f"); then no "$name  $st"; bad=$((bad+1)); continue; fi
+    if ! st=$(benji state "$f" </dev/null); then no "$name  $st"; bad=$((bad+1)); continue; fi
     case "$st" in
       new|update) printf '  %s%-6s%s %s\n' "$B" "$st" "$X" "$name"; todo+=("$f"); how+=("$st") ;;
       same)       ok "$name already says this" ;;
@@ -107,7 +109,7 @@ cmd_publish(){
   done
   [ "$bad" = 0 ] || die "$bad object(s) refused. Nothing written"
   [ "${#todo[@]}" -gt 0 ] || { ok "nothing to write"; return 0; }
-  printf '\n  %s to write. Wallet: %s EMC\n' "${#todo[@]}" "$("${CLI[@]}" getbalance 2>/dev/null | tr -d '\r')"
+  printf '\n  %s to write. Wallet: %s EMC\n' "${#todo[@]}" "$("${CLI[@]}" getbalance 2>/dev/null </dev/null | tr -d '\r')"
   if [ "$really" = 0 ]; then nn "dry run, nothing written. For real: ./benji-worm.sh publish --really"; return 0; fi
   printf '  %sPublic, and it can never be undone.%s Type %spublish%s to go on: ' "$R" "$X" "$B" "$X"
   local word; read -r word || word=""
@@ -138,6 +140,20 @@ cmd_stop_all(){
   nn "./benji-worm.sh publish --really"
 }
 
+cmd_wire(){
+  local hub; hub="$(dirname "$HERE")"
+  # shellcheck disable=SC1091
+  . "$hub/lib/ports.sh"; ness_ports_load "$hub" || die "the hub's ports are not set" "./deploy-ness.sh"
+  . "$hub/lib/secrets.sh"; ness_secrets_load "$hub" || die "the hub is not set up here" "./deploy-ness.sh"
+  local -a dc; read -r -a dc <<<"${COMPOSE:-docker compose}"
+  cd "$hub" || exit 1
+  local out; out="$("${dc[@]}" --profile agents build -q keybed 2>&1)" || die "the keybed cannot be built" "$(tail -3 <<<"$out")"
+  printf '{"agent":"%s","salt":"%s","pin":"%s"}' "$(agent)" "$(tr -d '\r\n' < "$BENJI_HOME/salt")" "$(tr -d '\r\n' < "$BENJI_HOME/worm-key.pin")" \
+    | "${dc[@]}" --profile agents run --rm --no-deps -T keybed enroll || die "not wired"
+  "${dc[@]}" --profile agents up -d --no-deps --no-build keybed || die "the keybed does not start"
+  ok "the keybed answers. Give the agent's container the volume keybed-socket, and nothing else"
+}
+
 agent(){ tr -d '\r\n' < "$BENJI_HOME/agent.id"; }
 case "${1:-}" in
   check)    cmd_check ;;
@@ -146,9 +162,10 @@ case "${1:-}" in
   build)    shift; cmd_build "$@" ;;
   publish)  shift; cmd_publish "$@" ;;
   open)     need; benji open "$(agent)" ;;
+  wire)     cmd_wire ;;
   permit)   need; benji permit "$(agent)" ;;
   watch)    need; shift; benji watch "$@" ;;
   stop-all) shift; cmd_stop_all "$@" ;;
   keys)     need; benji keys ;;
-  *)        sed -n '2,27p' "$HERE/benji-worm.sh" | tr -d '\r' | sed 's/^# \{0,1\}//' ;;
+  *)        sed -n '2,29p' "$HERE/benji-worm.sh" | tr -d '\r' | sed 's/^# \{0,1\}//' ;;
 esac

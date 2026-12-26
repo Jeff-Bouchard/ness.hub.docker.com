@@ -1,10 +1,20 @@
 # Closed capability sets from the Benji piano
 
 An agent gets a keybed of 24 keys, C4 to B5. Each key is one fixed action with typed, finite
-choices. There is no text field and no program in a rule, so every check ends. The model proposes,
-this checker answers PERMIT or REFUSE. **Anything not proven is refused.**
+choices. There is no text field and no program in a rule, so every check ends. **Anything not proven is refused.**
 
-It only answers. It runs nothing, and nothing in the hub is connected to it yet.
+| Stage | Who | What it can reach |
+|---|---|---|
+| Propose | the model | one socket file, one line of JSON |
+| Verify | `benji.py`, outside the model | the grant on chain, read through the chain gate |
+| Execute | `keybed.py`, one fixed function for each key | what that key reads, nothing more |
+
+**The template is blank.** It permits nothing and names no use. What a grant is for is the business of
+whoever signs it; the check is the same for all of them.
+
+**It stands on one-way functions:** the hash-based signature, the sealed lists, the entropy. ed25519 comes on
+top, both signatures must pass, so if it falls the first one still holds. The chain adds the one thing no
+function can: which record is the newest, and that a stop has been given.
 
 ## What has to be true for a PERMIT
 
@@ -28,6 +38,7 @@ signatures count. A stop counts as soon as it is announced, a new permission onl
 | `serials.py`, `root-record.py` | numbered objects, and the check of the root record |
 | `lists.example.txt` | what the agent may reach. Your copy stays on your machine |
 | `benji.py`, `ness_proof.py` | the checker and the proofs |
+| `keybed.py`, `Dockerfile` | the wire: takes one line, asks the checker, runs the key |
 
 ## Use
 
@@ -62,6 +73,25 @@ it again after the next block, it goes on where it stopped.
 SSH key 0.001. All 27 objects here come to about 0.25 EMC, because each carries a post-quantum signature of 8 KB. The price
 follows what the last proof-of-work block paid (7.17 EMC in December 2026): when that is 2 EMC, one EMC buys 2,500 DNS
 names or about 1,500 SSH keys for five years. `serials.py` asks your node and works it out before anything is written.
+
+Then connect it. `wire` hands the hub's `keybed` container the agent's id, the salt and the pinned key, never the
+signing key, and starts the ledger. Run it again after each new grant.
+
+```bash
+./benji-worm.sh wire
+```
+
+Give the agent's own container the volume `keybed-socket` and no network. It writes one line and reads one:
+
+```
+{"id": "<32 new hex digits>", "note": "A#4", "args": {}}
+{"answer": "DONE", "id": "...", "note": "A#4", "result": {"name": "dpo:PrivateNESS.Network", "ours": true}}
+```
+
+**With a wire:** C4, F#4, G4, G#4, A4, B4, G#5 (read a name, each in its own part of the chain), A#4 (is the root record
+ours), C#4 and C5 (entropy). **Without:** radio, tunnel, mesh, exit, TLSA, fetching, blind tokens, VRF, PBAT, persona and
+everything that spends. A key without a wire is refused, even when it is granted. F#4 and B4 show the record a binding
+stands on, they do not yet compare it with a live server.
 
 `./benji-worm.sh stop-all` withdraws everything. `./benji-worm.sh watch` reports every name that
 appears in our namespace or is sent to our address, and whether we signed it.
@@ -105,9 +135,10 @@ measured over the internet.
   address can change or delete records and so stop everything, but permit nothing, because the
   signing pair is pinned on each machine.
 - 1536 bits of entropy do not make ed25519 stronger than ed25519. The second signature does that.
+- One keybed serves one agent. What a key reads was written by strangers: it may mislead the model, never widen its grant.
 - An agent can still misuse what it is granted. Keep grants short and small.
 - Tested on private chains under Linux. Not yet on Windows, nor on the live chain, nor by an
   outside reviewer. Have that review done before a person's safety depends on it.
 
 Tests: `NESS_OPENSSL=... EMERCOIND=... EMERCOIN_CLI=... python3 tests/test_benji.py`, and
-`tests/test_serials.py` the same way
+`tests/test_keybed.py` and `tests/test_serials.py` the same way
