@@ -2,7 +2,7 @@ FROM alpine:latest AS downloader
 
 ARG TARGETPLATFORM
 
-RUN apk add --no-cache curl tar
+RUN apk add --no-cache curl tar xz
 
 WORKDIR /tmp
 
@@ -28,31 +28,31 @@ RUN set -e; \
         *) echo "Unsupported TARGETPLATFORM: ${TARGETPLATFORM}" >&2; exit 1 ;; \
       esac; \
     fi; \
-    curl -fsSL "https://github.com/skycoin/skywire/releases/download/v1.3.31/skywire-v1.3.31-${ARCH}.tar.gz" -o skywire.tar.gz; \
+    curl -fsSL "https://github.com/skycoin/skywire/releases/download/v1.3.143/skywire-v1.3.143-${ARCH}.tar.xz" -o skywire.tar.xz; \
     case "${ARCH}" in \
-      linux-386)   SUM=229ec8e9edd9a25cc73e9b82f4f415bf2add9a66fb1b791166ba654cc6015904 ;; \
-      linux-amd64) SUM=cfc8f538a475eda27946d8e1b88e758d7aec3f864b1ecf211d6da47afce8b41f ;; \
-      linux-arm)   SUM=938363cf1a58e4bf086a2acf8c24de964005f9d76264f5a4b8acc06897b92ccb ;; \
-      linux-arm64) SUM=95919212b0e102b276ce5335d76a6d281e1d404f97f7f2735c5cabf05e2882cc ;; \
-      linux-armhf) SUM=26f9e6f8ab5fb9968bc5c207634b258df9b20492892d482bf5c685caa583c4d1 ;; \
+      linux-386)   SUM=2a332390bef7ee17fe60ebbf23abb0f26fa212c8bfa7631b41fcdf005876cf20 ;; \
+      linux-amd64) SUM=de1b6d988170eefb6ccea2a6a616de44493294112047e6d20bc6a04392c24ae7 ;; \
+      linux-arm)   SUM=348480ecafb5f5483729d3d9f21278f1ee62b4017c81ce0e793443f44fb5ea17 ;; \
+      linux-arm64) SUM=244215f471ea784a9d957f8e0f359b95f4e86f5b21a45160e0fbf4658cfd4d1d ;; \
+      linux-armhf) SUM=0b54c3401b9075a9e1c443efa4268e8525fb44ce84e353c52dc9021065d6eafa ;; \
     esac; \
-    echo "${SUM}  skywire.tar.gz" | sha256sum -c -; \
+    echo "${SUM}  skywire.tar.xz" | sha256sum -c -; \
     mkdir -p /opt/skywire; \
-    tar -xzf skywire.tar.gz -C /opt/skywire; \
+    tar -xJf skywire.tar.xz -C /opt/skywire; \
     # Flatten extracted directory so binaries like skywire-visor live directly under /opt/skywire
-    if [ -d /opt/skywire/skywire-v1.3.31-${ARCH} ]; then \
-      mv /opt/skywire/skywire-v1.3.31-${ARCH}/* /opt/skywire/; \
-      rmdir /opt/skywire/skywire-v1.3.31-${ARCH}; \
+    if [ -d /opt/skywire/skywire-v1.3.143-${ARCH} ]; then \
+      mv /opt/skywire/skywire-v1.3.143-${ARCH}/* /opt/skywire/; \
+      rmdir /opt/skywire/skywire-v1.3.143-${ARCH}; \
     fi; \
-    rm skywire.tar.gz
+    rm skywire.tar.xz
 
 FROM alpine:latest
 
-RUN apk add --no-cache ca-certificates jq
+RUN apk add --no-cache ca-certificates jq coreutils
 
 COPY --from=downloader /opt/skywire /opt/skywire
 COPY entrypoint.sh /entrypoint.sh
-COPY stun-emercoin.txt /stun-emercoin.txt
+COPY private.sh private.jq stun-emercoin.txt /ness/
 RUN chmod 755 /entrypoint.sh
 
 ENV PATH="/opt/skywire:${PATH}"

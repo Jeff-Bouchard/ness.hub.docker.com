@@ -11,6 +11,7 @@
   runs, or offers one. The line itself is tested on real machines (`.github/workflows/one-line.yml`, `hand/tests/real_run.py`).
 - Debian first: the same line needs no `curl` (a fresh Debian has `wget`), says in plain words which password is wanted, and works
   on a Debian set up with a root password and no `sudo`: root's password is asked once and gives your user the right to install.
+- Skywire 1.3.143, and one set of rules for it in the container and directly on a machine (`skywire/private.jq`), applied before every start: no program starts by itself (no VPN server, no proxy), no survey, no terminal from outside, no transports to strangers by itself, Emercoin's STUN list. Without the rules it does not start.
 - Skywire is now checked where it runs, also without Docker. If it is installed but has not joined yet, the page says exactly that.
 - Docker on Debian: `--docker` installs everything Debian 13 needs. Debian 12's own compose is too old for the hub, so the hub installs there without Docker.
 - With Docker the install leaves an Emercoin of your own, and its settings, alone: the hub has its own in a container.

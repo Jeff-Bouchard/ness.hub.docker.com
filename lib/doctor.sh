@@ -91,7 +91,11 @@ doctor_scan() {
       _d_add "create Skywire's visor config on this machine (its own new keys), on the hub's 466xx ports, and start it" "_dfix_skywire_ports && _dfix_skywire_start"
     elif [ -n "$(ness_skywire_bin)" ]; then
       local sp kv off=""
-      sp="$(grep -oE '"http_addr": *"[^"]*:[0-9]+"' /opt/skywire/skywire.json 2>/dev/null | grep -oE '[0-9]+"$' | tr -d '"')"
+      sp="$(sed -n "s/^HVHTTPADDR='.*:\([0-9]*\)'.*/\1/p" /etc/skywire.conf 2>/dev/null)"        # its own settings are root's
+      if ! _d_sky_private_ok; then
+        _d_bad "Skywire's own defaults apply: a VPN server and a proxy open to everyone, a survey of this machine"
+        _d_add "Skywire by the hub's rules, before every start: no program by itself, no survey, no transports to strangers by itself, Emercoin's STUN list" "_dfix_sky_private"
+      fi
       for kv in $(_d_sky_want); do grep -qxF "${kv%%=*}='${kv#*=}'" /etc/skywire.conf 2>/dev/null || off="$off ${kv%%=*}"; done
       if [ -f /etc/skywire.conf ] && [ -n "$off" ]; then
         _d_bad "Skywire addresses not on the hub's 466xx ports / bind (hypervisor UI now ${sp:-?}; to set:$off)"
@@ -218,7 +222,24 @@ _dfix_ygg_conf() {
 }
 _dfix_ygg_start()   { _d_unit_on yggdrasil; }
 _dfix_ygg_install() { _d_apt yggdrasil && _dfix_ygg_conf && _dfix_ygg_start; }
+# The hub's rules for Skywire (skywire/private.jq), applied by systemd before every start, also after Skywire's own updates
+_SKY_DROP=/etc/systemd/system/skywire.service.d/ness.conf
+_d_sky_drop() { printf '%s\n' '# written by the NESS hub: without these rules Skywire does not start' '[Service]' 'ExecStartPre=+/bin/sh /usr/local/lib/ness/skywire/private.sh /opt/skywire/skywire.json'; }
+_d_sky_private_ok() {
+  local f; for f in private.sh private.jq stun-emercoin.txt; do cmp -s "$HUB/skywire/$f" "/usr/local/lib/ness/skywire/$f" || return 1; done
+  command -v jq >/dev/null 2>&1 && _d_sky_drop | cmp -s - "$_SKY_DROP"
+}
+_dfix_sky_private() {
+  local f; command -v jq >/dev/null 2>&1 || _d_apt jq || return 1
+  ness_sudo mkdir -p /usr/local/lib/ness/skywire "${_SKY_DROP%/*}" || return 1
+  for f in private.sh private.jq stun-emercoin.txt; do ness_sudo install -m 644 "$HUB/skywire/$f" "/usr/local/lib/ness/skywire/$f" || return 1; done
+  _d_sky_drop | ness_sudo tee "$_SKY_DROP" >/dev/null && ness_sudo chmod 644 "$_SKY_DROP" || return 1
+  [ ! -d /run/systemd/system ] || ness_sudo systemctl daemon-reload || return 1
+  if ness_skywire_running; then ness_sudo systemctl restart skywire || return 1; fi
+  _d_sky_private_ok && _d_ok "Skywire: the hub's rules apply before every start"
+}
 _dfix_skywire() {
+  _dfix_sky_private || return 1                 # first the rules: the package may start Skywire by itself
   # Skycoin's documented install (github.com/skycoin/skywire docs/guides/install.md -> deb.skywire.skycoin.com):
   # the skyrepo.deb bootstrap adds their apt source, then apt installs skywire-bin.
   local t m; t="$(mktemp -d)"
@@ -250,7 +271,7 @@ _dfix_skywire_ports() {
   done
   [ "${NESS_IMAGE_BUILD:-0}" = 1 ] && { _d_ok "Skywire: 466xx addresses set in $c (visor config made at first boot)"; return 0; }
   local log; log="$(ness_sudo env SKYENV="$c" skywire autoconfig </dev/null 2>&1)" || true   # also (re)starts the unit under systemd
-  grep -q "\"$hv:$SKYWIRE_PORT\"" /opt/skywire/skywire.json 2>/dev/null \
+  ness_sudo grep -q "\"$hv:$SKYWIRE_PORT\"" /opt/skywire/skywire.json 2>/dev/null \
     || { printf '%s\n' "$log" | grep -E "FATAL|ERROR" | tail -3; _d_bad "skywire autoconfig did not write $hv:$SKYWIRE_PORT into /opt/skywire/skywire.json"; return 1; }
   _d_ok "Skywire: UI http://$hv:$SKYWIRE_PORT (backup $c.before-ness)"
 }
