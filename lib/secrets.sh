@@ -6,7 +6,8 @@
 #
 # File: <hub>/.env (mode 0600, listed in .gitignore), which Docker Compose reads by itself.
 # A value already set in the environment wins. Generated once from /dev/urandom.
-#   EMERCOIN_RPC_USER / EMERCOIN_RPC_PASS   what ssh-gateway and ness-suite log in with
+#   EMERCOIN_RPC_USER / EMERCOIN_RPC_PASS   Emercoin's login; it opens the wallet, so only chain-gate gets it
+#   CHAIN_GATE_TOKEN                        lets the suite write ssh: names through chain-gate, nothing else
 #   EMERCOIN_RPC_AUTH                       the salted HMAC-SHA256 (Bitcoin `rpcauth` format)
 #                                           emercoind gets — never the password itself
 
@@ -53,8 +54,9 @@ ness_secrets_load() {
     ness_env_set "$hub" EMERCOIN_RPC_AUTH "'$auth'"      # single quotes: Compose keeps the '$' literal
     echo "[ness] generated the Emercoin RPC secrets into $hub/.env (mode 600, not in git)" >&2
   fi
+  [ -n "$(_ns_env_get "$hub" CHAIN_GATE_TOKEN)" ] || ness_env_set "$hub" CHAIN_GATE_TOKEN "$(_ns_rand 32)"
   local k
-  for k in EMERCOIN_RPC_USER EMERCOIN_RPC_PASS EMERCOIN_RPC_AUTH; do
+  for k in EMERCOIN_RPC_USER EMERCOIN_RPC_PASS EMERCOIN_RPC_AUTH CHAIN_GATE_TOKEN; do
     [ -n "${!k:-}" ] || export "$k=$(_ns_env_get "$hub" "$k")"
   done
 }

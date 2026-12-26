@@ -1,5 +1,18 @@
 # Container and Configuration Changes
 
+## 2026-12-26 — layer by layer
+
+- `./assemble.sh`: starts the hub from layer 0 to 7, proves each layer before the next and compares each container's rights
+  with a short list. `--check` only looks.
+- `chain-gate/`: Emercoin's login is in one place. Everything above reads public chain data through the gate; only the
+  suite may write, and only names that start with `ssh:`. Port 46663, inside the hub.
+- DNS, SSH gateway, Skywire, Yggdrasil and I2P are rebuilt from fixed versions and run with few rights.
+  DNS answers this machine, or your own network with `--lan`, no longer the internet. Set `SSH_GATEWAY_NAMES` and
+  `YGGDRASIL_PEERS` in `.env` to use those two.
+- `./files.sh`: PrivatenessTools' file commands, repaired and sealed.
+- `./cut-test.sh`: **11 of 13 parts work** with every outside host blocked. Details: `doc/NESS-LINK.md`.
+- Not checked: Skywire, Yggdrasil and I2P over the real internet, IPv6, ARM builds, files on a public service node.
+
 ## 2026-12-25 — cut test and NESS link
 
 - `./cut-test.sh`: two hubs from `docker-compose.yml`, every outside host blocked, one line per part. Exit code = parts

@@ -75,32 +75,31 @@ It starts two hubs from `docker-compose.yml` in a sealed network, where they rea
 prints one line per part: works, or does not and why. The exit code is the number of parts that do not work, so a
 release can fail on it (`.github/workflows/cut-test.yml` runs it for every `v*` tag). Your own hub is not touched.
 
-### Result, 2026-12-25: 7 of 12 parts work
+### Result, 2026-12-26: 11 of 13 parts work
 
-| Part | | What was checked, or what is wrong |
+| Part | | What was checked, or what is missing |
 |---|---|---|
 | LBRTYnet | works | the hubs find each other, on one local network |
 | Emercoin | works | hub B reads a name that hub A registered (test chain) |
+| Chain gate | works | every layer reads the chain, none gets at the wallet or another's names |
 | Entropy | works | the feeder is seeded and bound to its own Emercoin node |
 | NESS Suite | works | the console answers and loads nothing from outside |
 | NESS link | works | the hubs meet over hub A's relay, found in the record |
 | NESS node | works | a payment made at hub B is in a block on both hubs |
+| DNS | works | the resolver answers for a name in Emercoin |
+| SSH gateway | works | the key in Emercoin opens the gateway, and nothing of the hub behind it |
+| Yggdrasil | works | the hubs are linked; addresses are checked only on a machine with IPv6 |
 | DOOM | works | the lobby answers and loads nothing from outside |
-| DNS | **does not** | logs in to Emercoin with a fixed default password; Emercoin's own DNS (5335) is not switched on |
-| SSH gateway | **does not** | the image cannot be built: the C headers (`libc6-dev`) are missing |
-| Skywire | **does not** | starts `skywire-cli`, which the installed release no longer contains |
-| Yggdrasil | **does not** | looks for its configuration in the wrong place; has no network device and no peers |
-| I2P | **does not** | the image cannot be built: Debian 11's security packages have left the server it uses |
+| Skywire | **does not** | needs Skywire's own directory outside; ours is described in `skywire/testnet/` and does not run yet |
+| I2P | **does not** | needs IPv6, and another router it can reach |
 
-These five are broken in Docker with the internet on as well: the cut found them, it did not cause them.
-
-The hubs also asked for these outside hosts, in vain: the five fixed NESS peers on port 6006,
-`nodes.privateness.network`, `explorer.privateness.network`, `ness-explorer.magnetosphere.net`, and about 120 STUN
-servers of strangers, which Emercoin asks for its own address at every start.
+The hubs also asked for these outside hosts, in vain: two Skywire directory servers, the five fixed NESS peers on port
+6006, `nodes.privateness.network`, `explorer.privateness.network`, `ness-explorer.magnetosphere.net`, and about 120 STUN
+servers from Emercoin Core's own list.
 
 ### What the cut test does not cover
 
-The install without Docker, installing and updating with no outside hosts, phones, login at the SSH gateway, and
+The install without Docker, installing and updating with no outside hosts, phones, and
 Emercoin's main network (the test uses a private chain, so Emercoin's DNS seeds do not show up).
 
 ## Tests of the link

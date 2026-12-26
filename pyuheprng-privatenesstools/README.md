@@ -15,7 +15,7 @@ answer RPC (Remote Procedure Call).**
    legacy backup-key vectors, 48/48 UHE-PRNG slots, the seed binding, and four
    negative controls that must reject.
 2. `entropy-feed.py` loops every `ENTROPY_INTERVAL` seconds:
-   * `getblockcount` on Emercoin Core with cookie auth (`/data/.cookie`, read-only);
+   * `getblockcount` on Emercoin Core, through the chain gate (reading only, no password);
    * `nessentropy.generate_seed()` → `verify()` must reach level `seed-bound`;
    * the seed is written to `/dev/random` (mixed, not credited — no capability needed);
    * `/tmp/nessentropy/status.json` gets the receipt and verdict. Never the seed or the witness.
@@ -46,7 +46,7 @@ fails the build. Why each change exists: [ENTROPY-FIX.md](ENTROPY-FIX.md).
 | Variable | Default | |
 |---|---|---|
 | `EMERCOIN_HOST` / `EMERCOIN_PORT` | `127.0.0.1` / `6662` | shared network namespace held by lbrtynet |
-| `EMERCOIN_COOKIE_FILE` | `/data/.cookie` | `emercoin-data` volume, mounted read-only |
+| `EMERCOIN_PORT` | from `lib/ports.sh` | the chain gate, never Emercoin Core itself |
 | `ENTROPY_INTERVAL` | `10` | seconds between cycles |
 | `ENTROPY_SEED_BYTES` / `ENTROPY_ROUNDS` | `64` / `8` | |
 
@@ -67,3 +67,17 @@ from this repo), read-only root, tmpfs `/tmp`, `no-new-privileges`: five cycles
 
 Not verified here: arm64/armv7 builds; Emercoin Core with real peers (the test node
 had none, height 0).
+
+## File commands
+
+`privatenesstools-files.patch` repairs PrivatenessTools' file commands; `../files.sh` runs them. Files and names are
+sealed before they leave this machine (ChaCha20-Poly1305, a key per file). Nothing is sent over plain http, and readable
+data at the sending step stops everything until a person has looked.
+
+`nessnode.patch` is for whoever runs a [NessNode](https://github.com/NESS-Network/nessnode), commit `b60e43c`: apply it
+with `git apply` before `composer install`.
+
+`tests/files-test.sh` checks every file command against a real node and a private Emercoin chain, in about a minute.
+
+What a node still sees: the name of the user, how many bytes that user keeps, and when they ask. It can also hand back
+an older version of the file list, and the tools cannot tell.

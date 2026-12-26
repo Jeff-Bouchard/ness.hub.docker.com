@@ -1,0 +1,374 @@
+diff --git a/exec/bulk_make_config.php b/exec/bulk_make_config.php
+index d991bba..73a1813 100755
+--- a/exec/bulk_make_config.php
++++ b/exec/bulk_make_config.php
+@@ -6,6 +6,19 @@ require 'utils/keys.php';
+ use modules\ness\Privateness;
+ use modules\ness\lib\StorageJson;
+ use modules\ness\lib\ness as ness;
++/**
++ * Config files hold private keys: only for the user the web server runs as.
++ */
++function keepPrivate(string $path)
++{
++    chmod($path, is_dir($path) ? 0700 : 0600);
++    $web = posix_getpwnam(getenv('NESS_WEB_USER') ?: 'www-data');
++    if (0 === posix_geteuid() && false !== $web) {
++        chown($path, $web['uid']);
++        chgrp($path, $web['gid']);
++    }
++}
++
+ ini_set('display_errors', 'yes');
+ error_reporting(E_ALL);
+ $homedir = posix_getpwuid(getmyuid())['dir'];
+@@ -13,7 +26,7 @@ if ('/root' === $homedir) {
+     $directory = '/home/ness';
+     if (!file_exists($directory)) {
+         mkdir($directory);
+-        chmod($directory, 0777);
++        keepPrivate($directory);
+     }
+ } else {
+     $directory = $homedir . "/.ness";
+@@ -85,7 +98,7 @@ $data = [
+     "wallet_id"  =>   $wallet_name
+ ];
+ file_put_contents($filename, json_encode($data, JSON_PRETTY_PRINT));
+-chmod($filename, 0644);
++keepPrivate($filename);
+ // emer
+ $filename = $directory . '/emer.json';
+ $data = [
+@@ -95,7 +108,7 @@ $data = [
+     "user" => $config['rpc_user']
+ ];
+ file_put_contents($filename, json_encode($data, JSON_PRETTY_PRINT));
+-chmod($filename, 0644);
++keepPrivate($filename);
+ // node
+ $filename = $directory . '/node.json';
+ $data = [
+@@ -113,7 +126,7 @@ $data = [
+     "verify" => $node['keys']['verify']
+ ];
+ file_put_contents($filename, json_encode($data, JSON_PRETTY_PRINT));
+-chmod($filename, 0644);
++keepPrivate($filename);
+ // files
+ $filename = $directory . '/files.json';
+ $data = [
+@@ -122,11 +135,11 @@ $data = [
+     "salt" => base64_encode(random_bytes(32))
+ ];
+ file_put_contents($filename, json_encode($data, JSON_PRETTY_PRINT));
+-chmod($filename, 0666);
++keepPrivate($filename);
+ $storage_dir = __DIR__ . "/../services/files/storage";
+ if (!file_exists($storage_dir)) {
+     mkdir($storage_dir);
+-    chmod($filename, 0777);
++    keepPrivate($storage_dir);
+ }
+ 
+ // prng
+@@ -140,7 +153,7 @@ $data = [
+     "seed-big" => "/tmp/seed-big.txt"
+ ];
+ file_put_contents($filename, json_encode($data, JSON_PRETTY_PRINT));
+-chmod($filename, 0644);
++keepPrivate($filename);
+ formatPrintLn(['green', 'b'], "Config files have been written to $directory");
+ /**
+  * Writing Master user ...
+@@ -152,12 +165,12 @@ $users_config_file = $data_dir . "/users.json";
+ $users_data = [];
+ if (!file_exists($data_dir)) {
+     mkdir($data_dir);
+-    chmod($directory, 0777);
++    keepPrivate($data_dir);
+ }
+ 
+ if (!file_exists($log_dir)) {
+     mkdir($log_dir);
+-    chmod($directory, 0777);
++    keepPrivate($log_dir);
+ }
+ 
+ $config = require __DIR__ . '/../config/ness.php';
+@@ -179,7 +192,7 @@ $users_data[$userdata['username']] = [
+     'shadowname' => $shadowname
+ ];
+ file_put_contents($users_config_file, json_encode($users_data, JSON_PRETTY_PRINT));
+-chmod($users_config_file, 0666);
++keepPrivate($users_config_file);
+ formatPrintLn(['green', 'b'], 'Master user created and registered in ' . $users_config_file);
+ /**
+  * NODE and USER
+diff --git a/exec/make-config.php b/exec/make-config.php
+index 6a0b90c..dfda504 100755
+--- a/exec/make-config.php
++++ b/exec/make-config.php
+@@ -2,6 +2,19 @@
+ 
+ require 'utils/autoload.php';
+ require 'utils/format.php';
++/**
++ * Config files hold private keys: only for the user the web server runs as.
++ */
++function keepPrivate(string $path)
++{
++    chmod($path, is_dir($path) ? 0700 : 0600);
++    $web = posix_getpwnam(getenv('NESS_WEB_USER') ?: 'www-data');
++    if (0 === posix_geteuid() && false !== $web) {
++        chown($path, $web['uid']);
++        chgrp($path, $web['gid']);
++    }
++}
++
+ ini_set('display_errors', 'yes');
+ error_reporting(E_ALL);
+ $homedir = posix_getpwuid(getmyuid())['dir'];
+@@ -9,7 +22,7 @@ if ('/root' === $homedir) {
+     $directory = '/home/ness';
+     if (!file_exists($directory)) {
+         mkdir($directory);
+-        chmod($directory, 0777);
++        keepPrivate($directory);
+     }
+ } else {
+     $directory = $homedir . "/.ness";
+@@ -34,7 +47,7 @@ if ($argc == 8) {
+             formatPrintLn(['red', 'b'], "Error creating $directory directory");
+             exit(1);
+         } else {
+-            chmod($directory, 0777);
++            keepPrivate($directory);
+             formatPrintLn(['green'], "Directory $directory created");
+         }
+     }
+@@ -45,21 +58,21 @@ if ($argc == 8) {
+     $data = [
+         "host" => "localhost",
+         "password"  => $password,
+-        "port"  => 6422,
++        "port"  => 6660,
+         "wallet_id"  => $wallet_id
+     ];
+     file_put_contents($filename, json_encode($data, JSON_PRETTY_PRINT));
+-    chmod($filename, 0644);
++    keepPrivate($filename);
+ // emer
+     $filename = $directory . '/emer.json';
+     $data = [
+         "host" => "localhost",
+-        "password" => $emc_user,
+-        "port" => 8332,
+-        "user" => $emc_password
++        "password" => $emc_password,
++        "port" => 6662,
++        "user" => $emc_user
+     ];
+     file_put_contents($filename, json_encode($data, JSON_PRETTY_PRINT));
+-    chmod($filename, 0644);
++    keepPrivate($filename);
+ // node
+     $filename = $directory . '/node.json';
+     $data = [
+@@ -77,7 +90,7 @@ if ($argc == 8) {
+         "verify" => $node_data['keys']['verify']
+     ];
+     file_put_contents($filename, json_encode($data, JSON_PRETTY_PRINT));
+-    chmod($filename, 0644);
++    keepPrivate($filename);
+ // files
+     $filename = $directory . '/files.json';
+     $data = [
+@@ -86,11 +99,11 @@ if ($argc == 8) {
+         "salt" => base64_encode(random_bytes(32))
+     ];
+     file_put_contents($filename, json_encode($data, JSON_PRETTY_PRINT));
+-    chmod($filename, 0666);
++    keepPrivate($filename);
+     $storage_dir = __DIR__ . "/../services/files/storage";
+     if (!file_exists($storage_dir)) {
+         mkdir($storage_dir);
+-        chmod($filename, 0777);
++        keepPrivate($storage_dir);
+     }
+ 
+     // prng
+@@ -104,7 +117,7 @@ if ($argc == 8) {
+         "seed-big" => "/tmp/seed-big.txt"
+     ];
+     file_put_contents($filename, json_encode($data, JSON_PRETTY_PRINT));
+-    chmod($filename, 0644);
++    keepPrivate($filename);
+     formatPrintLn(['green'], "Config files have been written to $directory");
+ } else {
+     formatPrintLn(['green', 'b'], 'Usage: ');
+diff --git a/modules/ness/Privateness.php b/modules/ness/Privateness.php
+index 02dd751..a287330 100644
+--- a/modules/ness/Privateness.php
++++ b/modules/ness/Privateness.php
+@@ -209,7 +209,6 @@ class Privateness
+ 
+                 $this->storage->writeUser($username, $addr, 0, $this->getRandomCounterHours(), $this->generateShadowname($user));
+                 $this->users = $this->storage->readUsers();
+-                file_put_contents(__DIR__ . '/../../log/log.txt', json_encode($this->users));
+                 return true;
+             } else {
+                 return false;
+@@ -227,7 +226,6 @@ class Privateness
+             $shadowname = md5($username . "+$this->host+$this->nonce+123456789:" . time());
+             $this->storage->writeUser($username, $addr, 0, $this->getRandomCounterHours(), $shadowname);
+             $this->users = $this->storage->readUsers();
+-            file_put_contents(__DIR__ . '/../../log/log.txt', json_encode($this->users));
+             return true;
+         } else {
+             return false;
+@@ -628,7 +626,8 @@ class Privateness
+         $info['files']['quota'] = $files['quota'];
+         $info['network'] = $this->network;
+         $info['services'] = $this->services;
+-        $info['emercoin'] = $emer->info();
++        // Not the operator's balance, mint or wallet: only that the chain is there and how far it is
++        $info['emercoin'] = array_intersect_key((array) $emer->info(), array_flip(['fullversion', 'version', 'protocolversion', 'blocks']));
+         $info['slots'] = self::slots();
+         $info['slots_free'] = self::slotsFree();
+         $info['tariff'] = $this->tariff;
+diff --git a/services/files/composer.json b/services/files/composer.json
+index efb3343..63428e5 100644
+--- a/services/files/composer.json
++++ b/services/files/composer.json
+@@ -9,7 +9,7 @@
+     ],
+     "minimum-stability": "dev",
+     "require": {
+-        "christian-riesen/base32": "1.x-dev",
++        "christian-riesen/base32": "^1.6",
+         "daverandom/resume": "dev-master"
+     }
+ }
+diff --git a/services/files/controllers/File.php b/services/files/controllers/File.php
+index 10ed3d4..651c06b 100644
+--- a/services/files/controllers/File.php
++++ b/services/files/controllers/File.php
+@@ -115,7 +115,7 @@ class File
+             if (true === $res) {
+                 $filename = Files::findFile($user->getUsername(), $file_id);
+                 if (false === $filename) {
+-                    Output::error("File $filename not found");
++                    Output::error("File not found");
+                     return false;
+                 }
+ 
+@@ -152,7 +152,7 @@ class File
+             if (true === $res) {
+                 $filename = Files::findFile($user->getUsername(), $file_id);
+                 if (false === $filename) {
+-                    Output::error("File $filename not found");
++                    Output::error("File not found");
+         // header("HTTP/1.1 404 Not Found");
+                     return false;
+                 }
+@@ -393,13 +393,18 @@ class File
+                 $filename = Files::findFile($user->getUsername(), $file_id);
+                 if (false === $filename) {
+                     header("HTTP/1.1 404 Not Found");
+-                    Output::error("File $filename not found");
++                    Output::error("File not found");
+                     return false;
+                 }
+ 
+                 $fullname = Files::checkUserPath($user->getUsername()) . '/' . $filename;
+                 $post_body = file_get_contents('php://input');
+-                file_put_contents($fullname, $post_body, FILE_APPEND);
++                if (strlen($post_body) > Files::quota($user->getUsername())['quota']['free']) {
++                    Output::error('All disk space quota used');
++                    return false;
++                }
++
++                file_put_contents($fullname, $post_body, FILE_APPEND | LOCK_EX);
+                 Output::data(['size' => filesize($fullname)]);
+             } else {
+                 Output::error('User auth ID FAILED');
+@@ -432,7 +437,7 @@ class File
+     //             $filename = Files::findFile($user->getUsername(), $file_id);
+ 
+     //             if (false === $filename) {
+-    //                 Output::error("File $filename not found");
++    //                 Output::error("File not found");
+     //                 // header("HTTP/1.1 404 Not Found");
+     //                 return false;
+     //             }
+@@ -478,8 +483,8 @@ class File
+         try {
+             $userfile = Files::findFilePub($pub_id);
+             if (false === $userfile) {
+-                Output::error("File $filename not found");
+-            // header("HTTP/1.1 404 Not Found");
++                header("HTTP/1.1 404 Not Found");
++                Output::error("File not found");
+                 return false;
+             }
+ 
+diff --git a/services/files/lib/Files.php b/services/files/lib/Files.php
+index 782ae92..d6d5302 100644
+--- a/services/files/lib/Files.php
++++ b/services/files/lib/Files.php
+@@ -87,7 +87,7 @@ class Files
+         }
+ 
+         if (!file_exists($dir)) {
+-            if (!mkdir($dir)) {
++            if (!mkdir($dir, 0700)) {
+                 throw new ECantCreatePath($dir);
+             }
+         }
+@@ -95,6 +95,11 @@ class Files
+ 
+     public static function checkUserPath(string $username): string
+     {
++        // Anybody can register a name on the chain. It becomes a folder here.
++        if (1 !== preg_match('/^[\p{L}\p{N}_@+=-][\p{L}\p{N}_@+=. -]{0,127}$/u', $username)) {
++            throw new ECantCreatePath($username);
++        }
++
+         $files_config = self::loadConfig();
+         $dir = $files_config['dir'];
+         if (DIRECTORY_SEPARATOR !== substr($dir, 0, 1)) {
+@@ -103,7 +108,7 @@ class Files
+ 
+         $dir = $dir . '/' . $username;
+         if (!file_exists($dir)) {
+-            if (!mkdir($dir)) {
++            if (!mkdir($dir, 0700)) {
+                 throw new ECantCreatePath($dir);
+             }
+         }
+diff --git a/services/node/composer.json b/services/node/composer.json
+index 0fb1748..607034d 100644
+--- a/services/node/composer.json
++++ b/services/node/composer.json
+@@ -11,7 +11,7 @@
+     ],
+     "minimum-stability": "dev",
+     "require": {
+-        "christian-riesen/base32": "1.x-dev",
++        "christian-riesen/base32": "^1.6",
+         "monolog/monolog": "^3.0@dev"
+     }
+ }
+diff --git a/services/prng/composer.json b/services/prng/composer.json
+index 0223950..520e3c6 100644
+--- a/services/prng/composer.json
++++ b/services/prng/composer.json
+@@ -11,6 +11,6 @@
+     ],
+     "minimum-stability": "dev",
+     "require": {
+-        "christian-riesen/base32": "1.x-dev"
++        "christian-riesen/base32": "^1.6"
+     }
+ }

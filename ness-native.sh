@@ -173,6 +173,33 @@ start_emercoin() {
   warn "emercoind is up but RPC not ready yet (loading blocks) — check: $0 status"
 }
 
+# ── Chain gate: what everything above gets to see of Emercoin (chain-gate/gate.py) ──────────
+GATE_TOKEN_FILE="$NESS_HOME/run/chain-gate.token"
+start_gate() {
+  local pidf="$NESS_HOME/run/chain-gate.pid" conf dd ru="" rp="" PY
+  if pid_alive "$pidf"; then ok "chain gate already running (PID $(cat "$pidf"))"; return 0; fi
+  PY="$(pick_python)" || { bad "Python 3.10+ not found"; return 1; }
+  dd="$(emc_datadir)"; conf="$dd/emercoin.conf"
+  # Your node may use rpcuser/rpcpassword instead of a cookie: read them from its emercoin.conf.
+  if [ -f "$conf" ]; then
+    ru="$(sed -n 's/^[[:space:]]*rpcuser[[:space:]]*=[[:space:]]*//p' "$conf" | tail -1 | tr -d '\r')"
+    rp="$(sed -n 's/^[[:space:]]*rpcpassword[[:space:]]*=[[:space:]]*//p' "$conf" | tail -1 | tr -d '\r')"
+  fi
+  local cookie="$dd/.cookie"; [ -n "$ru" ] && [ -n "$rp" ] && cookie=""
+  mkdir -p "$NESS_HOME/run" "$NESS_HOME/log"
+  [ -s "$GATE_TOKEN_FILE" ] || ( umask 077; "$PY" -c 'import secrets; print(secrets.token_urlsafe(32))' > "$GATE_TOKEN_FILE" )
+  EMERCOIN_PORT_RPC="$RPC_PORT" EMERCOIN_COOKIE_FILE="$cookie" EMERCOIN_RPC_USER="$ru" EMERCOIN_RPC_PASS="$rp" \
+  CHAIN_GATE_PORT="$CHAIN_GATE_PORT" CHAIN_GATE_TOKEN="$(cat "$GATE_TOKEN_FILE")" \
+    nohup "$PY" -I "$HUB/chain-gate/gate.py" > "$NESS_HOME/log/chain-gate.log" 2>&1 &
+  echo $! > "$pidf"
+  sleep 1
+  # a feeder or suite from before the gate still holds Emercoin's login: started again below, without it
+  if pid_alive "$NESS_HOME/run/entropy-feed.pid"; then kill "$(cat "$NESS_HOME/run/entropy-feed.pid")" 2>/dev/null; rm -f "$NESS_HOME/run/entropy-feed.pid"; fi
+  (cd "$HUB/ness-suite" && "$PY" scripts/launch.py stop) >/dev/null 2>&1 || true
+  if pid_alive "$pidf" && port_open "$CHAIN_GATE_PORT"; then ok "chain gate on 127.0.0.1:$CHAIN_GATE_PORT: public chain data, never the wallet"
+  else bad "chain gate exited, see $NESS_HOME/log/chain-gate.log"; tail -3 "$NESS_HOME/log/chain-gate.log"; return 1; fi
+}
+
 # ── Entropy ─────────────────────────────────────────────────────────────────
 ENT="$NESS_HOME/entropy"
 ENT_STATUS_DIR="$NESS_HOME/run/nessentropy"
@@ -199,6 +226,7 @@ install_entropy() {
   rm -f "$ENT/entropy-feed.py"   # only (re)installed once every check below passes
   git -C "$ENT/privatenesstools" checkout -q -- . && git -C "$ENT/privatenesstools" clean -qfd
   git -C "$ENT/privatenesstools" apply "$P/privatenesstools-entropy.patch" || { bad "hub entropy patch did not apply"; return 1; }
+  git -C "$ENT/privatenesstools" apply "$P/privatenesstools-files.patch" || { bad "hub file commands patch did not apply"; return 1; }
   rm -rf "$ENT/privatenesstools/nessentropy" "$ENT/pyuheprng/nessentropy"
   cp -r "$P/nessentropy" "$ENT/privatenesstools/nessentropy"
   cp -r "$P/nessentropy" "$ENT/pyuheprng/nessentropy"
@@ -225,18 +253,10 @@ start_entropy() {
   [ -f "$ENT/entropy-feed.py" ] || { bad "entropy not installed — run: $0 install"; return 1; }
   local VPY; VPY="$(venv_py "$ENT/venv")"
   mkdir -p "$ENT_STATUS_DIR" "$NESS_HOME/log"
-  local cookie; cookie="$(emc_datadir)/.cookie"
-  # Your node may use rpcuser/rpcpassword instead of a cookie: read them from its emercoin.conf.
-  local conf; conf="$(emc_datadir)/emercoin.conf"
-  local ru="" rp=""
-  if [ -f "$conf" ]; then
-    ru="$(sed -n 's/^[[:space:]]*rpcuser[[:space:]]*=[[:space:]]*//p' "$conf" | tail -1 | tr -d '\r')"
-    rp="$(sed -n 's/^[[:space:]]*rpcpassword[[:space:]]*=[[:space:]]*//p' "$conf" | tail -1 | tr -d '\r')"
-  fi
   local sink="/dev/random"; [ "$OS" = windows ] && sink="${ENTROPY_SINK:-/dev/random}"
   PRIVATENESSTOOLS_DIR="$ENT/privatenesstools" ENTROPY_STATUS_DIR="$ENT_STATUS_DIR" \
-  EMERCOIN_HOST=127.0.0.1 EMERCOIN_PORT="$RPC_PORT" EMERCOIN_COOKIE_FILE="$cookie" ENTROPY_SINK="$sink" \
-  EMERCOIN_RPC_USER="$ru" EMERCOIN_RPC_PASS="$rp" \
+  EMERCOIN_HOST=127.0.0.1 EMERCOIN_PORT="$CHAIN_GATE_PORT" ENTROPY_SINK="$sink" \
+  EMERCOIN_RPC_USER=reader EMERCOIN_RPC_PASS=none \
     nohup "$VPY" "$ENT/entropy-feed.py" > "$NESS_HOME/log/entropy-feed.log" 2>&1 &
   echo $! > "$pidf"
   sleep 3
@@ -259,7 +279,15 @@ suite_ports_fix() {   # ness-suite/.env from an older .env.example may say 5000 
 suite_env() {
   suite_ports_fix
   export ENTROPY_STATUS_FILE="$ENT_STATUS_DIR/status.json"
-  export EMERCOIN_RPC_URL="http://127.0.0.1:$RPC_PORT"
+  export EMERCOIN_RPC_URL="http://127.0.0.1:$CHAIN_GATE_PORT" EMERCOIN_RPC_USER=writer EMERCOIN_RPC_PASS
+  EMERCOIN_RPC_PASS="$(cat "$GATE_TOKEN_FILE" 2>/dev/null || true)"
+  export CONSOLE_PROBE_EMERCOIN="127.0.0.1:$RPC_PORT"     # is Core itself up, not only its gate
+  # Voice calls: your own relay or STUN servers, as in docker-compose.yml
+  local v
+  for v in NESS_VOIP_TURN_URLS NESS_VOIP_TURN_SECRET NESS_VOIP_STUN_URLS NESS_VOIP_ICE_TRANSPORT_POLICY; do
+    [ -n "${!v:-}" ] || printf -v "$v" '%s' "$(grep -E "^$v=" "$HUB/.env" 2>/dev/null | tail -1 | cut -d= -f2- | tr -d "\"'\r")"
+    if [ -n "${!v}" ]; then export "${v?}"; else unset "$v"; fi
+  done
   export HTTP_PORT="$SUITE_PORT" HTTP_HOST="$SUITE_BIND_ADDR"
   export SUITE_MESH_PORT SKYWIRE_CLI_PORT     # Skynet listener (loopback) + this box's visor RPC
   # Skywire tab wallets: this box's NESS node over the mesh, read + inject only (nessnode.py);
@@ -306,9 +334,15 @@ cmd_install() {
 cmd_start() {
   say "starting the native stack"
   local rc=0
-  start_emercoin || rc=1     # nothing happens without an Emercoin core
-  start_entropy  || rc=1
+  start_floor    || rc=1
   start_suite    || rc=1
+  return $rc
+}
+start_floor() {
+  local rc=0
+  start_emercoin || rc=1     # nothing happens without an Emercoin core
+  start_gate     || rc=1
+  start_entropy  || rc=1
   return $rc
 }
 cmd_stop() {
@@ -318,6 +352,8 @@ cmd_stop() {
   if pid_alive "$NESS_HOME/run/entropy-feed.pid"; then kill "$(cat "$NESS_HOME/run/entropy-feed.pid")" && ok "entropy feeder stopped"
   else ok "entropy feeder — not running"; fi
   rm -f "$NESS_HOME/run/entropy-feed.pid"
+  if pid_alive "$NESS_HOME/run/chain-gate.pid"; then kill "$(cat "$NESS_HOME/run/chain-gate.pid")" && ok "chain gate stopped"; fi
+  rm -f "$NESS_HOME/run/chain-gate.pid"
   if pid_alive "$NESS_HOME/run/emercoind.pid"; then
     if emc_cli stop >/dev/null 2>&1; then ok "emercoind stopping (it flushes the chain state first)"
     else kill "$(cat "$NESS_HOME/run/emercoind.pid")" 2>/dev/null && ok "emercoind signalled to stop"; fi
@@ -340,6 +376,7 @@ cmd_status() {
       ok "Emercoin Core — RPC 127.0.0.1:$RPC_PORT, block $h, $(emc_cli getnetworkinfo 2>/dev/null | grep -o '"subversion": "[^"]*"' | cut -d'"' -f4), peers $(emc_cli getconnectioncount 2>/dev/null)"
     else ok "Emercoin Core — RPC port 127.0.0.1:$RPC_PORT answering"; fi
   else bad "Emercoin Core — not running"; fi
+  if pid_alive "$NESS_HOME/run/chain-gate.pid"; then ok "Chain gate — 127.0.0.1:$CHAIN_GATE_PORT"; else bad "Chain gate — not running"; fi
   local st="$ENT_STATUS_DIR/status.json"
   if pid_alive "$NESS_HOME/run/entropy-feed.pid" && [ -f "$st" ]; then
     ok "Entropy feeder — PID $(cat "$NESS_HOME/run/entropy-feed.pid"): $(tr -d '\n' < "$st" | cut -c1-160)"
@@ -376,6 +413,9 @@ case "${1:-}" in
   start)   cmd_start ;;
   stop)    cmd_stop ;;
   status)  cmd_status ;;
+  start-floor) start_floor ;;     # these two for ./assemble.sh, which proves what lies between
+  start-suite) start_suite ;;
+  rpc-port) echo "$RPC_PORT" ;;
   # up: start whatever installed fine even if something else did not (Emercoin first, always)
   up)      rc=0; cmd_install || rc=1; cmd_start || rc=1; exit $rc ;;
   *) echo "usage: $0 install | start | stop | status | up"; exit 2 ;;

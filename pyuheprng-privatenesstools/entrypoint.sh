@@ -8,7 +8,7 @@ echo "=========================================="
 echo " nessentropy — UHE-PRNG (GRC) + RC4OK (Emercoin)"
 echo " PyUHEPRNG       ${PYUHEPRNG_REF:-?}"
 echo " PrivatenessTools ${PRIVATENESSTOOLS_REF:-?}"
-echo " Emercoin Core   ${EMERCOIN_HOST:-127.0.0.1}:${EMERCOIN_PORT:?EMERCOIN_PORT must be set (lib/ports.sh)} (cookie ${EMERCOIN_COOKIE_FILE:-/data/.cookie})"
+echo " Emercoin Core   ${EMERCOIN_HOST:-127.0.0.1}:${EMERCOIN_PORT:?EMERCOIN_PORT must be set (lib/ports.sh)} (chain-gate, reading only)"
 echo "=========================================="
 
 if ! python3 /app/privatenesstools/ness_entropy.py check; then

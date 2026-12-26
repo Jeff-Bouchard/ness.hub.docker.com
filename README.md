@@ -156,6 +156,15 @@ Inside a container, the wrappers at the root run the tools: `./emercoin-cli`, `.
 - `privateness/ness-node-setup.sh` — the NESS node without containers (below).
 - [onboarding/](onboarding/README.md) and [ageless/](ageless/README.md) — menu items 18 and 17.
 
+## Layer by layer
+
+`./assemble.sh` starts the hub from the floor up and proves each layer before it starts the next: identity (Emercoin,
+signatures, entropy), radio, tunnel, mesh, names, login, trust, services. It stops at the first layer that is not
+proven, and at any container that holds more rights than its short list. `./assemble.sh --check` starts nothing.
+
+`./files.sh` has PrivatenessTools' file commands (`ls`, `upload`, `download`, `mkdir`, `move`, `remove`, `backup`, …).
+Files are sealed on this machine, names included, before a service node gets them.
+
 ## Ports
 
 Every port the hub opens is numbered in **one place**, [`lib/ports.sh`](lib/ports.sh), in the
@@ -170,7 +179,9 @@ free and names whoever holds one; `./resolve_port_conflicts.sh` prints the same 
 | `SUITE_HTTP_PORT` | 46601 | 127.0.0.1, or the LAN IP with `--lan` | NESS Suite web + `/console` (put your HTTPS edge in front) |
 | `SUITE_SMTP_PORT` | 46602 | 127.0.0.1 | TempMail SMTP intake |
 | `EMERCOIN_PORT_P2P` | 46661 | public | Emercoin P2P (emercoind runs with `-port=` this) |
-| `EMERCOIN_PORT_RPC` | 46662 | 127.0.0.1 | Emercoin JSON-RPC (`-rpcport=` this) |
+| `EMERCOIN_PORT_RPC` | 46662 | inside the hub only | Emercoin JSON-RPC (`-rpcport=` this); only the chain gate has its login |
+| `CHAIN_GATE_PORT` | 46663 | inside the hub only | chain gate: public chain data for everything above Emercoin, never the wallet |
+| `EMERDNS_PORT` | 46635 | inside the hub only | Emercoin's own DNS, behind the resolver |
 | `PRIVATENESS_PORT_RPC` | 46660 | 127.0.0.1 | NESS node API: READ, STATUS, TXN (chain + inject; no wallet, no seed) |
 | `PRIVATENESS_PORT_P2P` | 46606 | outgoing | NESS node P2P (`-port=` this; peer exchange off) |
 | `NESS_RELAY_PORT` | 46670 (TCP + UDP) | public, only with `NESS_RELAY=on` | relay where hubs behind home routers meet |
@@ -178,11 +189,10 @@ free and names whoever holds one; `./resolve_port_conflicts.sh` prints the same 
 | `SUITE_MESH_PORT` | 46603 | 127.0.0.1, Skynet | the console over Skywire (owner/guest by Skywire key) |
 | `NESS_WALLET_MESH_PORT` | 46604 | 127.0.0.1, Skynet | the NESS node for Skywire tab wallets (read + inject, `NESS_WALLET_MESH`) |
 | `SSH_GATEWAY_PORT` | 46622 | public | EmerSSH gateway (pubkey only) |
-| `DNS_PORT` | 46653 | public | NVS DNS resolver (UDP + TCP) |
-| `DNS_API_PORT` | 46654 | 127.0.0.1 | DNS API |
+| `DNS_PORT` | 46653 | 127.0.0.1, or the LAN IP with `--lan` | DNS resolver for Emercoin's names (UDP + TCP) |
 | `SKYWIRE_PORT` | 46680 | 127.0.0.1 | Skywire visor UI |
-| `YGGDRASIL_PORT` | 46691 | 127.0.0.1 | Yggdrasil |
-| `I2P_CONSOLE_PORT` | 46657 | 127.0.0.1 | I2P console |
+| `YGGDRASIL_PORT` | 46691 | 127.0.0.1 | Yggdrasil (TLS); joins the peers in `YGGDRASIL_PEERS` |
+| `I2P_CONSOLE_PORT` | 46657 | 127.0.0.1 | I2P console, open it as `http://localhost:46657` |
 | `I2P_HTTP_PROXY` | 46644 | 127.0.0.1 | I2P HTTP proxy |
 | `DOOM_PORT` | 46666/udp | 127.0.0.1 | Chocolate Doom server |
 | `DOOM_WEB_PORT` | 46687 | 127.0.0.1 | DOOM lobby + WebSocket relay |

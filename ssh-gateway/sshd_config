@@ -15,13 +15,14 @@ MACs hmac-sha2-512-etm@openssh.com,hmac-sha2-256-etm@openssh.com
 HostKeyAlgorithms ssh-ed25519
 
 # --- Authentication ---
-PermitRootLogin prohibit-password
+AllowUsers ness
+PermitRootLogin no
 PasswordAuthentication no
-ChallengeResponseAuthentication no
+KbdInteractiveAuthentication no
 KerberosAuthentication no
 GSSAPIAuthentication no
 PubkeyAuthentication yes
-AuthorizedKeysFile /etc/emercoin/emcssh.keys.d/%u .ssh/authorized_keys
+AuthorizedKeysFile /run/sshd/keys/%u
 
 # EmerSSH blockchain PKI
 # Avoids: static key management — keys live on-chain, revoke by updating NVS record
@@ -44,7 +45,6 @@ X11Forwarding no
 PermitTunnel no
 
 # --- Misc hardening ---
-Protocol 2
 PrintMotd no
 PrintLastLog no
 UseDNS no
@@ -54,9 +54,8 @@ Compression no
 StrictModes yes
 
 # --- Logging ---
-# SyslogFacility AUTH so failures appear distinctly in container logs
-SyslogFacility AUTH
-LogLevel VERBOSE
+# Who came from where is written down nowhere
+LogLevel FATAL
 
 # --- Keep alive ---
 ClientAliveInterval 30

@@ -1,62 +1,35 @@
 #!/bin/sh
-set -euo pipefail
+# DNS for this machine: the zones of the record ness:dns-reverse-proxy-config are answered by our own
+# Emercoin node (EmerDNS), everything else goes to the record's default server, over TLS only.
+# The record is data: only "-route .zone=127.0.0.1:…" and "-default address:port" are read from it.
+set -eu
+GATE="http://127.0.0.1:${CHAIN_GATE_PORT:?set by lib/ports.sh}/"
+EMERDNS="127.0.0.1:${EMERDNS_PORT:?set by lib/ports.sh}"
+LISTEN=":${DNS_PORT:?set by lib/ports.sh}"
+KEY="${DNS_NVS_KEY:-ness:dns-reverse-proxy-config}"
 
-EMERCOIN_HOST="${EMERCOIN_HOST:-emercoin-core}"
-EMERCOIN_PORT="${EMERCOIN_PORT:?EMERCOIN_PORT must be set (lib/ports.sh, via docker-compose.yml)}"
-EMERCOIN_USER="${EMERCOIN_USER:-rpcuser}"
-EMERCOIN_PASS="${EMERCOIN_PASS:-rpcpassword}"
-DNS_NVS_KEY="${DNS_NVS_KEY:-ness:dns-reverse-proxy-config}"
-
-rpc_call() {
-  local payload="$1"
-  curl -s --user "$EMERCOIN_USER:$EMERCOIN_PASS" \
-    --data-binary "$payload" \
-    -H 'content-type: text/plain;' \
-    "http://$EMERCOIN_HOST:$EMERCOIN_PORT/"
+record() {
+  curl -s --max-time 20 -H 'Content-Type: application/json' \
+    -d "$(jq -cn --arg k "$KEY" '{method:"name_show",params:[$k],id:1}')" "$GATE" | jq -r '.result.value // empty' 2>/dev/null || true
 }
 
-wait_for_rpc() {
-  echo "[dns-reverse-proxy] Waiting for Emercoin RPC at $EMERCOIN_HOST:$EMERCOIN_PORT..."
-  while true; do
-    if rpc_call '{"jsonrpc":"1.0","id":"ping","method":"getinfo","params":[]}' >/dev/null 2>&1; then
-      echo "[dns-reverse-proxy] Emercoin RPC is available."
-      break
-    fi
-    sleep 5
-  done
+args_of() {   # the record's text on stdin -> safe arguments, one per line
+  sed 's/^DAEMON_ARGS="//; s/"$//; s/\\$//' | tr -s ' \t\r\n' '\n' | awk -v emer="$EMERDNS" -v clear="${DNS_DEFAULT:-}" '
+    prev == "-route" && match($0, /^\.[a-z0-9.-]+=127\.0\.0\.1:[0-9]+$/) { split($0, r, "="); print "-route"; print r[1] "=" emer; zones++ }
+    prev == "-default" && match($0, /^([0-9]+\.){3}[0-9]+:[0-9]+$/) && clear == "" { split($0, d, ":"); print "-default"; print "tls://" d[1] ":853" }
+    { prev = $0 }
+    END { if (clear != "" && clear != "none") { print "-default"; print clear } exit !zones }'
 }
 
-fetch_nvs_config() {
-  echo "[dns-reverse-proxy] Fetching NVS record $DNS_NVS_KEY..."
-  RESPONSE=$(rpc_call "{\"jsonrpc\":\"1.0\",\"id\":\"nvs\",\"method\":\"name_show\",\"params\":[\"$DNS_NVS_KEY\"]}")
-  VALUE=$(printf '%s' "$RESPONSE" | sed -n 's/.*"value"[[:space:]]*:[[:space:]]*"\(.*\)".*/\1/p')
+case "${DNS_DEFAULT:-}" in ''|none|tls://*:*) ;; *) echo "[dns] DNS_DEFAULT must be tls://address:853 or none: ordinary names are never asked in clear" >&2; exit 1 ;; esac
 
-  if [ -z "$VALUE" ]; then
-    echo "[dns-reverse-proxy] ERROR: Could not parse value from NVS response: $RESPONSE" >&2
-    exit 1
-  fi
-
-  # Unescape common JSON sequences
-  VALUE=$(printf '%s' "$VALUE" | sed 's/\\n/\n/g; s/\\"/"/g')
-
-  # The stored value follows the legacy pattern from emercoin-value.py, e.g.:
-  #   DAEMON_ARGS="\n    -default 9.9.9.9:53 \\n    -route .ness=127.0.0.1:5335 \\n+  #   ..."
-  # We need to strip the DAEMON_ARGS=" wrapper and closing quote, drop
-  # line-continuation backslashes, and flatten to a single argv string.
-
-  CLEAN=$(printf '%s\n' "$VALUE" \
-    | sed '1s/^DAEMON_ARGS=\"//; $s/\"$//' \
-    | sed 's/\\$//' )
-
-  ARGS=$(printf '%s\n' "$CLEAN" \
-    | tr '\n' ' ' \
-    | sed 's/[[:space:]][[:space:]]*/ /g; s/^ *//; s/ *$//')
-
-  echo "$ARGS"
-}
-
-wait_for_rpc
-ARGS="$(fetch_nvs_config)"
-
-echo "[dns-reverse-proxy] Starting with args from NVS: $ARGS"
-exec dns-reverse-proxy $ARGS
+said=""
+while :; do
+  if ARGS="$(record | args_of)"; then break; fi
+  [ -n "$said" ] || { echo "[dns] waiting for $KEY from our Emercoin node (a new node reads the chain first)"; said=1; }
+  sleep 15
+done
+# shellcheck disable=SC2086  # every word was checked above
+set -- $ARGS
+echo "[dns] on $LISTEN: $*"
+exec dns-reverse-proxy -address "$LISTEN" "$@"

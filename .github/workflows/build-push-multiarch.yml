@@ -24,6 +24,7 @@ on:
       - 'yggdrasil/**'
       - 'i2p-yggdrasil/**'
       - 'skywire/**'
+      - 'chain-gate/**'
       - 'ssh-gateway/**'
       - 'emcssh/**'
       - 'privateness/**'
@@ -68,6 +69,7 @@ jobs:
           - { image: yggdrasil,                  context: ./yggdrasil,                  dockerfile: ./yggdrasil/Dockerfile }
           - { image: i2p-yggdrasil,              context: ./i2p-yggdrasil,              dockerfile: ./i2p-yggdrasil/Dockerfile }
           - { image: skywire,                    context: ./skywire,                    dockerfile: ./skywire/Dockerfile }
+          - { image: chain-gate,                 context: ./chain-gate,                 dockerfile: ./chain-gate/Dockerfile }
           - { image: ssh-gateway,                context: .,                            dockerfile: ./ssh-gateway/Dockerfile }
           - { image: privateness,                context: ./privateness,                dockerfile: ./privateness/Dockerfile }
           - { image: ness-link,                  context: ./ness-link,                  dockerfile: ./ness-link/Dockerfile }

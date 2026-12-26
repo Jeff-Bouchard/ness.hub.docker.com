@@ -130,6 +130,12 @@ Dans un conteneur, les petits scripts à la racine lancent les outils : `./emerc
 - `privateness/ness-node-setup.sh` — le nœud NESS sans conteneurs (plus bas).
 - [onboarding/](onboarding/README.md) et [ageless/](ageless/README.md) — options 18 et 17 du menu.
 
+## Couche par couche
+
+`./assemble.sh` démarre le hub depuis le socle et prouve chaque couche avant de démarrer la suivante. Il s'arrête à la
+première couche non prouvée, et à tout conteneur qui a plus de droits que sa courte liste. `./assemble.sh --check` ne
+démarre rien. `./files.sh` donne les commandes de fichiers de PrivatenessTools : tout est scellé ici, noms compris.
+
 ## Ports
 
 Chaque port ouvert par le hub est numéroté à **un seul endroit**, [`lib/ports.sh`](lib/ports.sh),
@@ -144,7 +150,8 @@ chaque port est libre et nomme qui l'occupe ; `./resolve_port_conflicts.sh` donn
 | `SUITE_HTTP_PORT` | 46601 | 127.0.0.1, ou l'IP locale avec `--lan` | NESS Suite web + `/console` (mettez votre frontal HTTPS devant) |
 | `SUITE_SMTP_PORT` | 46602 | 127.0.0.1 | Réception SMTP TempMail |
 | `EMERCOIN_PORT_P2P` | 46661 | public | P2P Emercoin (emercoind tourne avec `-port=` ce port) |
-| `EMERCOIN_PORT_RPC` | 46662 | 127.0.0.1 | JSON-RPC Emercoin (`-rpcport=` ce port) |
+| `CHAIN_GATE_PORT` | 46663 | intérieur du hub | guichet : lit la chaîne pour tout le reste, jamais le portefeuille |
+| `EMERCOIN_PORT_RPC` | 46662 | intérieur du hub | JSON-RPC Emercoin (`-rpcport=` ce port) |
 | `PRIVATENESS_PORT_RPC` | 46660 | 127.0.0.1 | API du nœud NESS : READ, STATUS, TXN (chaîne + injection ; ni portefeuille ni graine) |
 | `PRIVATENESS_PORT_P2P` | 46606 | sortant | P2P du nœud NESS (`-port=` ce port ; échange de pairs désactivé) |
 | `NESS_RELAY_PORT` | 46670 (TCP + UDP) | public, seulement avec `NESS_RELAY=on` | relais où se rejoignent les hubs derrière une box |
@@ -152,8 +159,7 @@ chaque port est libre et nomme qui l'occupe ; `./resolve_port_conflicts.sh` donn
 | `SUITE_MESH_PORT` | 46603 | 127.0.0.1, Skynet | la console par Skywire (propriétaire/invité par clé Skywire) |
 | `NESS_WALLET_MESH_PORT` | 46604 | 127.0.0.1, Skynet | le nœud NESS pour les portefeuilles Skywire dans l'onglet (lecture + injection, `NESS_WALLET_MESH`) |
 | `SSH_GATEWAY_PORT` | 46622 | public | Passerelle EmerSSH (clé publique seulement) |
-| `DNS_PORT` | 46653 | public | Résolveur DNS NVS (UDP + TCP) |
-| `DNS_API_PORT` | 46654 | 127.0.0.1 | API DNS |
+| `DNS_PORT` | 46653 | 127.0.0.1, ou l'IP locale avec `--lan` | Résolveur DNS NVS (UDP + TCP) |
 | `SKYWIRE_PORT` | 46680 | 127.0.0.1 | Interface du visor Skywire |
 | `YGGDRASIL_PORT` | 46691 | 127.0.0.1 | Yggdrasil |
 | `I2P_CONSOLE_PORT` | 46657 | 127.0.0.1 | Console I2P |

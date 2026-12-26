@@ -41,6 +41,7 @@ ness_lock() {
 # no uncommitted edits to tracked files, no local commits GitHub lacks. Otherwise it says why and
 # what to type, and deploys what is here. Silent for a plain unzipped folder. Returns 10 when it
 # updated the scripts (the caller restarts itself on the new version).
+# NESS_HUB_BRANCH (environment, then .env) follows another branch until master contains it.
 ness_hub_update() {
   local hub="$1" br behind ahead owner
   [ -d "$hub/.git" ] && command -v git >/dev/null 2>&1 || return 0
@@ -51,12 +52,24 @@ ness_hub_update() {
     G=(sudo -u "$owner" -H git -C "$hub" -c safe.directory="$hub")
   fi
   br="$("${G[@]}" rev-parse --abbrev-ref HEAD 2>/dev/null)" || return 0
+  local want="${NESS_HUB_BRANCH:-}"
+  [ -n "$want" ] || want="$(grep -E '^NESS_HUB_BRANCH=' "$hub/.env" 2>/dev/null | tail -1 | cut -d= -f2- | tr -d "\"' \r")"
+  if [ -n "$want" ] && [ "$want" != master ] && [ "$br" = "$want" ]; then
+    ness_env_set "$hub" NESS_HUB_BRANCH "$want"
+    if timeout 30 "${G[@]}" fetch -q origin master 2>/dev/null && ! "${G[@]}" merge-base --is-ancestor HEAD FETCH_HEAD; then
+      if timeout 30 "${G[@]}" fetch -q origin "$want" 2>/dev/null && [ "$("${G[@]}" rev-list --count HEAD..FETCH_HEAD)" != 0 ]; then
+        if "${G[@]}" merge -q --ff-only FETCH_HEAD 2>/dev/null; then echo "[ness] hub: $want is now $("${G[@]}" log -1 --format='%h %cs')"; return 10; fi
+        echo "[ness] hub: $want has changes of your own: not updated"; return 0
+      fi
+      echo "[ness] hub: $want $("${G[@]}" log -1 --format='%h %cs')"; return 0
+    fi
+  fi
   if ! timeout 30 "${G[@]}" fetch -q origin master 2>/dev/null; then
     echo "[ness] hub: $br $("${G[@]}" log -1 --format='%h %cs' 2>/dev/null) (GitHub not reachable: deploying what is here)"; return 0
   fi
   behind="$("${G[@]}" rev-list --count HEAD..FETCH_HEAD 2>/dev/null || echo 0)"
   ahead="$("${G[@]}" rev-list --count FETCH_HEAD..HEAD 2>/dev/null || echo 0)"
-  local dirty; dirty="$("${G[@]}" status --porcelain --untracked-files=no 2>/dev/null)"
+  local dirty; dirty="$("${G[@]}" -c core.fileMode=false status --porcelain --untracked-files=no 2>/dev/null)"
   if [ "$br" = master ] && [ "$behind" = 0 ]; then
     echo "[ness] hub: master $("${G[@]}" log -1 --format='%h %cs' 2>/dev/null) — same as GitHub"
     [ "$ahead" -gt 0 ] && echo "[ness]   $ahead local commit(s) not on GitHub yet (./push.sh sends them)"

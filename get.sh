@@ -8,6 +8,7 @@
 # question, Enter = all), deploy, test, print the console address. Run it again any time: same thing.
 # Options go after "bash -s --", e.g.  ... | bash -s -- --yes      (fix everything without asking)
 # Another folder:  ... | NESS_HUB_DIR=/opt/ness bash
+# Another branch:  ... | NESS_HUB_BRANCH=<branch> bash      (remembered in .env until master has it all)
 #
 # All of it sits in main(), run on the last line: a download cut halfway runs nothing.
 
@@ -15,6 +16,7 @@ main() {
   set -euo pipefail
   local repo="https://github.com/Jeff-Bouchard/ness.hub.docker.com.git"
   local dir="${NESS_HUB_DIR:-$HOME/ness.hub.docker.com}"
+  local br="${NESS_HUB_BRANCH:-master}"
   local sudo=""; [ "$(id -u)" = 0 ] || sudo="sudo"
 
   if ! command -v git >/dev/null 2>&1; then
@@ -28,12 +30,20 @@ main() {
   fi
 
   if [ -d "$dir/.git" ]; then
-    echo "[ness] hub already here: $dir (deploy-ness.sh brings it to GitHub master)"
+    echo "[ness] hub already here: $dir (deploy-ness.sh brings it to GitHub's $br)"
+    if [ "$br" != master ] && [ "$(git -C "$dir" rev-parse --abbrev-ref HEAD)" != "$br" ]; then
+      # its own scripts may be older than this one: change branch here, and only if nothing of yours is in the way
+      git -C "$dir" fetch -q origin master "$br:refs/remotes/origin/$br" || { echo "[ness] GitHub has no branch $br, or can't be reached"; exit 1; }
+      if [ -n "$(git -C "$dir" -c core.fileMode=false status --porcelain --untracked-files=no)" ] || ! git -C "$dir" merge-base --is-ancestor HEAD "origin/$br"; then
+        echo "[ness] $dir has changes of your own: nothing touched. Use another folder: NESS_HUB_DIR=..."; exit 1
+      fi
+      git -C "$dir" checkout -q -B "$br" "origin/$br"
+    fi
   elif [ -e "$dir" ]; then
     echo "[ness] $dir exists but is not a git clone of the hub: rename it, or choose another folder with NESS_HUB_DIR=..."; exit 1
   else
-    echo "[ness] cloning the hub (master) into $dir"
-    git clone -q --branch master "$repo" "$dir"
+    echo "[ness] cloning the hub ($br) into $dir"
+    git clone -q --branch "$br" "$repo" "$dir"
   fi
 
   # under "curl | bash" this script's stdin is the download: give deploy-ness.sh the keyboard back

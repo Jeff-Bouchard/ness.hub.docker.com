@@ -59,7 +59,7 @@ B=$'\033[1m'
 
 # Service Tiers
 TIER0="lbrtynet"                                                      # Layer-0: network substrate, holds the shared network
-TIER1="emercoin-core ness-suite privateness skywire pyuheprng-privatenesstools ssh-gateway"  # Always run; ness-suite is the trunk
+TIER1="emercoin-core chain-gate ness-suite privateness skywire pyuheprng-privatenesstools ssh-gateway"  # Always run; ness-suite is the trunk
 TIER2="yggdrasil i2p-yggdrasil"                                       # Secondary
 TIER3="dns-reverse-proxy"                                             # Third
 OPTIONAL="doom"                                                       # FOSS multiplayer: Chocolate Doom + Freedoom
@@ -74,6 +74,7 @@ ALL_SVCS="$TIER0 $TIER1 $TIER2 $TIER3 $OPTIONAL"
 native_up() {
     case "$1" in
         emercoin-core) (exec 3<>"/dev/tcp/127.0.0.1/$EMERCOIN_PORT_RPC") >/dev/null 2>&1 ;;
+        chain-gate)    (exec 3<>"/dev/tcp/127.0.0.1/$CHAIN_GATE_PORT") >/dev/null 2>&1 ;;
         ness-suite)    curl -fsS -o /dev/null --max-time 4 "http://$SUITE_BIND_ADDR:$SUITE_HTTP_PORT/console" 2>/dev/null ;;  # the suite itself, not just an open port
         pyuheprng-privatenesstools) [ -f "$NESS_HOME/run/entropy-feed.pid" ] && kill -0 "$(cat "$NESS_HOME/run/entropy-feed.pid")" 2>/dev/null ;;
         skywire)  ness_skywire_running ;;
@@ -85,7 +86,7 @@ native_up() {
 }
 native_note() {  # suffix for the service list in native mode
     case "$1" in
-        emercoin-core|ness-suite|pyuheprng-privatenesstools) ;;
+        emercoin-core|chain-gate|ness-suite|pyuheprng-privatenesstools) ;;
         skywire)   [ -n "$(ness_skywire_bin)" ] || printf ' — not found (./deploy-ness.sh installs it)' ;;
         yggdrasil) command -v yggdrasil >/dev/null 2>&1 || printf ' — not found (native: doc/NATIVE.md)' ;;
         lbrtynet)  ness_lbrty_installed || printf ' — not found (./deploy-ness.sh installs it)' ;;
@@ -269,8 +270,10 @@ apply_firewall_rules() {
         iptables -A "$chain" -p tcp -s "$CONSOLE_TRUST_LAN" --dport "$SUITE_HTTP_PORT" -j ACCEPT
     fi
     iptables -A "$chain" -p tcp --dport "$EMERCOIN_PORT_P2P" -j ACCEPT     # Emercoin P2P
-    iptables -A "$chain" -p udp --dport "$DNS_PORT" -j ACCEPT              # NVS DNS
-    iptables -A "$chain" -p tcp --dport "$DNS_PORT" -j ACCEPT
+    if [ -n "$CONSOLE_TRUST_LAN" ]; then                                    # DNS: your own network only
+        iptables -A "$chain" -p udp -s "$CONSOLE_TRUST_LAN" --dport "$DNS_PORT" -j ACCEPT
+        iptables -A "$chain" -p tcp -s "$CONSOLE_TRUST_LAN" --dport "$DNS_PORT" -j ACCEPT
+    fi
     case "$LINK" in *ness-link*) iptables -A "$chain" -p udp --dport "$NESS_LINK_PORT" -j ACCEPT ;; esac
     case "$LINK" in *ness-relay*)
         iptables -A "$chain" -p tcp --dport "$NESS_RELAY_PORT" -j ACCEPT
@@ -424,6 +427,7 @@ do_start() {
     smart_start emercoin-core "$EMERCOIN_PORT_P2P"
     sleep 3
     
+    smart_start chain-gate
     # Entropy floor: UHE-PRNG + RC4OK, feeds /dev/random only while Emercoin Core answers
     smart_start pyuheprng-privatenesstools
     
@@ -441,7 +445,7 @@ do_start() {
         sleep 2
         COMPOSE_PROFILES=overlay $ENGINE up -d --no-deps i2p-yggdrasil 2>&1 | grep -v "^#" || true
         echo "  → Tier 3: DNS..."
-        smart_start dns-reverse-proxy "$DNS_API_PORT"
+        smart_start dns-reverse-proxy "$DNS_PORT"
         echo "  → Optional: DOOM (FOSS multiplayer)..."
         COMPOSE_PROFILES=doom smart_start doom "${DOOM_WEB_PORT}"
     fi

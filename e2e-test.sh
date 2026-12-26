@@ -22,7 +22,7 @@ skip() { printf '  \033[33mSKIP\033[0m %s\n' "$*"; }
 health() { $R inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$1" 2>/dev/null; }
 
 echo "[e2e] containers"
-svcs="lbrtynet emercoin-core pyuheprng-privatenesstools ness-suite"
+svcs="lbrtynet emercoin-core chain-gate pyuheprng-privatenesstools ness-suite"
 [ "${1:-}" = --all ] && svcs="$($E config --services 2>/dev/null | tr '\n' ' ')"
 for s in $svcs; do
   h="$(health "$s")"
@@ -33,14 +33,14 @@ for s in $svcs; do
   esac
 done
 
-echo "[e2e] Emercoin Core (real RPC, password login from inside the shared network)"
+echo "[e2e] Emercoin Core (through the chain gate, as the layers above ask it)"
 if out="$($R exec ness-suite python -c "
 import base64,json,os,urllib.request
 u='http://127.0.0.1:'+os.environ['EMERCOIN_RPC_URL'].rsplit(':',1)[1]
 r=urllib.request.Request(u,json.dumps({'method':'getnetworkinfo','params':[],'id':1}).encode())
 r.add_header('Authorization','Basic '+base64.b64encode((os.environ['EMERCOIN_RPC_USER']+':'+os.environ['EMERCOIN_RPC_PASS']).encode()).decode())
 print(json.load(urllib.request.urlopen(r,timeout=8))['result']['subversion'])" 2>&1)"; then
-  pass "getnetworkinfo: $out on port $EMERCOIN_PORT_RPC"
+  pass "getnetworkinfo: $out through chain-gate on port $CHAIN_GATE_PORT"
 else fail "Emercoin RPC: $(echo "$out" | tail -1)"; fi
 if (exec 3<>"/dev/tcp/127.0.0.1/$EMERCOIN_PORT_P2P") 2>/dev/null; then
   pass "Emercoin P2P accepts connections on $EMERCOIN_PORT_P2P (published by lbrtynet)"

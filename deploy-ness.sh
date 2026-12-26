@@ -14,6 +14,7 @@
 #   --yes                       fix everything without asking     --no-update   do not pull from GitHub
 #   --fix-only                  steps 1-2 only: update and fix this machine, deploy nothing
 #   --native / --docker         force native / containers (--docker with no Docker: installs it)
+#   --assemble                  layer by layer: prove each one before the next starts (./assemble.sh)
 #   --lan / --loopback          console on the LAN / on this machine only (remembered in .env)
 #   (--doctor is still accepted: it is what every run does now)
 #
@@ -25,7 +26,7 @@ set -uo pipefail
 HUB="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$HUB"
 
-MODE=auto BIND="" DOCTOR_YES=0 UPDATE=1 FIXONLY=0
+MODE=auto BIND="" DOCTOR_YES=0 UPDATE=1 FIXONLY=0 ASSEMBLE=0
 for a in "$@"; do
   case "$a" in
     --lan) BIND=lan ;;
@@ -35,8 +36,9 @@ for a in "$@"; do
     -y|--yes) DOCTOR_YES=1 ;;
     --no-update) UPDATE=0 ;;
     --fix-only) FIXONLY=1 ;;
-    -h|--help) sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
-    *) echo "usage: $0 [--yes] [--no-update] [--fix-only] [--native | --docker] [--lan | --loopback]"; exit 2 ;;
+    --assemble) ASSEMBLE=1 ;;
+    -h|--help) sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) echo "usage: $0 [--yes] [--no-update] [--fix-only] [--assemble] [--native | --docker] [--lan | --loopback]"; exit 2 ;;
   esac
 done
 
@@ -74,7 +76,7 @@ finale() {
 . "$HUB/lib/doctor.sh" || die "lib/doctor.sh missing — is this the whole hub?"
 
 if [ "$UPDATE" = 1 ] && [ -z "${NESS_HUB_UPDATED:-}" ]; then
-  step 1 "updating the hub from GitHub (master)"
+  step 1 "updating the hub from GitHub"
   ness_hub_update "$HUB"
   if [ $? = 10 ]; then ness_fix_files "$HUB"; export NESS_HUB_UPDATED=1; exec bash "$HUB/deploy-ness.sh" "$@"; fi
 fi
@@ -117,7 +119,9 @@ why_no_engine() {
 native() {
   say "deploying natively (no containers) with ./ness-native.sh"
   ness_ports_load "$HUB" || die "fix the ports above in .env, then rerun"
-  bash "$HUB/ness-native.sh" up; local rc=$?
+  local rc=0
+  if [ "$ASSEMBLE" = 1 ]; then bash "$HUB/ness-native.sh" install && ASSEMBLE_NATIVE=1 bash "$HUB/assemble.sh" || rc=1
+  else bash "$HUB/ness-native.sh" up || rc=$?; fi
   step 4 "checking what runs"
   bash "$HUB/ness-native.sh" status
   ness_bind_load "$HUB" >/dev/null 2>&1
@@ -125,7 +129,7 @@ native() {
   exit "$rc"
 }
 
-CORE=(lbrtynet emercoin-core pyuheprng-privatenesstools ness-suite)
+CORE=(lbrtynet emercoin-core chain-gate pyuheprng-privatenesstools ness-suite)
 
 containers() {
   ness_secrets_load "$HUB" || die "could not prepare the RPC secrets in .env"
@@ -137,6 +141,11 @@ containers() {
     die "a port could not be freed or moved (above); nothing deployed"
   fi
   ness_ports_load "$HUB" >/dev/null 2>&1   # pick up any port that moved
+  if [ "$ASSEMBLE" = 1 ]; then
+    say "images are built on this machine, layer by layer (first time: several minutes; 32-bit ARM: hours)"
+    COMPOSE="$E" ENGINE="$RT" bash "$HUB/assemble.sh" || exit 1
+    finale; exit 0
+  fi
   say "deploying with $E: ${CORE[*]}"
   say "images are built on this machine from the hub's Dockerfiles (first time: several minutes;"
   say "  32-bit ARM builds Emercoin from source — hours on a Pi 3B)"

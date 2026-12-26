@@ -1,34 +1,12 @@
-FROM debian:bullseye-slim
-
-ARG TARGETPLATFORM
-
-RUN apt-get update && apt-get install -y \
-    wget \
-    ca-certificates \
-    apt-utils \
-    i2pd \
-    curl \
-    iproute2 \
-    iptables \
-    tar \
-    && rm -rf /var/lib/apt/lists/*
-
-# Install Yggdrasil from vendored tarball
-WORKDIR /tmp
-RUN set -e; \
-    curl -fsSL "https://github.com/yggdrasil-network/yggdrasil-go/releases/download/v0.5.12/yggdrasil-0.5.12-vendored.tar.gz" -o yggdrasil.tar.gz; \
-    tar -xzf yggdrasil.tar.gz -C /usr/local/bin; \
-    rm yggdrasil.tar.gz
-
-WORKDIR /
-
-EXPOSE 7657 4444 6668 9001 9002
-
+# I2P (i2pd, Debian's signed package) with Yggdrasil as its only way out: the yggdrasil container's
+# interface is in the same network. No second Yggdrasil in here, no rights, no root.
+FROM debian:12-slim
+RUN apt-get update && apt-get install -y --no-install-recommends i2pd ca-certificates curl \
+    && rm -rf /var/lib/apt/lists/* \
+    && mkdir -p /var/lib/i2p && chown i2pd:i2pd /var/lib/i2p
 COPY entrypoint.sh /entrypoint.sh
-RUN chmod +x /entrypoint.sh
-
-# Enable IPv6 and TUN device support
-RUN mkdir -p /dev/net && \
-    echo "net.ipv6.conf.all.forwarding=1" >> /etc/sysctl.conf
-
+RUN chmod 755 /entrypoint.sh
+USER i2pd
+VOLUME /var/lib/i2p
+EXPOSE 7657 4444
 ENTRYPOINT ["/entrypoint.sh"]

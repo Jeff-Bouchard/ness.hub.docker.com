@@ -2,7 +2,7 @@ FROM docker.io/debian:12-slim
 
 # --- Build dependencies ---
 RUN apt-get update && apt-get install --yes --no-install-recommends \
-    gcc make git \
+    gcc libc6-dev make git \
     libcurl4-openssl-dev \
     libjansson-dev \
     openssh-server \
@@ -17,29 +17,27 @@ RUN git init -q /build/emcssh \
     && git -C /build/emcssh fetch -q --depth 1 https://github.com/emercoin/emcssh "$EMCSSH_COMMIT" \
     && git -C /build/emcssh -c advice.detachedHead=false checkout -q FETCH_HEAD \
     && test "$(git -C /build/emcssh rev-parse HEAD)" = "$EMCSSH_COMMIT" \
+    && sed -i 's|^  curl_easy_setopt(curl, CURLOPT_URL, g_emcurl);|&\n  curl_easy_setopt(curl, CURLOPT_UNIX_SOCKET_PATH, "/run/chain-gate/gate.sock");|' /build/emcssh/source/reqemc.c \
+    && grep -q CURLOPT_UNIX_SOCKET_PATH /build/emcssh/source/reqemc.c \
     && make -C /build/emcssh/source \
     && install -s -m 755 /build/emcssh/source/emcssh /usr/sbin/emcssh \
     && rm -rf /build
 
 # Strip build deps, keep runtime libs
-RUN apt-get purge --yes gcc make git libcurl4-openssl-dev libjansson-dev \
+RUN apt-get purge --yes gcc libc6-dev make git libcurl4-openssl-dev libjansson-dev \
     && apt-get install --yes --no-install-recommends \
        libcurl4 libjansson4 \
     && apt-get autoremove --yes \
     && rm -rf /var/lib/apt/lists/*
 
-# --- emcssh config ---
-# emcurl points to emercoin-core on localhost (same network namespace, held by lbrtynet)
-# RPC credentials injected at runtime via environment
-RUN mkdir -p /etc/emercoin /etc/emercoin/emcssh.keys.d
+# --- emcssh config: no secret in it, Emercoin is asked through chain-gate's file ---
+RUN mkdir -p /etc/emercoin /run/chain-gate
 COPY ssh-gateway/emcssh.conf /etc/emercoin/emcssh.conf
-RUN chmod 600 /etc/emercoin/emcssh.conf
+RUN chmod 644 /etc/emercoin/emcssh.conf
 
-# --- sshd setup ---
-RUN mkdir -p /var/run/sshd /root/.ssh \
-    && chmod 700 /root/.ssh
-
-COPY ssh-gateway/sshd_config /etc/ssh/sshd_config
+# --- sshd setup: one user without rights. The config lives outside /etc/ssh, which is a volume (host key) ---
+RUN rm -f /etc/ssh/ssh_host_* && useradd -m -s /bin/bash ness && passwd -d ness >/dev/null && usermod -p '*' ness
+COPY ssh-gateway/sshd_config /usr/local/etc/sshd_config
 
 # --- entrypoint ---
 COPY ssh-gateway/entrypoint.sh /entrypoint.sh

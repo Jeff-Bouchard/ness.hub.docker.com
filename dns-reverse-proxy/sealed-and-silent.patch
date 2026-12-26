@@ -1,0 +1,102 @@
+diff --git a/dns_reverse_proxy.go b/dns_reverse_proxy.go
+index 88d2f90..336e7d9 100644
+--- a/dns_reverse_proxy.go
++++ b/dns_reverse_proxy.go
+@@ -22,6 +22,7 @@ queries for domains where a route has not been given.
+ package main
+ 
+ import (
++	"crypto/tls"
+ 	"flag"
+ 	"fmt"
+ 	"log"
+@@ -40,26 +41,6 @@ import (
+ 
+ type flagStringList []string
+ 
+-type pdnsLog struct {
+-	timestamp, dnsClient, dnsServer, rrClass, query, queryType, answer, ttl, count string
+-}
+-
+-// passivedns style log
+-// https://github.com/gamelinux/passivedns
+-// timestamp||dns-client||dns-server||RR class||Query||Query Type||Answer||TTL||Count
+-// 1322849924.408856||10.1.1.1||8.8.8.8||IN||upload.youtube.com.||A||74.125.43.117||46587||5
+-func (p *pdnsLog) String() string {
+-	return p.timestamp +
+-		"||" + p.dnsClient +
+-		"||" + p.dnsServer +
+-		"||" + p.rrClass +
+-		"||" + p.query +
+-		"||" + p.queryType +
+-		"||" + p.answer +
+-		"||" + p.ttl +
+-		"||" + p.count
+-}
+-
+ func (i *flagStringList) String() string {
+ 	return fmt.Sprint(*i)
+ }
+@@ -310,7 +291,27 @@ func proxy(addr string, w dns.ResponseWriter, req *dns.Msg) {
+ 		return
+ 	}
+ 	var resp *dns.Msg
+-	if strings.HasPrefix(addr, "https://") {
++	if strings.HasPrefix(addr, "tls://") {
++		// DNS over TLS; the certificate must be the server's own
++		host, _, err := net.SplitHostPort(strings.TrimPrefix(addr, "tls://"))
++		if err != nil {
++			dns.HandleFailed(w, req)
++			return
++		}
++		c := &dns.Client{Net: "tcp-tls", TLSConfig: &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12}}
++		resp, _, err = c.Exchange(req, strings.TrimPrefix(addr, "tls://"))
++		if err != nil {
++			dns.HandleFailed(w, req)
++			return
++		}
++		if transport == "udp" {
++			size := dns.MinMsgSize
++			if o := req.IsEdns0(); o != nil {
++				size = int(o.UDPSize())
++			}
++			resp.Truncate(size)
++		}
++	} else if strings.HasPrefix(addr, "https://") {
+ 		addr = strings.Replace(addr, "https://", "", 1)
+ 		resp = lookupDoH(addr, w, req)
+ 	} else {
+@@ -325,33 +326,4 @@ func proxy(addr string, w dns.ResponseWriter, req *dns.Msg) {
+ 	}
+ 
+ 	w.WriteMsg(resp)
+-
+-	go func() {
+-		p := pdnsLog{
+-			dnsClient: w.RemoteAddr().String(),
+-			timestamp: fmt.Sprintf("%f", float64(time.Now().UnixMicro())/float64(1e6)),
+-			dnsServer: addr,
+-			count:     "1",
+-		}
+-		for _, r := range resp.Answer {
+-			p.ttl = fmt.Sprintf("%d", r.Header().Ttl)
+-			p.rrClass = dns.Class(r.Header().Class).String()
+-
+-			if rec, ok := r.(*dns.A); ok {
+-				p.query = rec.Hdr.Name
+-				p.queryType = dns.Type(rec.Hdr.Rrtype).String()
+-				p.answer = rec.A.String()
+-			} else if rec, ok := r.(*dns.AAAA); ok {
+-				p.queryType = dns.Type(rec.Hdr.Rrtype).String()
+-				p.query = rec.Hdr.Name
+-				p.answer = rec.AAAA.String()
+-			} else if rec, ok := r.(*dns.CNAME); ok {
+-				p.queryType = dns.Type(rec.Hdr.Rrtype).String()
+-				p.query = rec.Hdr.Name
+-				p.answer = rec.Target
+-			}
+-
+-			fmt.Println(p.String())
+-		}
+-	}()
+ }

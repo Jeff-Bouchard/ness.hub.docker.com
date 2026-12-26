@@ -54,11 +54,11 @@ endroit** : [`lib/ports.sh`](lib/ports.sh).
 | `SUITE_HTTP_PORT` | 46601 | 127.0.0.1 | NESS Suite web + `/console` |
 | `SUITE_SMTP_PORT` | 46602 | 127.0.0.1 | Réception SMTP TempMail |
 | `EMERCOIN_PORT_P2P` | 46661 | public | P2P Emercoin |
-| `EMERCOIN_PORT_RPC` | 46662 | 127.0.0.1 | JSON-RPC Emercoin |
+| `CHAIN_GATE_PORT` | 46663 | intérieur du hub | guichet : lit la chaîne pour tout le reste, jamais le portefeuille |
+| `EMERCOIN_PORT_RPC` | 46662 | intérieur du hub | JSON-RPC Emercoin |
 | `PRIVATENESS_PORT_RPC` | 46660 | 127.0.0.1 | JSON-RPC NESS |
 | `SSH_GATEWAY_PORT` | 46622 | public | Passerelle EmerSSH |
-| `DNS_PORT` | 46653 | public | Résolveur DNS NVS (UDP + TCP) |
-| `DNS_API_PORT` | 46654 | 127.0.0.1 | API DNS |
+| `DNS_PORT` | 46653 | 127.0.0.1, ou l'IP locale avec `--lan` | Résolveur DNS NVS (UDP + TCP) |
 | `SKYWIRE_PORT` | 46680 | 127.0.0.1 | Interface du visor Skywire |
 | `YGGDRASIL_PORT` | 46691 | 127.0.0.1 | Yggdrasil |
 | `I2P_CONSOLE_PORT` | 46657 | 127.0.0.1 | Console I2P |

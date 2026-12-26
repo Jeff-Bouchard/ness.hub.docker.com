@@ -28,8 +28,6 @@ ENV PYUHEPRNG_REF=${PYUHEPRNG_REF} \
     PRIVATENESSTOOLS_REF=${PRIVATENESSTOOLS_REF} \
     PYTHONDONTWRITEBYTECODE=1 \
     EMERCOIN_HOST=127.0.0.1 \
-    EMERCOIN_PORT=6662 \
-    EMERCOIN_COOKIE_FILE=/data/.cookie \
     ENTROPY_INTERVAL=10 \
     ENTROPY_SEED_BYTES=64 \
     ENTROPY_ROUNDS=8 \
@@ -43,14 +41,15 @@ COPY --from=sources /src/privatenesstools /app/privatenesstools
 COPY nessentropy/ /app/privatenesstools/nessentropy/
 COPY nessentropy/ /app/pyuheprng/nessentropy/
 COPY ness_entropy.py /app/privatenesstools/ness_entropy.py
-COPY privatenesstools-entropy.patch /tmp/privatenesstools-entropy.patch
+COPY privatenesstools-entropy.patch privatenesstools-files.patch /tmp/
 
 RUN --mount=type=secret,id=ca,required=false \
     set -e; [ -f /run/secrets/ca ] && export PIP_CERT=/run/secrets/ca; \
     apt-get update && apt-get install -y --no-install-recommends patch \
     && rm -rf /var/lib/apt/lists/*; \
     cd /app/privatenesstools && patch -p1 --forward < /tmp/privatenesstools-entropy.patch; \
-    rm /tmp/privatenesstools-entropy.patch; \
+    patch -p1 --forward < /tmp/privatenesstools-files.patch; \
+    rm /tmp/privatenesstools-*.patch; \
     cp /app/privatenesstools/NessKeys/Prng.py /app/pyuheprng/lib/prng.py; \
     pip install --no-cache-dir -r /app/privatenesstools/requirements.txt; \
     python3 /app/privatenesstools/ness_entropy.py check; \

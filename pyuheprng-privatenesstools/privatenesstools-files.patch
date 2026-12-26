@@ -1,0 +1,2422 @@
+diff --git a/NessKeys/BlockCryptor.py b/NessKeys/BlockCryptor.py
+index ac6b948..94bae5b 100644
+--- a/NessKeys/BlockCryptor.py
++++ b/NessKeys/BlockCryptor.py
+@@ -1,99 +1,70 @@
++import math
++import os
++import re
++
+ import NessKeys.interfaces.Cryptor as Cryptor
+ from NessKeys.interfaces.output import output as ioutput
+-import os, math
+-import time
++from NessKeys.Sealed import seal, unseal, write_whole, is_sealed, PLAIN, Broken
+ 
+ from framework.GLOBAL import GLOBAL
+ 
++
+ class BlockCryptor:
+-    def __init__(self, cryptor: Cryptor, key: bytes, output: ioutput, block_size = 1048576):
++    """Files. New ones are sealed (Sealed.py). The cipher and its short key only open old ones."""
++
++    def __init__(self, cryptor: Cryptor, secret: bytes, output: ioutput, block_size = 1048576):
+         self.block_size = block_size
+         self.cryptor = cryptor
+         self.output = output
+-        self.key = key
+-
+-    def encrypt(self, filename_in: str, filename_out: str):
+-        filesize = os.path.getsize(filename_in)
+-        rbc = self.block_size - self.cryptor.getBlockAddition()
+-        blocks = math.ceil(filesize / rbc)
+-        
+-        f_in = open(filename_in, "rb")
+-        f_out = open(filename_out, "ab")
+-
+-        filesize = os.path.getsize(filename_out)
+-        blocks_start = math.ceil(filesize / self.block_size)
++        self.secret = secret
+ 
+-        f_in.seek(rbc * blocks_start)
++    def __tick(self, filename: str, what: str):
++        blocks = max(1, math.ceil(os.path.getsize(filename) / PLAIN))
+ 
+-        for i in range(blocks_start, blocks):
++        def tick(done: int):
+             if GLOBAL.halt:
+-                f_in.close()
+-                f_out.close()
+-                print("* Encryption stopped *")
+-                if GLOBAL.fn_halt:
+-                    GLOBAL.fn_halt()
++                print("* {} stopped *".format(what))
++                GLOBAL.fn_halt()
+                 exit()
+-
+-            if GLOBAL.fn_paused and GLOBAL.fn_paused():
+-                f_in.close()
+-                f_out.close()
+-                print("* Encryption paused *")
++            if GLOBAL.fn_paused():
++                print("* {} paused *".format(what))
+                 exit()
++            GLOBAL.fn_progress(min(100, round(done * 100 / blocks)))
+ 
+-            block = f_in.read(rbc)
+-            encrypted_block = self.cryptor.encrypt(block, self.key)
+-            f_out.write(encrypted_block)
+-
+-            if i > 0:
+-                GLOBAL.fn_progress(round(i*100/blocks))
+-
+-            # time.sleep(1)
++        return tick
+ 
+-        f_in.close()
+-        f_out.close()
+-
+-        if GLOBAL.fn_progress:
+-            GLOBAL.fn_progress(100)
++    def encrypt(self, filename_in: str, filename_out: str):
++        with open(filename_in, "rb") as f_in:
++            write_whole(filename_out, lambda f_out: seal(f_in, f_out, self.secret, self.__tick(filename_in, "Encryption"), os.path.basename(filename_out)))
+ 
++    def check(self, filename: str):
++        """Opens the whole file again without keeping anything. Raises Broken."""
++        with open(filename, "rb") as f_in:
++            unseal(f_in, None, self.secret, name=os.path.basename(filename))
+ 
+     def decrypt(self, filename_in: str, filename_out: str):
+-        filesize = os.path.getsize(filename_in)
+-        blocks = math.ceil(filesize / self.block_size)
+-        
+-        f_in = open(filename_in, "rb")
+-        f_out = open(filename_out, "ab")
+-
+-        filesize = os.path.getsize(filename_out)
+-        rbc = self.block_size - self.cryptor.getBlockAddition()
+-        blocks_start = math.ceil(filesize / rbc)
+-
+-        f_in.seek(self.block_size * blocks_start)
+-
+-        for i in range(blocks_start, blocks):
+-            if GLOBAL.halt:
+-                f_in.close()
+-                f_out.close()
+-                print("* Decryption stopped *")
+-                if GLOBAL.fn_halt:
+-                    GLOBAL.fn_halt()
+-                exit()
+-
+-            if GLOBAL.fn_paused and GLOBAL.fn_paused():
+-                f_in.close()
+-                f_out.close()
+-                print("* Decryption paused *")
+-                exit()
+-
++        with open(filename_in, "rb") as f_in:
++            sealed = is_sealed(f_in.read(8))
++            # Only a file an older version named (abcd.12) may be in the old format. A node can't choose it.
++            if not sealed and not re.fullmatch(r"[a-z]{4}\.\d\d", os.path.basename(filename_in)):
++                raise Broken("not a sealed file")
++            f_in.seek(0)
++            tick = self.__tick(filename_in, "Decryption")
++            write_whole(filename_out, lambda f_out:
++                unseal(f_in, f_out, self.secret, tick, os.path.basename(filename_in)) if sealed else self.__old(f_in, f_out, tick))
++
++        if not sealed:
++            self.output.line("")
++            self.output.line("This file comes from an older version, which could not tell whether a file was altered.")
++            self.output.line("Look at it, then upload it again.")
++
++    def __old(self, f_in, f_out, tick):
++        key = self.secret[:self.cryptor.getBlockSize()]
++        done = 0
++        while True:
+             block = f_in.read(self.block_size)
+-            decrypted_block = self.cryptor.decrypt(block, self.key)
+-            f_out.write(decrypted_block)
+-            if GLOBAL.fn_progress and i > 0:
+-                GLOBAL.fn_progress(round(i*100/blocks))
+-
+-            # time.sleep(1)
+-
+-        f_in.close()
+-        f_out.close()
+-
+-        if GLOBAL.fn_progress:
+-            GLOBAL.fn_progress(100)
+\ No newline at end of file
++            if not block:
++                return
++            f_out.write(self.cryptor.decrypt(block, key))
++            done += 1
++            tick(done)
+diff --git a/NessKeys/FileManager.py b/NessKeys/FileManager.py
+index b03d7a1..e31a3b5 100644
+--- a/NessKeys/FileManager.py
++++ b/NessKeys/FileManager.py
+@@ -1,3 +1,4 @@
++from NessKeys.exceptions.NodeError import NodeError
+ from NessKeys.KeyManager import KeyManager
+ import NessKeys.Prng as prng
+ 
+@@ -10,6 +11,7 @@ from NessKeys.exceptions.NodeNotFound import NodeNotFound
+ from NessKeys.exceptions.NodeNotSelected import NodeNotSelected
+ from NessKeys.exceptions.FileNotExist import FileNotExist
+ from NessKeys.exceptions.DirectoryNotEmpty import DirectoryNotEmpty
++from NessKeys.exceptions.DirNotExist import DirNotExist
+ 
+ from base64 import b64encode
+ from base64 import b64decode
+@@ -76,7 +78,7 @@ class FileManager:
+             if cipher == 'salsa20':
+                 key = generator.string(32)
+             elif cipher == 'aes':
+-                key = generator.string(16)
++                key = generator.string(32)
+ 
+             for i in range (1, entropy):
+                 rand = ''
+@@ -117,6 +119,14 @@ class FileManager:
+ 
+             print(t)
+ 
++            clear = [name for name in self.FilesService.readable()]
++
++            if clear:
++                print("")
++                print("\033[1;31m !!! READABLE on the node, name and content: {} \033[0m".format(', '.join(clear)))
++                print(" An older version sent these in clear. Get them (./download), remove them (./remove),")
++                print(" then upload them again: they are always sealed now.")
++
+     def raw(self):
+         if not self.NodesService.joined(self.current_node_name):
+             raise NodeNotSelected(self.current_node_name)
+@@ -166,7 +176,10 @@ class FileManager:
+         dir = self.KeyManager.getDirectory(directory)
+ 
+         if dir == False:
+-            raise DirectoryNotEmpty(dir['name'])
++            raise DirNotExist(directory)
++
++        if self.KeyManager.isFile(ID) and self.KeyManager.getFile(ID) == False:
++            raise FileNotExist(ID)
+ 
+         if self.NodesService.joined(self.current_node_name):
+             if self.KeyManager.isFile(ID):
+@@ -193,15 +206,24 @@ class FileManager:
+             t.align = 'l'
+             print(t)
+         else:
+-            print("File {} does not exist".format(shadowname))
++            raise FileNotExist(shadowname)
+ 
+     def remove(self, file_shadowname: str):
+         if self.NodesService.joined(self.current_node_name):
+-            self.FilesService.remove(file_shadowname)
++            if not self.FilesService.remove(file_shadowname):
++                raise FileNotExist(file_shadowname)
++
+             self.KeyManager.removeFile(file_shadowname)
+ 
++            for folder in ('_enc', '_dec'):
++                left = os.path.join(os.getcwd(), folder, os.path.basename(file_shadowname))
++                if os.path.exists(left):
++                    os.remove(left)
++        else:
++            raise NodeNotSelected(self.current_node_name)
++
+     def removeLocal(self, file_shadowname: str):
+-        if self.NodesService.joined(km.getCurrentNodeName()):
++        if self.NodesService.joined(self.current_node_name):
+             if self.KeyManager.getFile(file_shadowname) == False:
+                 raise FileNotExist(file_shadowname)
+             
+@@ -266,7 +288,7 @@ class FileManager:
+             t.align = 'r'
+             t.add_row(["Total", humanize.naturalsize(quota['total'])])
+             t.add_row(["Used", humanize.naturalsize(quota['used'])])
+-            t.add_row(["Percentage", "{} %".format( round(quota['used'] * 100 / quota['total']) )])
++            t.add_row(["Percentage", "{} %".format( round(quota['used'] * 100 / max(1, quota['total'])) )])
+             t.add_row(["Free", humanize.naturalsize(quota['free'])])
+ 
+             print(t)
+@@ -276,41 +298,6 @@ class FileManager:
+     def tree(self):
+         return self.KeyManager.tree()
+ 
+-    def upload(self, filepath: str):
+-        node_name = self.KeyManager.getCurrentNodeName()
+-
+-        if not os.path.exists(filepath):
+-            raise FileNotExist(filepath)
+-
+-        if not self.NodesService.joined(node_name):
+-            raise NodeNotSelected(node_name)
+-        
+-        shadowname = os.path.basename(filepath)
+-
+-        def ex_progress(km, shadowname):
+-            return lambda progress : km.setFileProgress(shadowname, progress)
+-
+-        GLOBAL.fn_progress = ex_progress(self.KeyManager, shadowname)
+-
+-        def ex_halt(km, shadowname):
+-            return lambda : km.setFilePaused(shadowname)
+-
+-        GLOBAL.fn_halt = ex_halt(self.KeyManager, shadowname)
+-
+-        def is_paused(km, shadowname):
+-            def ret():
+-                return km.isFilePaused(shadowname)
+-
+-            return ret
+-
+-        GLOBAL.fn_paused = is_paused(self.KeyManager, shadowname)
+-
+-        self.KeyManager.addFile(filepath, 'u', self.KeyManager.getCurrentDir(), shadowname)
+-        self.FilesService.upload(filepath, shadowname)
+-        self.KeyManager.setFileStatus(shadowname, 'n')
+-
+-        return shadowname
+-
+     def download(self, shadowname: str, path: str = ""):
+         node_name = self.KeyManager.getCurrentNodeName()
+ 
+@@ -362,9 +349,8 @@ class FileManager:
+         if not self.NodesService.joined(node_name):
+             raise NodeNotSelected(node_name)
+ 
+-        filename = os.path.basename(filepath)
+-
+-        shadowname = self.KeyManager.findEncUplFile(filename)
++        filepath = os.path.abspath(filepath)
++        shadowname = self.KeyManager.findEncUplFile(filepath)
+ 
+         if shadowname == False:
+             shadowname = self.KeyManager.addFile(filepath, 'e', self.KeyManager.getCurrentDir())
+@@ -388,9 +374,9 @@ class FileManager:
+         GLOBAL.fn_paused = is_paused(self.KeyManager, shadowname)
+ 
+         self.KeyManager.setFileStatus(shadowname, 'e')
+-        encpath = self.FilesService.encrypt(filepath, shadowname)
++        encpath, fresh = self.FilesService.encrypt(filepath, shadowname)
+         self.KeyManager.setFileStatus(shadowname, 'u')
+-        self.FilesService.upload(encpath, shadowname)
++        self.FilesService.upload(encpath, shadowname, fresh)
+         self.KeyManager.setFileStatus(shadowname, 'n')
+         os.remove(encpath)
+ 
+@@ -402,17 +388,17 @@ class FileManager:
+     def runJob(self, shadowname: str):
+         file = self.KeyManager.getFile(shadowname)
+ 
+-        if file['status'] == 'u' :
+-            if shadowname == file['filename']:
+-                self.upload(file['filepath'])
+-            else:
+-                self.UploadEncrypt(file['filepath'])
+-        elif file['status'] == 'e':
++        if file == False:
++            raise FileNotExist(shadowname)
++
++        self.KeyManager.setFileRun(shadowname)
++
++        if file['status'] in ('u', 'e'):
+             self.UploadEncrypt(file['filepath'])
+         elif file['status'] in ('w','d'):
+             self.download(shadowname)
+ 
+-        print("*** Job on file {} is paused".format(shadowname))
++        print("*** Job on file {} is done".format(shadowname))
+ 
+     def filesKeyExist(self):
+         files_key_shadowname = self.KeyManager.getBackupKey().getFilesShadowname()
+@@ -515,6 +501,9 @@ class FileManager:
+         self.KeyManager.initMyNodes()
+ 
+         if self.current_node_name:
++            if not self.KeyManager.getBackupKey():
++                raise NodeError("no backup key yet. It seals the list of your files. RUN ./keygen backup 5, and write the seed down")
++
+             self.initDirectoriesAndFilesKey()
+ 
+     def saveKeys(self):
+diff --git a/NessKeys/KeyManager.py b/NessKeys/KeyManager.py
+index bd9fa90..c7c757f 100644
+--- a/NessKeys/KeyManager.py
++++ b/NessKeys/KeyManager.py
+@@ -1,6 +1,7 @@
+ import math
+ import hashlib
+ import random
++import secrets
+ import time
+ import os
+ import glob
+@@ -80,7 +81,8 @@ class KeyManager:
+         self.directory = str(Path.home()) + "/.privateness-keys"
+ 
+         if not os.path.exists(self.directory):
+-            os.mkdir(self.directory)
++            os.mkdir(self.directory, 0o700)
++        os.chmod(self.directory, 0o700)
+ 
+         keys = glob.glob(self.directory + '/*.json')
+ 
+@@ -130,7 +132,7 @@ class KeyManager:
+         if keydata != False:
+             userskey.load(keydata)
+ 
+-        if userskey.findUser(username) != False:
++        if keydata != False and userskey.findUser(username) != False:
+             raise UserExist(username)
+ 
+         key_pair = self.__keypair(entropy)
+@@ -190,6 +192,9 @@ class KeyManager:
+ 
+         keydata = self.__storage.restore(filename)
+ 
++        if keydata == False:
++            raise NodeNotSelected('')
++
+         myNodesKey.load(keydata)
+ 
+         node_url = myNodesKey.getCurrentNodeUrl()
+@@ -341,8 +346,8 @@ class KeyManager:
+ 
+     def unpack(self, data: str, key: str):
+         cryptor = CryptorMaker.make('aes')
+-        tcr = TextCryptor(cryptor, bytes(key, 'utf-8') [:cryptor.getBlockSize()])
+-        return tcr.decrypt(bytes(data))
++        tcr = TextCryptor(cryptor, bytes(key, 'utf-8'))
++        return tcr.decrypt(bytes(data)).decode('utf-8')
+ 
+     def unpackKeysPassword(self, filename: str, password: str = 'qwerty123', dir = ""):
+         cryptor = CryptorMaker.make('salsa20')
+@@ -402,7 +407,7 @@ class KeyManager:
+         cipher = EncryptedKey.getCipher()
+ 
+         cryptor = CryptorMaker.make(cipher)
+-        pc = TextCryptor(cryptor, key [:cryptor.getBlockSize()])
++        pc = TextCryptor(cryptor, key)
+ 
+         try:
+             i = 0
+@@ -427,7 +432,7 @@ class KeyManager:
+ 
+     def packKeysKey(self, keysFiles: list, cipher: str, key: bytes) -> Encrypted:
+         cryptor = CryptorMaker.make(cipher)
+-        pc = TextCryptor(cryptor, key [:cryptor.getBlockSize()])
++        pc = TextCryptor(cryptor, key)
+         keys = []
+         crc = []
+ 
+@@ -550,6 +555,9 @@ class KeyManager:
+         return self.fileExists(Nodes.filename())
+ 
+     def getNodesKey(self):
++        if not self.hasNodesList():
++            return Nodes()
++
+         nodedata = self.__storage.restore(self.fileName(Nodes.filename()))
+         nodes = Nodes()
+         nodes.load(nodedata)
+@@ -582,6 +590,19 @@ class KeyManager:
+         self.__storage.save(key.compile(), self.fileName(BlockchainRpcKey.filename()))
+ 
+     def getBlockchainSettings(self) -> dict:
++        # The NESS hub's chain gate: reads names, needs no password
++        if os.environ.get('CHAIN_GATE_PORT', '') != '':
++            return {'host': '127.0.0.1', 'port': int(os.environ['CHAIN_GATE_PORT']), 'user': 'reader', 'password': 'none'}
++
++        # Emercoin Core on this machine, with the cookie it writes at every start
++        cookie = os.environ.get('EMERCOIN_COOKIE_FILE', '')
++
++        if cookie != '' and os.path.exists(cookie):
++            with open(cookie) as f:
++                user, password = f.read().strip().split(':', 1)
++
++            return {'host': os.environ.get('EMERCOIN_HOST', '127.0.0.1'), 'port': int(os.environ.get('EMERCOIN_PORT', 6662)), 'user': user, 'password': password}
++
+         filename = self.fileName(BlockchainRpcKey.filename())
+ 
+         if not os.path.exists(filename):
+@@ -1100,14 +1121,5 @@ class KeyManager:
+         return self.getSettingsKey().getCipher()
+ 
+     def genShadowname(self):
+-        alphabet_1 = ('q','w','r','t','y','p','s','d','f','g','h','k','l','z','x','c','v','b','n','m')
+-        alphabet_2 = ('e','u','i','o','a')
+-
+-        random.seed(time.time())
+-        rand = math.floor(random.uniform(11, 99))
+-
+-        return random.choice(alphabet_1) + \
+-            random.choice(alphabet_1) + \
+-            random.choice(alphabet_1) + \
+-            random.choice(alphabet_2) + '.' + str(rand)
++        return secrets.token_hex(12) + '.' + secrets.token_hex(2)
+ 
+diff --git a/NessKeys/PasswordCryptor.py b/NessKeys/PasswordCryptor.py
+index f02ddff..2784161 100644
+--- a/NessKeys/PasswordCryptor.py
++++ b/NessKeys/PasswordCryptor.py
+@@ -1,26 +1,42 @@
+ from NessKeys.exceptions.CrcCheck import CrcCheck
+ from NessKeys.interfaces.Cryptor import Cryptor
++from NessKeys.Sealed import seal_bytes, unseal_bytes, Broken
+ from Crypto.Hash import SHA256
++from Crypto.Protocol.KDF import scrypt
++from Crypto.Random import get_random_bytes
+ 
+ class PasswordCryptor:
++    """Key bundles under a password: scrypt (128 MiB), then sealed. Bundles of older versions still open."""
++
++    MARK = b"NESSpw2\x00"
++
+     def __init__(self, cryptor: Cryptor, Password: str):
+         self.cryptor = cryptor
+-        sha256 = SHA256.new(data=bytes(Password, 'utf8'))
+-        sha256.block_size = self.cryptor.getBlockSize()
+-        self.key = sha256.digest()
++        self.password = Password
++        self.known = {}
++
++    def __key(self, salt: bytes) -> bytes:
++        if not salt in self.known:
++            self.known[salt] = scrypt(self.password, salt, 32, 2 ** 17, 8, 1)
++        return self.known[salt]
+ 
+     def encrypt(self, data: bytes) -> bytes:
+-        return self.cryptor.encrypt(data, self.key)
++        salt = next(iter(self.known), None) or get_random_bytes(16)
++        return self.MARK + salt + seal_bytes(data, self.__key(salt))
+ 
+     def decrypt(self, data: bytes, crc_check: bytes) -> bytes:
+-        decrypted = self.cryptor.decrypt(data, self.key)
+-        crc = self.crc(decrypted)
++        if data.startswith(self.MARK):
++            try:
++                return unseal_bytes(data[24:], self.__key(data[8:24]))
++            except Broken:
++                raise CrcCheck()
++
++        decrypted = self.cryptor.decrypt(data, SHA256.new(data=bytes(self.password, 'utf8')).digest())
+ 
+-        if crc != crc_check:
++        if self.crc(decrypted) != crc_check:
+             raise CrcCheck()
+ 
+         return decrypted
+ 
+     def crc(self, data: bytes) -> bytes:
+-        sha256 = SHA256.new(data=data)
+-        return sha256.digest()
+\ No newline at end of file
++        return SHA256.new(data=data).digest()
+diff --git a/NessKeys/Sealed.py b/NessKeys/Sealed.py
+new file mode 100644
+index 0000000..24e4530
+--- /dev/null
++++ b/NessKeys/Sealed.py
+@@ -0,0 +1,106 @@
++"""The one format that leaves this machine: files and the encrypted list of their names.
++
++    MAGIC(8) | salt(32) | block | block | ... | last block
++
++Each file has its own key: HKDF-SHA256(node key, salt, the name the node knows it by), so another
++sealed file of the same person in its place is refused too. Each block is ChaCha20-Poly1305 over up to
++1 MiB - 16 bytes, its nonce is the block number and whether it is the last one. So a changed, moved,
++missing or added block, and a file cut short, are all refused. Nothing is written under its final
++name before every block has been checked.
++
++Files made by older versions (Salsa20 or AES per block) can still be opened, see BlockCryptor.
++"""
++import io
++import os
++
++from Crypto.Cipher import ChaCha20_Poly1305
++from Crypto.Hash import SHA256
++from Crypto.Protocol.KDF import HKDF
++from Crypto.Random import get_random_bytes
++
++MAGIC = b"NESSv2\x00\x01"
++HEAD = len(MAGIC) + 32
++BLOCK = 1024 ** 2
++PLAIN = BLOCK - 16
++
++
++class Broken(Exception):
++    """Not sealed with this key, or altered since."""
++
++
++
++def _cipher(key: bytes, number: int, last: bool, head: bytes):
++    c = ChaCha20_Poly1305.new(key=key, nonce=number.to_bytes(11, "big") + bytes([last]))
++    c.update(head)
++    return c
++
++
++def _file_key(secret: bytes, salt: bytes, name: str) -> bytes:
++    if len(secret) < 16:
++        raise ValueError("the key is too short")
++    return HKDF(secret, 32, salt, SHA256, context=b"ness-file-v2|" + name.encode())
++
++
++def seal(source, target, secret: bytes, tick=lambda done: None, name: str = ""):
++    head = MAGIC + get_random_bytes(32)
++    key = _file_key(secret, head[8:], name)
++    target.write(head)
++    number, data = 0, source.read(PLAIN)
++    while True:
++        following = source.read(PLAIN)
++        text, tag = _cipher(key, number, not following, head).encrypt_and_digest(data)
++        target.write(text + tag)
++        tick(number + 1)
++        if not following:
++            return
++        number, data = number + 1, following
++
++
++def unseal(source, target, secret: bytes, tick=lambda done: None, name: str = ""):
++    head = source.read(HEAD)
++    if len(head) != HEAD or not head.startswith(MAGIC):
++        raise Broken("not a sealed file")
++    key = _file_key(secret, head[8:], name)
++    number, data = 0, source.read(BLOCK)
++    while True:
++        following = source.read(BLOCK)
++        try:
++            text = _cipher(key, number, not following, head).decrypt_and_verify(data[:-16], data[-16:])
++        except ValueError:
++            raise Broken("block {} was altered, or the file is cut short, or it is another file".format(number + 1))
++        if target is not None:
++            target.write(text)
++        tick(number + 1)
++        if not following:
++            return
++        number, data = number + 1, following
++
++
++def seal_bytes(data: bytes, secret: bytes) -> bytes:
++    out = io.BytesIO()
++    seal(io.BytesIO(data), out, secret)
++    return out.getvalue()
++
++
++def unseal_bytes(data: bytes, secret: bytes) -> bytes:
++    out = io.BytesIO()
++    unseal(io.BytesIO(data), out, secret)
++    return out.getvalue()
++
++
++def is_sealed(start: bytes) -> bool:
++    return start.startswith(MAGIC)
++
++
++def write_whole(path: str, fill):
++    """fill(file) writes to <path>.part; it gets its name only when all of it is right."""
++    part = path + ".part"
++    try:
++        with open(os.open(part, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb") as target:
++            fill(target)
++            target.flush()
++            os.fsync(target.fileno())
++        os.replace(part, path)
++    finally:
++        if os.path.exists(part):
++            os.remove(part)
+diff --git a/NessKeys/StorageJson.py b/NessKeys/StorageJson.py
+index e29d2ef..1400655 100644
+--- a/NessKeys/StorageJson.py
++++ b/NessKeys/StorageJson.py
+@@ -1,11 +1,10 @@
+ from NessKeys.interfaces.Storage import Storage
++from NessKeys.Sealed import write_whole
+ import json, os
+ 
+ class StorageJson(Storage):
+     def save(self, keydata: dict, filename: str):
+-        f = open(filename, "w")
+-        f.write(json.dumps(keydata, indent=4))
+-        f.close()
++        write_whole(filename, lambda f: f.write(json.dumps(keydata, indent=4).encode()))
+ 
+     def restore(self, filename: str) -> dict|bool:
+         if not os.path.exists(filename):
+diff --git a/NessKeys/TextCryptor.py b/NessKeys/TextCryptor.py
+index c4460ea..5820c79 100644
+--- a/NessKeys/TextCryptor.py
++++ b/NessKeys/TextCryptor.py
+@@ -1,16 +1,18 @@
+-from NessKeys.exceptions.CrcCheck import CrcCheck
+ from NessKeys.interfaces.Cryptor import Cryptor
+-from Crypto.Hash import SHA256
+-from base64 import b64encode
+-from base64 import b64decode
++from NessKeys.Sealed import seal_bytes, unseal_bytes, is_sealed
+ 
+ class TextCryptor:
++    """Sealed with the whole key. The cipher is only there to open what older versions wrote."""
++
+     def __init__(self, cryptor: Cryptor, key: bytes):
+         self.cryptor = cryptor
+         self.key = key
+ 
+     def encrypt(self, data: bytes) -> bytes:
+-        return self.cryptor.encrypt(data, self.key)
++        return seal_bytes(data, self.key)
+ 
+     def decrypt(self, data: bytes) -> bytes:
+-        return self.cryptor.decrypt(data, self.key)
+\ No newline at end of file
++        if is_sealed(data):
++            return unseal_bytes(data, self.key)
++
++        return self.cryptor.decrypt(data, self.key[:self.cryptor.getBlockSize()])
+diff --git a/NessKeys/keys/Backup.py b/NessKeys/keys/Backup.py
+index 4efdb47..3264256 100644
+--- a/NessKeys/keys/Backup.py
++++ b/NessKeys/keys/Backup.py
+@@ -2,6 +2,7 @@ from ..JsonChecker.Checker import JsonChecker
+ from ..JsonChecker.exceptions.LeafBuildException import LeafBuildException
+ from ..interfaces.NessKey import NessKey
+ import json
++from Crypto.Hash import SHA256
+ 
+ class Backup(NessKey):
+ 
+@@ -85,10 +86,14 @@ class Backup(NessKey):
+         return self.__cipher
+ 
+     def getFilesShadowname(self):
+-        return self.__files_shadowname
++        return self.__files_shadowname or self.__name("files")
+ 
+     def getDirsShadowname(self):
+-        return self.__dirs_shadowname
++        return self.__dirs_shadowname or self.__name("dirs")
++
++    def __name(self, what: str) -> str:
++        h = SHA256.new(("ness-list|" + what + "|" + self.__key).encode()).hexdigest()
++        return h[:24] + '.' + h[24:28]
+ 
+     def setSeed(self, seed: str):
+         self.__seed = seed
+diff --git a/NessKeys/keys/Files.py b/NessKeys/keys/Files.py
+index cfe7107..212c126 100644
+--- a/NessKeys/keys/Files.py
++++ b/NessKeys/keys/Files.py
+@@ -5,10 +5,8 @@ from ..JsonChecker.exceptions.LeafBuildException import LeafBuildException
+ 
+ from NessKeys.exceptions.FileNotExist import FileNotExist
+ 
+-import math
+-import random
+-import time
+ import os
++import secrets
+ 
+ class Files(NessKey):
+     __files = {}
+@@ -126,7 +124,7 @@ class Files(NessKey):
+             return False
+ 
+         for shadowname in self.__files[username][node_name]:
+-            if self.__files[username][node_name][shadowname]['filename'] == filename and self.__files[username][node_name][shadowname]['filename'] != shadowname and self.__files[username][node_name][shadowname]['status'] in ('u', 'e'):
++            if self.__files[username][node_name][shadowname]['filepath'] == filename and self.__files[username][node_name][shadowname]['filename'] != shadowname and self.__files[username][node_name][shadowname]['status'] in ('u', 'e'):
+                 return shadowname
+ 
+         return False
+@@ -142,16 +140,8 @@ class Files(NessKey):
+             del self.__files[username][node_name][shadowname]
+ 
+     def genShadowname(self):
+-        alphabet_1 = ('q','w','r','t','y','p','s','d','f','g','h','k','l','z','x','c','v','b','n','m')
+-        alphabet_2 = ('e','u','i','o','a')
+-
+-        random.seed(time.time())
+-        rand = math.floor(random.uniform(11, 99))
+-
+-        return random.choice(alphabet_1) + \
+-            random.choice(alphabet_1) + \
+-            random.choice(alphabet_1) + \
+-            random.choice(alphabet_2) + '.' + str(rand)
++        # 14 random bytes: guessed by nobody, and two files never get the same one
++        return secrets.token_hex(12) + '.' + secrets.token_hex(2)
+ 
+     def addFile(self, username: str, node_name: str, filepath: str, status: chr, directory: int, shadowname: str = '') -> str:
+         if shadowname == '':
+@@ -276,4 +266,4 @@ class Files(NessKey):
+             raise FileNotExist(shadowname)
+ 
+         self.__files[username][node_name][shadowname]['filepath'] = ''
+-        self.__files[username][node_name][shadowname]['size'] = ''
++        self.__files[username][node_name][shadowname]['size'] = 0
+diff --git a/NessKeys/keys/Nodes.py b/NessKeys/keys/Nodes.py
+index 1f976cf..eb6ce85 100644
+--- a/NessKeys/keys/Nodes.py
++++ b/NessKeys/keys/Nodes.py
+@@ -6,6 +6,9 @@ from ..interfaces.NessKey import NessKey
+ 
+ class Nodes(NessKey):
+ 
++    def __init__(self):
++        self.__nodes = []
++
+     def load(self, keydata: dict):
+         map = {
+             "filedata": {
+diff --git a/NessKeys/keys/Users.py b/NessKeys/keys/Users.py
+index 5d0a6c8..f66a2ea 100644
+--- a/NessKeys/keys/Users.py
++++ b/NessKeys/keys/Users.py
+@@ -117,7 +117,7 @@ class Users(NessKey):
+         return self.__users
+ 
+     def findUser(self, username: str):
+-        if username in self.__users:
++        if self.__users and username in self.__users:
+             return self.__users[username]
+         else:
+             return False
+diff --git a/NessKeys/tests/keys.py b/NessKeys/tests/keys.py
+index 2264bae..030f5c8 100644
+--- a/NessKeys/tests/keys.py
++++ b/NessKeys/tests/keys.py
+@@ -147,7 +147,6 @@ keydata = {
+ key = Users()
+ key.load(keydata)
+ kd = key.compile()
+-keydata['worm'] = kd['worm']
+ keydump = key.serialize()
+ keystr = json.dumps(keydata)
+ 
+diff --git a/README.md b/README.md
+index 909b033..3b26333 100644
+--- a/README.md
++++ b/README.md
+@@ -62,7 +62,7 @@ user@robocop:~/Code/PrivatenessTools$ ./ls raw
+ | yyze.67  | 69f5855cb9f21f1144f0ec01142a6f80b5e235f3 | 3322    |
+ +----------+------------------------------------------+---------+
+ ```
+-`cgcu.94` is shadowname, this is a filename on service node, and a file is encrypted on client, each file is encrypted with it's own key. `w.jpg` is unencrypted file with custom shadowname=filename, this is a publicly shared file. Here is more informative file listing:
++`cgcu.94` is shadowname, this is a filename on service node, and a file is encrypted on client, each file is encrypted with it's own key. `w.jpg` was sent readable by an earlier version: `./ls` marks such files, download, remove and upload them again. Here is more informative file listing:
+ ```
+ user@robocop:~/Code/PrivatenessTools$ ./ls
+  *** Contents of 4: /555/qwerty  
+@@ -267,13 +267,12 @@ Keys directory: /home/user/.privateness-keys
+ ```
+ *** File upload
+ ### USAGE:
+-#### Upload and encrypt file on service node
+- ./upload enc <path to your file to upload>
+- ./upload encrypt <path to your file to upload>
+-#### Upload file on service node with filename=shadowname
++#### Upload a file to the service node
+  ./upload <path to your file to upload>
+- ./upload pub <path to your file to upload>
+- ./upload public <path to your file to upload>
++```
++Every file is sealed on this machine first, name included. Nothing readable is sent: `upload pub` is refused,
++and so is a node that is asked over plain http.
++```
+ ```
+ ### ./download
+ ```
+diff --git a/backup.py b/backup.py
+index a806957..416919b 100644
+--- a/backup.py
++++ b/backup.py
+@@ -7,7 +7,7 @@ import urllib.parse
+ from Crypto.Hash import SHA256
+ from Crypto.Random import get_random_bytes
+ import datetime
+-import requests
++from ness import Web
+ 
+ import uuid
+ import NessKeys.Prng as prng
+@@ -91,7 +91,7 @@ class Backup:
+ 
+             key = manager.KeyFromSeed(seed.strip())
+ 
+-            encr = requests.get(address, verify=False).content
++            encr = Web.get(address).content
+ 
+             try:
+                 ekey_text = manager.unpack(encr, key)
+diff --git a/cd.py b/cd.py
+index ff8a9e9..63338b4 100644
+--- a/cd.py
++++ b/cd.py
+@@ -36,18 +36,24 @@ class DIR:
+ 
+             except MyNodesFileDoesNotExist as e:
+                 print("MY NODES file not found.")
+-                print("RUN ./node set node-url")
++                print("RUN ./node sel node-url")
++                sys.exit(1)
+             except NodesFileDoesNotExist as e:
+                 print("NODES LIST file not found.")
+                 print("RUN ./nodes-update node node-url")
++                sys.exit(1)
+             except NodeNotFound as e:
+                 print("NODE '{}' is not in nodes list".format(e.node))
++                sys.exit(1)
+             except NodeError as e:
+-                print("Error on remote node: " + e.error)
++                print("Error: " + e.error)
++                sys.exit(1)
+             except AuthError as e:
+-                print("Responce verification error")
++                print("The answer is not signed by this node")
++                sys.exit(1)
+             except NodeNotSelected as e:
+                 print("Current node is not set or not joined, try: ./node sel <node_url>")
++                sys.exit(1)
+ 
+         else:
+             self.__manual()
+diff --git a/download.py b/download.py
+index fa75bc9..75de461 100644
+--- a/download.py
++++ b/download.py
+@@ -52,20 +52,27 @@ class Noder:
+ 
+             except MyNodesFileDoesNotExist as e:
+                 print("MY NODES file not found.")
+-                print("RUN ./node set node-url")
++                print("RUN ./node sel node-url")
++                sys.exit(1)
+             except NodesFileDoesNotExist as e:
+                 print("NODES LIST file not found.")
+                 print("RUN ./nodes-update node node-url")
++                sys.exit(1)
+             except NodeNotFound as e:
+                 print("NODE '{}' is not in nodes list".format(e.node))
++                sys.exit(1)
+             except FileNotExist as e:
+                 print("File {} not found".format(e.filename))
++                sys.exit(1)
+             except NodeError as e:
+-                print("Error on remote node: " + e.error)
++                print("Error: " + e.error)
++                sys.exit(1)
+             except AuthError as e:
+-                print("Responce verification error")
++                print("The answer is not signed by this node")
++                sys.exit(1)
+             except NodeNotSelected as e:
+                 print("Current node is not set or not joined, try: ./node sel <node_url>")
++                sys.exit(1)
+         else:
+             self.__manual()
+ 
+diff --git a/fileinfo.py b/fileinfo.py
+index bb84030..7b50c04 100644
+--- a/fileinfo.py
++++ b/fileinfo.py
+@@ -38,20 +38,27 @@ class Noder:
+ 
+             except MyNodesFileDoesNotExist as e:
+                 print("MY NODES file not found.")
+-                print("RUN ./node set node-url")
++                print("RUN ./node sel node-url")
++                sys.exit(1)
+             except NodesFileDoesNotExist as e:
+                 print("NODES LIST file not found.")
+                 print("RUN ./nodes-update node node-url")
++                sys.exit(1)
+             except NodeNotFound as e:
+                 print("NODE '{}' is not in nodes list".format(e.node))
++                sys.exit(1)
+             except FileNotExist as e:
+                 print("File {} not found".format(e.filename))
++                sys.exit(1)
+             except NodeError as e:
+-                print("Error on remote node: " + e.error)
++                print("Error: " + e.error)
++                sys.exit(1)
+             except AuthError as e:
+-                print("Responce verification error")
++                print("The answer is not signed by this node")
++                sys.exit(1)
+             except NodeNotSelected as e:
+                 print("Current node is not set or not joined, try: ./node sel <node_url>")
++                sys.exit(1)
+ 
+         else:
+             self.__manual()
+diff --git a/framework/Container.py b/framework/Container.py
+index 4720ec5..0508ca6 100644
+--- a/framework/Container.py
++++ b/framework/Container.py
+@@ -12,6 +12,41 @@ from NessKeys.interfaces.output import output as ioutput
+ from NessKeys.ConsoleOutput import ConsoleOutput
+ 
+ 
++from NessKeys.Sealed import Broken
++from NessKeys.exceptions.NodeError import NodeError
++from NessKeys.exceptions.AuthError import AuthError
++from NessKeys.exceptions.NodeNotSelected import NodeNotSelected
++from NessKeys.exceptions.NodeNotFound import NodeNotFound
++from NessKeys.exceptions.FileNotExist import FileNotExist
++from NessKeys.exceptions.DirNotExist import DirNotExist
++from NessKeys.exceptions.UsersKeyDoesNotExist import UsersKeyDoesNotExist
++from NessKeys.exceptions.NodesFileDoesNotExist import NodesFileDoesNotExist
++from NessKeys.exceptions.MyNodesFileDoesNotExist import MyNodesFileDoesNotExist
++
++import sys
++
++KNOWN = {
++    Broken: lambda e: "Refused: {}".format(e),
++    NodeError: lambda e: "Error: {}".format(e.error),
++    AuthError: lambda e: "The answer is not signed by this node",
++    NodeNotSelected: lambda e: "Current node is not set or not joined, try: ./node sel <node_url>",
++    NodeNotFound: lambda e: "NODE '{}' is not in nodes list, try: ./nodes-update".format(e.node),
++    FileNotExist: lambda e: "File {} not found".format(e.filename),
++    DirNotExist: lambda e: "Directory {} does not exist".format(e.id),
++    UsersKeyDoesNotExist: lambda e: "No user yet, try: ./keygen user <username> 5",
++    NodesFileDoesNotExist: lambda e: "NODES LIST file not found, try: ./nodes-update",
++    MyNodesFileDoesNotExist: lambda e: "Current node is not set, try: ./node sel <node_url>",
++}
++
++def one_line(kind, error, trace, other=sys.excepthook):
++    if kind in KNOWN:
++        print(KNOWN[kind](error))
++    else:
++        other(kind, error, trace)
++
++sys.excepthook = one_line
++
++
+ class Container:
+     def KeyManager() -> KeyManager:
+         storage = StorageJson()
+diff --git a/framework/GLOBAL.py b/framework/GLOBAL.py
+index e8279d0..8a6304a 100644
+--- a/framework/GLOBAL.py
++++ b/framework/GLOBAL.py
+@@ -2,6 +2,6 @@
+ class GLOBAL:
+     halt = False
+ 
+-    fn_progress = False
+-    fn_halt = False
+-    fn_paused = False
+\ No newline at end of file
++    fn_progress = lambda percent: None
++    fn_halt = lambda: None
++    fn_paused = lambda: False
+diff --git a/jobs.py b/jobs.py
+index ed58c4c..850eb11 100644
+--- a/jobs.py
++++ b/jobs.py
+@@ -55,21 +55,28 @@ class Jobs:
+ 
+             except FileNotExist as e:
+                 print("File '{}' does not exist".format(e.filename))
++                sys.exit(1)
+             except NodeNotSelected as e:
+                 print("Node '{}' is not joined".format(e.node_url))
+                 print("RUN ./node sel node-url")
++                sys.exit(1)
+             except MyNodesFileDoesNotExist as e:
+                 print("MY NODES file not found.")
+-                print("RUN ./node set node-url")
++                print("RUN ./node sel node-url")
++                sys.exit(1)
+             except NodesFileDoesNotExist as e:
+                 print("NODES LIST file not found.")
+                 print("RUN ./nodes-update node node-url")
++                sys.exit(1)
+             except NodeNotFound as e:
+                 print("NODE '{}' is not in nodes list".format(e.node))
++                sys.exit(1)
+             except NodeError as e:
+-                print("Error on remote node: " + e.error)
++                print("Error: " + e.error)
++                sys.exit(1)
+             except AuthError as e:
+-                print("Responce verification error")
++                print("The answer is not signed by this node")
++                sys.exit(1)
+ 
+         elif ARGS.args(['pause', str]):
+             shadowname = sys.argv[2]
+@@ -83,21 +90,28 @@ class Jobs:
+ 
+             except FileNotExist as e:
+                 print("File '{}' does not exist".format(e.filename))
++                sys.exit(1)
+             except NodeNotSelected as e:
+                 print("Node '{}' is not joined".format(e.node_url))
+                 print("RUN ./node sel node-url")
++                sys.exit(1)
+             except MyNodesFileDoesNotExist as e:
+                 print("MY NODES file not found.")
+-                print("RUN ./node set node-url")
++                print("RUN ./node sel node-url")
++                sys.exit(1)
+             except NodesFileDoesNotExist as e:
+                 print("NODES LIST file not found.")
+                 print("RUN ./nodes-update node node-url")
++                sys.exit(1)
+             except NodeNotFound as e:
+                 print("NODE '{}' is not in nodes list".format(e.node))
++                sys.exit(1)
+             except NodeError as e:
+-                print("Error on remote node: " + e.error)
++                print("Error: " + e.error)
++                sys.exit(1)
+             except AuthError as e:
+-                print("Responce verification error")
++                print("The answer is not signed by this node")
++                sys.exit(1)
+ 
+ 
+         elif ARGS.args(['run', str]):
+@@ -112,21 +126,28 @@ class Jobs:
+ 
+             except FileNotExist as e:
+                 print("File '{}' does not exist".format(e.filename))
++                sys.exit(1)
+             except NodeNotSelected as e:
+                 print("Node '{}' is not joined".format(e.node_url))
+                 print("RUN ./node sel node-url")
++                sys.exit(1)
+             except MyNodesFileDoesNotExist as e:
+                 print("MY NODES file not found.")
+-                print("RUN ./node set node-url")
++                print("RUN ./node sel node-url")
++                sys.exit(1)
+             except NodesFileDoesNotExist as e:
+                 print("NODES LIST file not found.")
+                 print("RUN ./nodes-update node node-url")
++                sys.exit(1)
+             except NodeNotFound as e:
+                 print("NODE '{}' is not in nodes list".format(e.node))
++                sys.exit(1)
+             except NodeError as e:
+-                print("Error on remote node: " + e.error)
++                print("Error: " + e.error)
++                sys.exit(1)
+             except AuthError as e:
+-                print("Responce verification error")
++                print("The answer is not signed by this node")
++                sys.exit(1)
+         else:
+             self.__manual()
+ 
+diff --git a/keygen.py b/keygen.py
+index b64c118..b4979cf 100644
+--- a/keygen.py
++++ b/keygen.py
+@@ -187,6 +187,11 @@ class Keygen:
+ 
+             manager = Container.KeyManager()
+ 
++            if manager.getBackupKey():
++                print("There is a backup key already. Another one would make your backups and file lists unreadable.")
++                print("RUN ./backup seed to see its seed")
++                sys.exit(1)
++
+             bkey = manager.createBackupKey('node', '', entropy)
+ 
+             print("Write down a seed to paper or password manager:")
+diff --git a/ls.py b/ls.py
+index cf29e22..a0ff71b 100644
+--- a/ls.py
++++ b/ls.py
+@@ -35,20 +35,26 @@ class Lister:
+ 
+             except MyNodesFileDoesNotExist as e:
+                 print("MY NODES file not found.")
+-                print("RUN ./node set node-url")
++                print("RUN ./node sel node-url")
++                sys.exit(1)
+             except NodesFileDoesNotExist as e:
+                 print("NODES LIST file not found.")
+                 print("RUN ./nodes-update node node-url")
++                sys.exit(1)
+             except NodeNotFound as e:
+                 print("NODE '{}' is not in nodes list".format(e.node))
++                sys.exit(1)
+             except NodeError as e:
+-                print("Error on remote node: " + e.error)
++                print("Error: " + e.error)
++                sys.exit(1)
+             except AuthError as e:
+-                print("Responce verification error")
++                print("The answer is not signed by this node")
++                sys.exit(1)
+             except NodeNotSelected as e:
+                 print(
+                     "Current node is not set or not joined, try: ./node sel <node_url>"
+                 )
++                sys.exit(1)
+ 
+         elif len(sys.argv) == 2 and sys.argv[1].lower() == "raw":
+             fm = Container.FileManager()
+@@ -60,20 +66,26 @@ class Lister:
+ 
+             except MyNodesFileDoesNotExist as e:
+                 print("MY NODES file not found.")
+-                print("RUN ./node set node-url")
++                print("RUN ./node sel node-url")
++                sys.exit(1)
+             except NodesFileDoesNotExist as e:
+                 print("NODES LIST file not found.")
+                 print("RUN ./nodes-update node node-url")
++                sys.exit(1)
+             except NodeNotFound as e:
+                 print("NODE '{}' is not in nodes list".format(e.node))
++                sys.exit(1)
+             except NodeError as e:
+-                print("Error on remote node: " + e.error)
++                print("Error: " + e.error)
++                sys.exit(1)
+             except AuthError as e:
+-                print("Responce verification error")
++                print("The answer is not signed by this node")
++                sys.exit(1)
+             except NodeNotSelected as e:
+                 print(
+                     "Current node is not set or not joined, try: ./node sel <node_url>"
+                 )
++                sys.exit(1)
+ 
+         else:
+             self.__manual()
+diff --git a/mkdir.py b/mkdir.py
+index dc8188f..55f6868 100644
+--- a/mkdir.py
++++ b/mkdir.py
+@@ -38,18 +38,24 @@ class DIR:
+ 
+             except MyNodesFileDoesNotExist as e:
+                 print("MY NODES file not found.")
+-                print("RUN ./node. set node-url")
++                print("RUN ./node sel node-url")
++                sys.exit(1)
+             except NodesFileDoesNotExist as e:
+                 print("NODES LIST file not found.")
+                 print("RUN ./nodes-update node node-url")
++                sys.exit(1)
+             except NodeNotFound as e:
+                 print("NODE '{}' is not in nodes list".format(e.node))
++                sys.exit(1)
+             except NodeError as e:
+-                print("Error on remote node: " + e.error)
++                print("Error: " + e.error)
++                sys.exit(1)
+             except AuthError as e:
+-                print("Responce verification error")
++                print("The answer is not signed by this node")
++                sys.exit(1)
+             except NodeNotSelected as e:
+                 print("Current node is not set or not joined, try: ./node sel <node_url>")
++                sys.exit(1)
+ 
+         else:
+             self.__manual()
+diff --git a/move.py b/move.py
+index 3ca6245..b4f7962 100644
+--- a/move.py
++++ b/move.py
+@@ -8,6 +8,7 @@ from NessKeys.exceptions.NodesFileDoesNotExist import NodesFileDoesNotExist
+ from NessKeys.exceptions.NodeNotFound import NodeNotFound
+ from NessKeys.exceptions.NodeError import NodeError
+ from NessKeys.exceptions.AuthError import AuthError
++from NessKeys.exceptions.DirNotExist import DirNotExist
+ from NessKeys.exceptions.FileNotExist import FileNotExist
+ from NessKeys.exceptions.NodeNotSelected import NodeNotSelected
+ 
+@@ -49,20 +50,30 @@ class DIR:
+ 
+             except MyNodesFileDoesNotExist as e:
+                 print("MY NODES file not found.")
+-                print("RUN ./node set node-url")
++                print("RUN ./node sel node-url")
++                sys.exit(1)
+             except NodesFileDoesNotExist as e:
+                 print("NODES LIST file not found.")
+                 print("RUN ./nodes-update node node-url")
++                sys.exit(1)
+             except NodeNotFound as e:
+                 print("NODE '{}' is not in nodes list".format(e.node))
++                sys.exit(1)
+             except NodeError as e:
+-                print("Error on remote node: " + e.error)
++                print("Error: " + e.error)
++                sys.exit(1)
+             except AuthError as e:
+-                print("Responce verification error")
++                print("The answer is not signed by this node")
++                sys.exit(1)
++            except DirNotExist as e:
++                print("Directory {} does not exist".format(e.id))
++                sys.exit(1)
+             except FileNotExist as e:
+                 print("File {} does not exist".format(e.filename))
++                sys.exit(1)
+             except NodeNotSelected as e:
+                 print("Current node is not set or not joined, try: ./node sel <node_url>")
++                sys.exit(1)
+ 
+         else:
+             self.__manual()
+diff --git a/ness/BlockchainRPC.py b/ness/BlockchainRPC.py
+index 5aeca73..46b13a9 100644
+--- a/ness/BlockchainRPC.py
++++ b/ness/BlockchainRPC.py
+@@ -1,4 +1,4 @@
+-import requests
++from ness import Web
+ import json
+ import time
+ 
+@@ -41,8 +41,7 @@ class BlockchainRPC:
+             "id": 0,
+         }
+ 
+-        response = requests.post(url, json=payload)
+-        response = requests.post(url, json=payload).json()
++        response = Web.post(url, json=payload).json()
+ 
+         return response
+ 
+diff --git a/ness/NessAuth.py b/ness/NessAuth.py
+index 7c6cf5a..78f6907 100644
+--- a/ness/NessAuth.py
++++ b/ness/NessAuth.py
+@@ -4,10 +4,11 @@ from base64 import b32encode
+ from base64 import b32decode
+ from nacl.signing import SigningKey
+ from nacl.signing import VerifyKey
++from nacl.exceptions import BadSignatureError
+ from nacl.public import PrivateKey, PublicKey, SealedBox
+ import json
+ import urllib.parse
+-import requests
++from ness import Web
+ 
+ 
+ class NessAuth:
+@@ -34,14 +35,14 @@ class NessAuth:
+         auth_id = self.auth_id(user_private_key, node_url, node_nonce, username, user_nonce)
+         url = node_full_url + "/" + shadowname + "/" + urllib.parse.quote_plus(auth_id)
+         # print (url, auth_id)
+-        return json.loads(requests.get(url, verify=False).text)
++        return json.loads(Web.get(url).text)
+ 
+     def post_data_by_auth_id(self, data: bytes, node_full_url: str, user_private_key: str, node_url: str, node_nonce: str, username: str, shadowname: str,
+                        user_nonce: str):
+         auth_id = self.auth_id(user_private_key, node_url, node_nonce, username, user_nonce)
+ 
+         url = node_full_url + "/" + shadowname + "/" + urllib.parse.quote_plus(auth_id)
+-        result = requests.post(url, data = data, verify=False).text
++        result = Web.post(url, data = data, headers = {'Content-Type': 'application/octet-stream'}).text
+         return json.loads(result)
+ 
+     def get_responce_by_auth_id(self, node_full_url: str, user_private_key: str, node_url: str, node_nonce: str, username: str, shadowname: str,
+@@ -49,7 +50,7 @@ class NessAuth:
+         auth_id = self.auth_id(user_private_key, node_url, node_nonce, username, user_nonce)
+ 
+         url = node_full_url + "/" + shadowname + "/" + urllib.parse.quote_plus(auth_id)
+-        return requests.get(url, headers=headers, stream=True, verify=False)
++        return Web.get(url, headers=headers, stream=True)
+ 
+ 
+     def get_by_two_way_encryption(self, node_full_url: str, data: str, node_public_key: str, user_private_key: str,
+@@ -77,7 +78,7 @@ class NessAuth:
+         params.update(additional_params)
+ 
+         return json.loads(
+-            requests.post(url, params, verify=False).text
++            Web.post(url, params).text
+         )
+ 
+     def verify_two_way_result(self, node_verify_key: str, result: dict):
+@@ -169,7 +170,11 @@ class NessAuth:
+         """
+         # print(verify_key, data, sig)
+         verify_key = VerifyKey(b64decode(verify_key))
+-        return verify_key.verify(data.encode('utf-8'), b32decode(sig))
++        try:
++            verify_key.verify(data.encode('utf-8'), b32decode(sig))
++        except (BadSignatureError, ValueError):
++            return False
++        return True
+ 
+     def encrypt(self, data: str, public_key: str):
+         """
+diff --git a/ness/Web.py b/ness/Web.py
+new file mode 100644
+index 0000000..e87e0bc
+--- /dev/null
++++ b/ness/Web.py
+@@ -0,0 +1,63 @@
++"""Every request these tools make to a node goes through here.
++
++https: the certificate is checked. A node with a certificate of its own (EmerSSL, an EmerDNS name):
++    REQUESTS_CA_BUNDLE=/path/to/that-ca.pem ./ls
++http: only where the network itself encrypts, Tor, I2P and Yggdrasil, or on this machine.
++
++The kill switch: once something readable was about to leave (see NessKeys/Sealed.py), nothing more is
++sent until a person has looked into it and deleted the stop file.
++"""
++import ipaddress
++import os
++import socket
++from pathlib import Path
++from urllib.parse import urlsplit
++
++import requests
++
++from NessKeys.exceptions.NodeError import NodeError
++
++STOP = Path.home() / ".privateness-keys" / "STOPPED"
++YGGDRASIL = ipaddress.ip_network("200::/7")
++TIMEOUT = (20, 120)
++
++
++def stop(why: str):
++    STOP.parent.mkdir(mode=0o700, exist_ok=True)
++    STOP.write_text(why + "\n")
++    raise NodeError("STOPPED: " + why)
++
++
++def _allowed(url: str):
++    if STOP.exists():
++        raise NodeError("STOPPED: {} Nothing is sent. Find out why, then delete {}".format(STOP.read_text().strip(), STOP))
++    parts = urlsplit(url)
++    host = parts.hostname or ""
++    if parts.scheme == "https" or host.endswith((".onion", ".i2p")):
++        return
++    if parts.scheme == "http":
++        try:
++            found = {ipaddress.ip_address(a[4][0].split("%")[0]) for a in socket.getaddrinfo(host, None)}
++        except OSError:
++            raise NodeError("{} has no address here".format(host))
++        if found and all(a.is_loopback or a in YGGDRASIL for a in found):
++            return
++    raise NodeError("{} would be asked in clear. Use https, or its Tor, I2P or Yggdrasil address".format(host))
++
++
++def _ask(method: str, url: str, **more):
++    _allowed(url)
++    try:
++        return requests.request(method, url, timeout=TIMEOUT, allow_redirects=False, **more)
++    except requests.exceptions.SSLError:
++        raise NodeError("the certificate of {} can't be trusted".format(urlsplit(url).hostname))
++    except requests.exceptions.RequestException as e:
++        raise NodeError("no answer from {} ({})".format(urlsplit(url).hostname, type(e).__name__))
++
++
++def get(url: str, **more):
++    return _ask("GET", url, **more)
++
++
++def post(url: str, data=None, **more):
++    return _ask("POST", url, data=data, **more)
+diff --git a/node.py b/node.py
+index 8e4fe90..aacb841 100644
+--- a/node.py
++++ b/node.py
+@@ -70,6 +70,7 @@ class Noder:
+             except NodesFileDoesNotExist as e:
+                 print("NODES LIST file not found.")
+                 print("RUN ./nodes-update node node-url")
++                sys.exit(1)
+ 
+             exit(0)
+ 
+@@ -115,6 +116,7 @@ class Noder:
+             except NodesFileDoesNotExist as e:
+                 print("NODES LIST file not found.")
+                 print("RUN ./nodes-update node node-url")
++                sys.exit(1)
+ 
+         elif ARGS.args(['select', str]) or ARGS.args(['sel', str]) or ARGS.args(['sl', str]):
+             try:
+@@ -130,15 +132,20 @@ class Noder:
+             except NodesFileDoesNotExist as e:
+                 print("NODES LIST file not found.")
+                 print("RUN ./nodes-update node node-url")
++                sys.exit(1)
+             except UsersKeyDoesNotExist as e:
+                 print("Users key not found")
+                 print("RUN user generation (./keygen user ......)")
++                sys.exit(1)
+             except NodeNotFound as e:
+                 print("NODE '{}' is not in nodes list".format(e.node))
++                sys.exit(1)
+             except NodeError as e:
+-                print("Error on remote node: {}".format(e.error))
++                print("Error: {}".format(e.error))
++                sys.exit(1)
+             except AuthError as e:
+-                print("Responce verification error")
++                print("The answer is not signed by this node")
++                sys.exit(1)
+ 
+         elif ARGS.args(['about', str]):
+             try:
+@@ -149,15 +156,20 @@ class Noder:
+             except NodesFileDoesNotExist as e:
+                 print("NODES LIST file not found.")
+                 print("RUN ./nodes-update node node-url")
++                sys.exit(1)
+             except UsersKeyDoesNotExist as e:
+                 print("Users key not found")
+                 print("RUN user generation (./keygen user ......)")
++                sys.exit(1)
+             except NodeNotFound as e:
+                 print("NODE '{}' is not in nodes list".format(e.node))
++                sys.exit(1)
+             except NodeError as e:
+-                print("Error on remote node: {}".format(e.error))
++                print("Error: {}".format(e.error))
++                sys.exit(1)
+             except AuthError as e:
+-                print("Responce verification error")
++                print("The answer is not signed by this node")
++                sys.exit(1)
+ 
+         elif len(sys.argv) == 2 and sys.argv[1].lower() == 'userinfo':
+             # TODO: ENodeNotSelected
+@@ -242,17 +254,23 @@ class Noder:
+             except MyNodesFileDoesNotExist as e:
+                 print("MY NODES file not found.")
+                 print("RUN ./node select <node-url>")
++                sys.exit(1)
+             except NodeNotSelected as e:
+                 print("Node not selected")
+                 print("RUN ./node select <node-url>")
++                sys.exit(1)
+             except UserNotFound as e:
+                 print("User '{}' is not in users list".format(e.username))
++                sys.exit(1)
+             except NodeNotFound as e:
+                 print("NODE '{}' is not in nodes list".format(e.node))
++                sys.exit(1)
+             except NodeError as e:
+-                print("Error on remote node: {}".format(e.error))
++                print("Error: {}".format(e.error))
++                sys.exit(1)
+             except AuthError as e:
+-                print("Responce verification error")
++                print("The answer is not signed by this node")
++                sys.exit(1)
+ 
+         elif len(sys.argv) == 5 and sys.argv[1].lower() == 'withdraw':
+             # TODO: ENodeNotSelected
+@@ -265,17 +283,23 @@ class Noder:
+             except MyNodesFileDoesNotExist as e:
+                 print("MY NODES file not found.")
+                 print("RUN ./node select <node-url>")
++                sys.exit(1)
+             except NodeNotSelected as e:
+                 print("Node not selected")
+                 print("RUN ./node select <node-url>")
++                sys.exit(1)
+             except UserNotFound as e:
+                 print("User '{}' is not in users list".format(e.username))
++                sys.exit(1)
+             except NodeNotFound as e:
+                 print("NODE '{}' is not in nodes list".format(e.node))
++                sys.exit(1)
+             except NodeError as e:
+-                print("Error on remote node: {}".format(e.error))
++                print("Error: {}".format(e.error))
++                sys.exit(1)
+             except AuthError as e:
+-                print("Responce verification error")
++                print("The answer is not signed by this node")
++                sys.exit(1)
+ 
+         elif len(sys.argv) == 3 and sys.argv[1].lower() == 'info':
+             node_url = sys.argv[2]
+diff --git a/nodes-update.py b/nodes-update.py
+index bb14b57..8432434 100644
+--- a/nodes-update.py
++++ b/nodes-update.py
+@@ -30,7 +30,7 @@ from NessKeys.keys.MyNodes import MyNodes
+ 
+ import getpass
+ import lxml.etree as etree
+-import requests
++from ness import Web
+ 
+ from ness.BlockchainRPC import BlockchainRPC
+ 
+@@ -44,16 +44,16 @@ class NodesUpdater:
+         print("### DESCRIPTION:")
+         print("  Service node list update from blockchain or remote node")
+         print("### USAGE:")
+-        print("#### Update from blockchain (if RPC connection settings olready exist)")
++        print("#### Update from blockchain (if RPC connection settings already exist)")
+         print(" ./nodes-update blockchain")
+         print(" ./nodes-update blk")
+         # print("#### Update from blockchain (connect to Emercoin RPC and save connection settings)")
+         # print(" ./nodes-update blk rpc-host rpc-port rpc-user rpc-password")
+         print("#### Update from remote node")
+         print(" ./nodes-update node <remote-node-url>")
+-        print("#### Update from remote node (random node fron existing nodes list)")
++        print("#### Update from remote node (random node from existing nodes list)")
+         print(" ./nodes-update node")
+-        print("#### Auto update (try to update from random node, on error try to update from blockchain")
++        print("#### Auto update (from the blockchain, and from a random node if there is no blockchain here)")
+         print("./nodes-update")
+ 
+     def listNodesFromBlockchain(self, ip: str, port: int, user: str, password: str) -> dict:
+@@ -71,10 +71,11 @@ class NodesUpdater:
+             worm_text = record_full['result']['value']
+             
+             try:
+-                worm = etree.XML(worm_text)
++                worm = etree.XML(worm_text, etree.XMLParser(resolve_entities=False, no_network=True))
+                 node = worm.find("node")
+                 
+-                if node.attrib['type'].lower() == 'ness' and 'url' in node.attrib and 'public' in node.attrib and 'verify' in node.attrib and 'nonce' in node.attrib and 'master-user' in node.attrib and 'services' in node.attrib and 'tariff' in node.attrib:
++                # A record speaks only for the address in its own name
++                if node.attrib['type'].lower() == 'ness' and node.attrib.get('url') == name and 'public' in node.attrib and 'verify' in node.attrib and 'nonce' in node.attrib and 'master-user' in node.attrib and 'services' in node.attrib and 'tariff' in node.attrib:
+                     nd = {
+                         'url': node.attrib['url'],
+                         'public': node.attrib['public'],
+@@ -106,7 +107,7 @@ class NodesUpdater:
+         # result = ns.nodesList(node_url)
+         node_url = node_url.rstrip('/') + '/node/nodes'
+ 
+-        result = json.loads(requests.get(node_url, verify=False).text)
++        result = json.loads(Web.get(node_url).text)
+         
+         if result['result'] == 'data':
+             return result['data']
+@@ -139,9 +140,9 @@ class NodesUpdater:
+         nodes_list = []
+ 
+         for url in nodes:
+-            if nodes[url]['type'].lower() == 'ness' and 'url' in nodes[url] and 'public' in nodes[url] and 'verify' in nodes[url] and 'nonce' in nodes[url] and 'master' in nodes[url] and 'services' in nodes[url] and 'tariff' in nodes[url]:
++            if nodes[url]['type'].lower() == 'ness' and nodes[url].get('url') == url and 'public' in nodes[url] and 'verify' in nodes[url] and 'nonce' in nodes[url] and 'master' in nodes[url] and 'services' in nodes[url] and 'tariff' in nodes[url]:
+                 
+-                if 'network' in nodes[url]:
++                if not 'network' in nodes[url]:
+                     nodes[url]['network'] = 'inet'
+ 
+                 nodes_list.append(nodes[url])
+@@ -154,35 +155,28 @@ class NodesUpdater:
+         return True
+ 
+     def updateNodes(self):
++            # The chain says who the nodes are. A node is only asked when there is no chain here.
+             try:
+-                self.updateNodesFromRemoteNode()
+-                return True
+-            except EmptyNodesList as e:
+-                print ("* Failed to list nodes from remote node")
++                print("### Updating nodes list from blockchain")
++                return self.updateNodesFromBlockchain()
++            except BlockchainSettingsFileNotExist as e:
++                print("Blockchain settings not found.")
+             except NodeError as e:
+-                print ("* Node error '{}'".format(e.error))
+-            # except NodesFileDoesNotExist as e:
+-            #     print("NODES LIST file not found.")
+-            #     print("RUN ./nodes-update node node-url")
+-            #     print("OR")
+-            #     print("RUN ./nodes-update blk rpc-host rpc-port rpc-user rpc-password")
++                print ("* Emercoin Core: '{}'".format(e.error))
+             except Exception as e:
+                 print ("* Error '{}'".format(str(e)))
+ 
+-
+             try:
+-                print("### Updating nodes list from blockchain")
+-                self.updateNodesFromBlockchain()
+-            except BlockchainSettingsFileNotExist as e:
+-                print("Blockchain settings not found.")
+-                print("RUN ./nodes-update blk rpc-host rpc-port rpc-user rpc-password")
++                return self.updateNodesFromRemoteNode()
++            except NodesFileDoesNotExist as e:
++                print("NODES LIST file not found.")
++                print("RUN ./nodes-update node node-url")
++            except EmptyNodesList as e:
++                print ("* Failed to list nodes from remote node")
++            except NodeError as e:
++                print ("* Node error '{}'".format(e.error))
+             except Exception as e:
+-                if str(e) == 'Expecting value: line 1 column 1 (char 0)':
+-                    print (" * Authentication error")
+-                    print ("Check RPC connection")
+-                    print ("Edit files '~/.privateness-keys/blockchain-rpc.key.json' and '~/.emercoin/emercoin.conf'")
+-                else:
+-                    print ("* Error '{}'".format(str(e)))
++                print ("* Error '{}'".format(str(e)))
+ 
+     def process(self):
+         km = Container.KeyManager()
+@@ -205,7 +199,10 @@ class NodesUpdater:
+                 self.updateNodesFromBlockchain()
+             except BlockchainSettingsFileNotExist as e:
+                 km.saveBlockchainSettings('127.0.0.1', 6662, 'rpcuser', 'rpcpassword')
+-                self.updateNodesFromBlockchain()
++                print("Write the rpcuser and rpcpassword of your emercoin.conf into")
++                print("{}/{} and run this again.".format(km.directory, BlockchainRpcKey.filename()))
++            except NodeError as e:
++                print ("* Emercoin Core: '{}'".format(e.error))
+             except Exception as e:
+                 if str(e) == 'Expecting value: line 1 column 1 (char 0)':
+                     print (" * Authentication error")
+@@ -222,8 +219,10 @@ class NodesUpdater:
+                 self.updateNodesFromRemoteNode(node_name)
+             except NodeError as e:
+                 print ("* Node error '{}'".format(e.error))
++                sys.exit(1)
+             except Exception as e:
+                 print ("* Error '{}'".format(str(e)))
++                sys.exit(1)
+ 
+         elif ARGS.args(['node']):
+             try:
+@@ -232,12 +231,16 @@ class NodesUpdater:
+             except NodesFileDoesNotExist as e:
+                 print("NODES LIST file not found.")
+                 print("RUN ./nodes-update node node-url")
++                sys.exit(1)
+             except EmptyNodesList as e:
+                 print ("* Empty nodes list in nodes.json file")
++                sys.exit(1)
+             except NodeError as e:
+                 print ("* Node error '{}'".format(e.error))
++                sys.exit(1)
+             except Exception as e:
+                 print ("* Error '{}'".format(str(e)))
++                sys.exit(1)
+ 
+         elif len(sys.argv) == 2 and (sys.argv[1].lower() == 'help' or sys.argv[1].lower() == '-h'):
+             self.__manual()
+diff --git a/quota.py b/quota.py
+index 6013692..a63a3a6 100644
+--- a/quota.py
++++ b/quota.py
+@@ -33,18 +33,24 @@ class Noder:
+ 
+             except MyNodesFileDoesNotExist as e:
+                 print("MY NODES file not found.")
+-                print("RUN ./node set node-url")
++                print("RUN ./node sel node-url")
++                sys.exit(1)
+             except NodesFileDoesNotExist as e:
+                 print("NODES LIST file not found.")
+                 print("RUN ./nodes-update node node-url")
++                sys.exit(1)
+             except NodeNotFound as e:
+                 print("NODE '{}' is not in nodes list".format(e.node))
++                sys.exit(1)
+             except NodeError as e:
+-                print("Error on remote node: " + e.error)
++                print("Error: " + e.error)
++                sys.exit(1)
+             except AuthError as e:
+-                print("Responce verification error")
++                print("The answer is not signed by this node")
++                sys.exit(1)
+             except NodeNotSelected as e:
+                 print("Current node is not set or not joined, try: ./node sel <node_url>")
++                sys.exit(1)
+ 
+ upd = Noder()
+ upd.process()
+\ No newline at end of file
+diff --git a/remove.py b/remove.py
+index cf49cdf..c2fd717 100644
+--- a/remove.py
++++ b/remove.py
+@@ -36,23 +36,31 @@ class Noder:
+ 
+             try:
+                 fm.remove(file_shadowname)
++                fm.saveKeys()
+ 
+             except FileNotExist as e:
+                 print("File {} not found".format(e.filename))
++                sys.exit(1)
+             except MyNodesFileDoesNotExist as e:
+                 print("MY NODES file not found.")
+-                print("RUN ./node set node-url")
++                print("RUN ./node sel node-url")
++                sys.exit(1)
+             except NodesFileDoesNotExist as e:
+                 print("NODES LIST file not found.")
+                 print("RUN ./nodes-update node node-url")
++                sys.exit(1)
+             except NodeNotFound as e:
+                 print("NODE '{}' is not in nodes list".format(e.node))
++                sys.exit(1)
+             except NodeError as e:
+-                print("Error on remote node: " + e.error)
++                print("Error: " + e.error)
++                sys.exit(1)
+             except AuthError as e:
+-                print("Responce verification error")
++                print("The answer is not signed by this node")
++                sys.exit(1)
+             except NodeNotSelected as e:
+                 print("Current node is not set or not joined, try: ./node sel <node_url>")
++                sys.exit(1)
+ 
+         elif len(sys.argv) == 3 and sys.argv[1].lower() == 'local':
+             file_shadowname = sys.argv[2]
+@@ -62,23 +70,31 @@ class Noder:
+ 
+             try:
+                 fm.removeLocal(file_shadowname)
++                fm.saveKeys()
+ 
+             except FileNotExist as e:
+                 print("File {} not found".format(e.filename))
++                sys.exit(1)
+             except MyNodesFileDoesNotExist as e:
+                 print("MY NODES file not found.")
+-                print("RUN ./node set node-url")
++                print("RUN ./node sel node-url")
++                sys.exit(1)
+             except NodesFileDoesNotExist as e:
+                 print("NODES LIST file not found.")
+                 print("RUN ./nodes-update node node-url")
++                sys.exit(1)
+             except NodeNotFound as e:
+                 print("NODE '{}' is not in nodes list".format(e.node))
++                sys.exit(1)
+             except NodeError as e:
+-                print("Error on remote node: " + e.error)
++                print("Error: " + e.error)
++                sys.exit(1)
+             except AuthError as e:
+-                print("Responce verification error")
++                print("The answer is not signed by this node")
++                sys.exit(1)
+             except NodeNotSelected as e:
+                 print("Current node is not set or not joined, try: ./node sel <node_url>")
++                sys.exit(1)
+ 
+         else:
+             self.__manual()
+diff --git a/rmdir.py b/rmdir.py
+index 2cad5e1..a93d744 100644
+--- a/rmdir.py
++++ b/rmdir.py
+@@ -41,22 +41,32 @@ class DIR:
+ 
+                 print ("Directory {} removed".format(dir['name']))
+ 
++            except DirectoryNotEmpty as e:
++                print("Directory {} is not empty".format(e.name))
++                sys.exit(1)
+             except DirNotExist as e:
+                 print("Directory {} does not exist".format(e.id))
++                sys.exit(1)
+             except MyNodesFileDoesNotExist as e:
+                 print("MY NODES file not found.")
+-                print("RUN ./node set node-url")
++                print("RUN ./node sel node-url")
++                sys.exit(1)
+             except NodesFileDoesNotExist as e:
+                 print("NODES LIST file not found.")
+                 print("RUN ./nodes-update node node-url")
++                sys.exit(1)
+             except NodeNotFound as e:
+                 print("NODE '{}' is not in nodes list".format(e.node))
++                sys.exit(1)
+             except NodeError as e:
+-                print("Error on remote node: " + e.error)
++                print("Error: " + e.error)
++                sys.exit(1)
+             except AuthError as e:
+-                print("Responce verification error")
++                print("The answer is not signed by this node")
++                sys.exit(1)
+             except NodeNotSelected as e:
+                 print("Current node is not set or not joined, try: ./node sel <node_url>")
++                sys.exit(1)
+ 
+         else:
+             self.__manual()
+diff --git a/services/files.py b/services/files.py
+index cbcf1da..8128137 100644
+--- a/services/files.py
++++ b/services/files.py
+@@ -10,6 +10,8 @@ from NessKeys.exceptions.NodeError import NodeError
+ from NessKeys.exceptions.AuthError import AuthError
+ 
+ from Crypto.Hash import SHA3_256
++from NessKeys.Sealed import is_sealed, Broken
++from ness import Web
+ from base64 import b32encode
+ from base64 import b32decode
+ 
+@@ -81,33 +83,28 @@ class files:
+             shadowname)
+ 
+         if result['result'] == 'error':
+-            self.err = result['error']
+-        else:
+-            if self.auth.verify_two_way_result(currentNode['verify'], result):
+-                files = json.loads(
+-                    self.auth.decrypt_two_way_result(
+-                        result, 
+-                        self.Users.getPrivateKey()))['files']
++            raise NodeError(result['error'])
+ 
+-                return files
+-            else:
+-                self.err = " Verifying signature failed "
++        if not self.auth.verify_two_way_result(currentNode['verify'], result):
++            raise AuthError()
+ 
+-                return False
++        # PHP writes an empty list as []
++        return json.loads(self.auth.decrypt_two_way_result(result, self.Users.getPrivateKey()))['files'] or {}
+ 
+-        return True
++    def upload(self, filepath: str, file_shadowname: str, fresh: bool = False):
++        with open(filepath, 'rb') as f:
++            if not is_sealed(f.read(8)):
++                Web.stop('a readable file was about to be sent.')
+ 
+-    def upload(self, filepath: str, file_shadowname: str):
+         myNode = self.myNodes.findNode(self.username, self.node_name)
+         currentNode = self.nodes.findNode(self.node_name) 
+-        filename = os.path.basename(filepath)  
+         
+         if currentNode == False:
+             raise NodeNotFound(self.node_name)
+ 
+         shadowname = myNode['shadowname']
+ 
+-        url = currentNode['url'] + "/files/touch"
++        url = currentNode['url'] + ("/files/rewrite" if fresh else "/files/touch")
+ 
+         result = self.auth.get_by_two_way_encryption(
+             url, 
+@@ -132,8 +129,11 @@ class files:
+                 uploaded = fileinfo['size']
+                 file_size = os.path.getsize(filepath)
+ 
+-                if uploaded >= file_size:
+-                    self.output.line (" *** Olready uploaded *** ")
++                if uploaded > file_size:
++                    return self.upload(filepath, file_shadowname, True)
++
++                if uploaded == file_size:
++                    self.output.line (" *** Already uploaded *** ")
+                     return True
+ 
+                 blocks = math.ceil((file_size - uploaded) / self.block_size)
+@@ -172,10 +172,8 @@ class files:
+                         self.Users.getNonce())
+ 
+                     if result['result'] == 'error':
+-                        self.output.line("")
+-                        self.output.line(" ~~~ Upload failed ~~~ ")
+-                        self.output.line(result['error'])
+-                        return False
++                        file.close()
++                        raise NodeError(result['error'])
+                     else:
+                         if (blocks_uploaded + i) > 0:
+                             GLOBAL.fn_progress(round((blocks_uploaded + i)*100/blocks_total))
+@@ -184,16 +182,17 @@ class files:
+ 
+                 file.close()
+ 
++                there = self.dir().get(file_shadowname, {}).get('size')
++                if there != file_size:
++                    raise NodeError("the node holds {} of {} bytes. Run the command again".format(there, file_size))
++
+                 GLOBAL.fn_progress(100)
+ 
+                 self.output.line ('')
+                 self.output.line (" *** UPLOADED *** ")
+                 self.output.line ("File shadowname: " + file_shadowname)
+             else:
+-                self.output.line(" ~~~ list command FAILED ~~~ ")
+-                self.output.line(" Verifying signature failed ")
+-
+-                return False
++                raise AuthError()
+ 
+         return True
+ 
+@@ -216,8 +215,7 @@ class files:
+             {'file_id': file_id})
+ 
+         if result['result'] == 'error':
+-            self.output.line(" ~~~ fileinfo command FAILED ~~~ ")
+-            self.output.line(result['error'])
++            raise NodeError(result['error'])
+         else:
+             if self.auth.verify_two_way_result(currentNode['verify'], result):
+ 
+@@ -225,17 +223,18 @@ class files:
+ 
+                 fileinfo['dl'] = currentNode['url'] + "/files/download/" + shadowname + "/" + fileinfo['id'] + "/" + self.auth.auth_id(self.Users.getPrivateKey(), currentNode['url'], currentNode["nonce"], self.Users.getUsername(), self.Users.getNonce())
+ 
+-                fileinfo['pub'] = currentNode['url'] + "/files/pub/" + fileinfo['id'] + "-" + shadowname + "-" + self.auth.alternative_id(self.Users.getPrivateKey(), currentNode['url'], currentNode["nonce"], self.Users.getUsername(), self.Users.getNonce())
++                fileinfo['pub'] = self.__share(currentNode['url'], shadowname, fileinfo['filename'])
+ 
+                 return fileinfo
+             else:
+-                self.output.line(" ~~~ fileinfo command FAILED ~~~ ")
+-                self.output.line(" Verifying signature failed ")
+-
+-                return False
++                raise AuthError()
+ 
+         return True
+ 
++    def __share(self, url: str, user_shadowname: str, filename: str) -> str:
++        name = SHA3_256.new(bytes(user_shadowname + '-' + filename, 'utf-8')).digest()
++        return url + '/files/pub/' + b32encode(name).decode('utf-8')
++
+     def fileinfo(self, shadowname: str):
+         dir = self.dir()
+ 
+@@ -321,8 +320,10 @@ class files:
+ 
+         size = fileinfo['size']
+ 
+-        f = open(real_filename, 'ab')
+-        pos = f.tell()
++        pos = os.path.getsize(real_filename) if os.path.exists(real_filename) else 0
++        if pos >= size:                     # nothing to go on with: start over
++            pos = 0
++        f = open(os.open(real_filename, os.O_WRONLY | os.O_CREAT | (os.O_APPEND if pos else os.O_TRUNC), 0o600), 'ab' if pos else 'wb')
+         # print (size, pos, filename, real_filename)
+         blocks_downloaded = round(pos / self.block_size)
+ 
+@@ -337,7 +338,10 @@ class files:
+             shadowname, 
+             self.Users.getNonce(), 
+             headers)
+-        # self.output.line(responce.status_code)
++        # Only the bytes that were asked for. An error page is not a file.
++        if responce.status_code != (206 if pos else 200) and not (pos == 0 and responce.status_code == 206):
++            f.close()
++            raise NodeError("answered {} instead of the file".format(responce.status_code))
+         i = 0
+         for block in responce.iter_content(chunk_size = self.block_size):
+             if GLOBAL.halt:
+@@ -352,7 +356,7 @@ class files:
+                 exit()
+                 
+             f.write(block)
+-            GLOBAL.fn_progress( round( ((blocks_downloaded + i) * self.block_size * 100) / size ) )
++            GLOBAL.fn_progress(min(100, round((blocks_downloaded + i) * self.block_size * 100 / max(1, size))))
+             i += 1
+ 
+             # time.sleep(1)
+@@ -361,7 +365,11 @@ class files:
+ 
+         f.close()
+ 
+-        # os.rename(filename, real_filename)
++        got = os.path.getsize(real_filename)
++        if got != size:
++            if got > size:
++                os.remove(real_filename)
++            raise NodeError("{} of {} bytes arrived. Run the command again".format(got, size))
+ 
+         self.output.line("")
+         self.output.line(" *** DOWNLOAD OK *** ")
+@@ -388,17 +396,13 @@ class files:
+             {'file_id': file_id})
+         
+         if result['result'] == 'error':
+-            self.output.line(" ~~~ remove command FAILED ~~~ ")
+-            self.output.line(result['error'])
++            raise NodeError(result['error'])
+         else:
+             if self.auth.verify_two_way_result(currentNode['verify'], result):
+                 self.output.line(" *** File removed *** ")
+                 return True
+             else:
+-                self.output.line(" ~~~ remove command FAILED ~~~ ")
+-                self.output.line(" Verifying signature failed ")
+-
+-                return False
++                raise AuthError()
+ 
+ 
+     def download(self, shadowname: str, path: str = ''):
+@@ -409,7 +413,8 @@ class files:
+ 
+             if shadowname != file['filename']:          
+                 decr_path = os.getcwd() + '/_dec/'
+-                self.__download(dir[shadowname]['id'], file['filename'], decr_path)
++                os.makedirs(decr_path, 0o700, exist_ok=True)
++                self.__download(dir[shadowname]['id'], shadowname, decr_path)
+             else:
+                 self.__download(dir[shadowname]['id'], file['filename'], path)
+ 
+@@ -479,11 +484,7 @@ class files:
+                     dirf = dir[shadowname]
+ 
+                     if shadowname == file['filename']:
+-                        h_obj = SHA3_256.new()
+-                        h_obj.update( bytes(node_shadowname + '-' + shadowname, "utf-8"))
+-                        hashstring = b32encode(h_obj.digest()).decode('utf-8')
+-                        # pub = currentNode['url'] + "/files/pub/" + dirf['id'] + "-" + node_shadowname + "-" + self.auth.alternative_id(self.Users.getPrivateKey(), currentNode['url'], currentNode["nonce"], self.Users.getUsername(), self.Users.getNonce())
+-                        pub = currentNode['url'] + "/files/pub/" + hashstring
++                        pub = self.__share(currentNode['url'], node_shadowname, shadowname)
+                     else:
+                         pub = ""
+ 
+@@ -507,6 +508,11 @@ class files:
+     def raw(self):
+         return self.dir()
+ 
++    def readable(self):
++        """Files an older version sent in clear: the node knows them by their own name."""
++        files, there = self.filesKey.getAllFiles(self.username, self.node_name), self.dir()
++        return [name for name in files if name == files[name]['filename'] and name in there]
++
+     def jobs(self):
+         myNode = self.myNodes.findNode(self.username, self.node_name)
+         currentNode = self.nodes.findNode(self.node_name)
+@@ -528,7 +534,7 @@ class files:
+ 
+                 if shadowname == file['filename'] and shadowname in dir:
+                     dirf = dir[shadowname]
+-                    pub = currentNode['url'] + "/files/pub/" + dirf['id'] + "-" + node_shadowname + "-" + self.auth.alternative_id(self.Users.getPrivateKey(), currentNode['url'], currentNode["nonce"], self.Users.getUsername(), self.Users.getNonce())
++                    pub = self.__share(currentNode['url'], node_shadowname, shadowname)
+                 else:
+                     pub = "-"
+ 
+@@ -558,17 +564,23 @@ class files:
+         file = self.filesKey.getFile(self.username, self.node_name, shadowname)
+         cryptor = CryptorMaker.make(self.node['cipher'])
+ 
+-        filename = os.path.basename(filepath)
+-        filename_out = os.getcwd() + '/_enc/' + filename
++        os.makedirs(os.getcwd() + '/_enc', 0o700, exist_ok=True)
++        filename_out = os.getcwd() + '/_enc/' + shadowname
+         
+-        bc = BlockCryptor(cryptor, bytes(self.node['key'][:cryptor.getBlockSize()], 'utf8'), self.output, self.block_size)
++        bc = BlockCryptor(cryptor, bytes(self.node['key'], 'utf8'), self.output, self.block_size)
++
++        # A sealed copy whose upload was interrupted: go on with that one, if the file is still the same.
++        if os.path.exists(filename_out) and os.path.getmtime(filename_out) > os.path.getmtime(filepath):
++            bc.check(filename_out)
++            return filename_out, False
+ 
+         self.output.line("Encrypting file from {} to {}".format(filepath, filename_out))
+         bc.encrypt(filepath, filename_out)
++        bc.check(filename_out)
+         self.output.line ("")
+         self.output.line (" *** ENCRYPTED *** ")
+ 
+-        return filename_out
++        return filename_out, True
+ 
+ 
+     def decrypt(self, shadowname: str, path: str = ''):
+@@ -583,13 +595,20 @@ class files:
+             if path != '' and path[-1] != '/':
+                 path = path + '/'
+ 
+-            from_filename = decr_path + file['filename']
+-            to_filename = path + file['filename']
++            from_filename = decr_path + shadowname
++            to_filename = path + os.path.basename(file['filename'])
++
++            if os.path.exists(to_filename):
++                raise NodeError("{} is already here. Move it or give another folder. The sealed copy stays in _dec".format(to_filename))
+             
+-            bc = BlockCryptor(cryptor, bytes(self.node['key'][:cryptor.getBlockSize()], 'utf8'), self.output, self.block_size)
++            bc = BlockCryptor(cryptor, bytes(self.node['key'], 'utf8'), self.output, self.block_size)
+ 
+             self.output.line("Decrypting file from {} to {}".format(from_filename, to_filename))
+-            bc.decrypt(from_filename, to_filename)
++            try:
++                bc.decrypt(from_filename, to_filename)
++            except Broken as e:
++                os.remove(from_filename)
++                raise NodeError("{}: {}. Nothing was kept".format(shadowname, e))
+             self.output.line ("")
+             self.output.line (" *** DECRYPTED *** ")
+             
+@@ -620,10 +639,7 @@ class files:
+             {'filename': self.auth.encrypt(file_shadowname, currentNode['public'])})
+ 
+         if result['result'] == 'error':
+-            # self.output.line(" ~~~ touch command FAILED ~~~ ")
+-            # self.output.line(result['error'])
+-            # raise NodeError(result['error'])
+-            return False
++            raise NodeError(result['error'])
+         else:
+             if self.auth.verify_two_way_result(currentNode['verify'], result):
+ 
+@@ -632,7 +648,7 @@ class files:
+                     self.Users.getPrivateKey()))
+ 
+                 cryptor = CryptorMaker.make(self.backupKey.getCipher())
+-                tc = TextCryptor(cryptor, bytes(self.backupKey.getKey(), 'utf8') [:cryptor.getBlockSize()])
++                tc = TextCryptor(cryptor, bytes(self.backupKey.getKey(), 'utf8'))
+                 data = tc.encrypt(bytes(data, 'utf8'))
+ 
+                 url = currentNode['url'] + "/files/append/" + fileinfo['id']
+@@ -647,6 +663,9 @@ class files:
+                     user_shadowname, 
+                     self.Users.getNonce())
+ 
++                if result['result'] == 'error':
++                    raise NodeError(result['error'])
++
+     # def downloadDecryptStringFromUrl(self, url: str) -> str:
+     #     myNode = self.myNodes.findNode(self.username, self.node_name)
+     #     currentNode = self.nodes.findNode(self.node_name)
+@@ -670,7 +689,7 @@ class files:
+         
+ 
+     #     cryptor = CryptorMaker.make(self.backupKey.getCipher())
+-    #     tc = TextCryptor(cryptor, bytes(self.backupKey.getKey(), 'utf8') [:cryptor.getBlockSize()])
++    #     tc = TextCryptor(cryptor, bytes(self.backupKey.getKey(), 'utf8'))
+     #     data = tc.decrypt(responce.content)
+ 
+     #     return  data.decode('utf-8')
+@@ -702,7 +721,10 @@ class files:
+         
+ 
+         cryptor = CryptorMaker.make(self.backupKey.getCipher())
+-        tc = TextCryptor(cryptor, bytes(self.backupKey.getKey(), 'utf8') [:cryptor.getBlockSize()])
+-        data = tc.decrypt(responce.content)
++        tc = TextCryptor(cryptor, bytes(self.backupKey.getKey(), 'utf8'))
++        try:
++            data = tc.decrypt(responce.content)
++        except (Broken, ValueError):
++            raise NodeError("the list of your files on the node was altered or is sealed with another seed. Nothing was changed here")
+ 
+         return  data.decode('utf-8')
+\ No newline at end of file
+diff --git a/services/node.py b/services/node.py
+index 0c56ad2..da7be72 100644
+--- a/services/node.py
++++ b/services/node.py
+@@ -11,7 +11,7 @@ import json
+ from ness.NessAuth import NessAuth
+ import math
+ import os
+-import requests
++from ness import Web
+ 
+ from NessKeys.interfaces.output import output as ioutput
+ 
+@@ -36,7 +36,7 @@ class node:
+         self.output = output
+ 
+     def nodePing(self, node_url: str) -> dict:
+-        r = requests.get(node_url + '/node/nodes', verify=False)
++        r = Web.get(node_url + '/node/nodes')
+ 
+         if r.status_code != 200:
+             return False
+@@ -49,7 +49,7 @@ class node:
+         return True
+ 
+     def nodeInfo(self, node_url: str) -> dict:
+-        info = requests.get(node_url + '/node/info', verify=False).text
++        info = Web.get(node_url + '/node/info').text
+ 
+         try:
+             info = json.loads(info)
+@@ -63,10 +63,10 @@ class node:
+ 
+ 
+     def nodesList(self, node_url: str) -> dict:
+-        return json.loads(requests.get(node_url + '/node/about', verify=False).text)
++        return json.loads(Web.get(node_url + '/node/about').text)
+ 
+     def about(self, node_url: str) -> dict:
+-        return requests.get(node_url + '/node/about', verify=False).text
++        return Web.get(node_url + '/node/about').text
+ 
+     def join(self, node_name: str):
+         currentNode = self.Nodes.findNode(node_name)
+@@ -161,7 +161,7 @@ class node:
+             return False
+ 
+     def exist(self, node_url: str, username: str) -> bool:
+-        result = requests.get(node_url + '/node/exist/' + username, verify=False).text
++        result = Web.get(node_url + '/node/exist/' + username).text
+         result = json.loads(result)
+         return result['info']['exists']
+ 
+diff --git a/tree.py b/tree.py
+index 424b290..1296ec7 100644
+--- a/tree.py
++++ b/tree.py
+@@ -57,18 +57,24 @@ class Lister:
+ 
+             except MyNodesFileDoesNotExist as e:
+                 print("MY NODES file not found.")
+-                print("RUN ./node set node-url")
++                print("RUN ./node sel node-url")
++                sys.exit(1)
+             except NodesFileDoesNotExist as e:
+                 print("NODES LIST file not found.")
+                 print("RUN ./nodes-update node node-url")
++                sys.exit(1)
+             except NodeNotFound as e:
+                 print("NODE '{}' is not in nodes list".format(e.node))
++                sys.exit(1)
+             except NodeError as e:
+-                print("Error on remote node: " + e.error)
++                print("Error: " + e.error)
++                sys.exit(1)
+             except AuthError as e:
+-                print("Responce verification error")
++                print("The answer is not signed by this node")
++                sys.exit(1)
+             except NodeNotSelected as e:
+                 print("Current node is not set or not joined, try: ./node sel <node_url>")
++                sys.exit(1)
+ 
+         elif len(sys.argv) == 2 and sys.argv[1].lower() == 'files':
+             fm = Container.FileManager()
+@@ -106,18 +112,24 @@ class Lister:
+ 
+             except MyNodesFileDoesNotExist as e:
+                 print("MY NODES file not found.")
+-                print("RUN ./node set node-url")
++                print("RUN ./node sel node-url")
++                sys.exit(1)
+             except NodesFileDoesNotExist as e:
+                 print("NODES LIST file not found.")
+                 print("RUN ./nodes-update node node-url")
++                sys.exit(1)
+             except NodeNotFound as e:
+                 print("NODE '{}' is not in nodes list".format(e.node))
++                sys.exit(1)
+             except NodeError as e:
+-                print("Error on remote node: " + e.error)
++                print("Error: " + e.error)
++                sys.exit(1)
+             except AuthError as e:
+-                print("Responce verification error")
++                print("The answer is not signed by this node")
++                sys.exit(1)
+             except NodeNotSelected as e:
+                 print("Current node is not set or not joined, try: ./node sel <node_url>")
++                sys.exit(1)
+ 
+         else:
+             self.__manual()
+diff --git a/upload.py b/upload.py
+index e8b2145..53fc74d 100644
+--- a/upload.py
++++ b/upload.py
+@@ -32,77 +32,56 @@ class Uploader:
+     def __manual(self):
+         print("*** File upload")
+         print("### USAGE:")
+-        print("#### Upload and encrypt file on service node")
+-        print(" ./upload enc <path to your file to upload>")
+-        print(" ./upload encrypt <path to your file to upload>")
+-        print("#### Upload file on service node with filename=shadowname")
++        print("#### Encrypt a file and upload it. The node sees neither its name nor what is in it")
+         print(" ./upload <path to your file to upload>")
+-        print(" ./upload pub <path to your file to upload>")
+-        print(" ./upload public <path to your file to upload>")
++        print(" ./upload enc <path to your file to upload>")
+ 
+     def process(self):
+ 
+         if ARGS.args(['help']) or ARGS.args(['-h']):
+             self.__manual()
+ 
+-        elif ARGS.args(['enc', str]) or ARGS.args(['encrypt', str]):
+-            filepath = sys.argv[2]
++        elif ARGS.args([str]) or ARGS.args(['enc', str]) or ARGS.args(['encrypt', str]):
++            filepath = sys.argv[-1]
+ 
+             fm = Container.FileManager()
+             
+             try:
++                fm.initKeys()
+                 fm.UploadEncrypt(filepath)
+                 fm.saveKeys()
+ 
+             except FileNotExist as e:
+                 print("File '{}' does not exist".format(e.filename))
++                sys.exit(1)
+             except NodeNotSelected as e:
+                 print("Node '{}' is not joined".format(e.node_url))
+                 print("RUN ./node sel node-url")
++                sys.exit(1)
+             except MyNodesFileDoesNotExist as e:
+                 print("MY NODES file not found.")
+-                print("RUN ./node set node-url")
++                print("RUN ./node sel node-url")
++                sys.exit(1)
+             except NodesFileDoesNotExist as e:
+                 print("NODES LIST file not found.")
+                 print("RUN ./nodes-update node node-url")
++                sys.exit(1)
+             except NodeNotFound as e:
+                 print("NODE '{}' is not in nodes list".format(e.node))
++                sys.exit(1)
+             except NodeError as e:
+-                print("Error on remote node: " + e.error)
++                print("Error: " + e.error)
++                sys.exit(1)
+             except AuthError as e:
+-                print("Responce verification error")
++                print("The answer is not signed by this node")
++                sys.exit(1)
+ 
+ 
+-        elif ARGS.args([str]) or ARGS.args(['pub', str]):
+-            if len(sys.argv) == 3:
+-                filepath = sys.argv[2]
+-            else:
+-                filepath = sys.argv[1]
++        elif ARGS.args(['pub', str]) or ARGS.args(['public', str]):
++            print("Files are never sent readable. Nothing was uploaded.")
++            print("RUN ./upload <path to your file to upload>")
++            sys.exit(1)
+ 
+-            fm = Container.FileManager()
+-            fm.initKeys()
+-            
+-            try:
+-                fm.upload(filepath)
+-                fm.saveKeys()
+-
+-            except FileNotExist as e:
+-                print("File '{}' does not exist".format(e.filename))
+-            except NodeNotSelected as e:
+-                print("Node '{}' is not joined".format(e.node_url))
+-                print("RUN ./node sel node-url")
+-            except MyNodesFileDoesNotExist as e:
+-                print("MY NODES file not found.")
+-                print("RUN ./node set node-url")
+-            except NodesFileDoesNotExist as e:
+-                print("NODES LIST file not found.")
+-                print("RUN ./nodes-update node node-url")
+-            except NodeNotFound as e:
+-                print("NODE '{}' is not in nodes list".format(e.node))
+-            except NodeError as e:
+-                print("Error on remote node: " + e.error)
+-            except AuthError as e:
+-                print("Responce verification error")
+         else:
+             self.__manual()
+ 

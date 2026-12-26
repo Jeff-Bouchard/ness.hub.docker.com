@@ -18,7 +18,10 @@ Bash: Linux (x86_64, aarch64) and Git Bash on Windows 64-bit. Everything under `
 **Your own node first.** If your node already answers on the RPC port your `emercoin.conf` sets (emercoin-qt or emercoind),
 it is used as is and `stop` never touches it. The data dir is your usual one (`~/.emercoin`,
 `%APPDATA%\Emercoin`), so an existing wallet and chain are reused. The entropy feeder logs in with
-the node's cookie, or with `rpcuser`/`rpcpassword` read from that `emercoin.conf`.
+the node's cookie, or with `rpcuser`/`rpcpassword` read from that `emercoin.conf`. Only the chain gate
+(`chain-gate/gate.py`, port 46663) uses that login; everything else asks the gate, which never passes on a wallet
+call. Installed this way all parts run as your own user, so a program that is broken into could still read your
+files. The containers keep them apart, this does not.
 
 **Windows:** there is no `/dev/random` to feed; the feeder still runs its seed-bound cycles and its
 status says the sink is unavailable. macOS: Emercoin publishes no 0.8.6 binary — reported as not found.

@@ -20,9 +20,10 @@ PRIVATENESS_PORT_RPC=46660
 PRIVATENESS_PORT_P2P=46606
 EMERCOIN_PORT_P2P=46661
 EMERCOIN_PORT_RPC=46662
+CHAIN_GATE_PORT=46663
+EMERDNS_PORT=46635
 SSH_GATEWAY_PORT=46622
 DNS_PORT=46653
-DNS_API_PORT=46654
 SKYWIRE_PORT=46680
 SKYWIRE_DESK_PORT=46681
 SKYWIRE_CHAT_PORT=46682
@@ -75,6 +76,9 @@ ness_ports_load() {
     if [ -d "$hub" ] && ! grep -qE "^${var}=${val}\$" "$hub/.env" 2>/dev/null; then ness_env_set "$hub" "$var" "$val"; fi
   done <<< "$NESS_PORT_DEFAULTS"
   ness_bind_load "$hub" || bad=1
+  # Yggdrasil needs IPv6 inside the containers' network; a machine without IPv6 could not even start it with this
+  [ -z "${LBRTYNET_SYSCTL:-}" ] && [ -d /proc/sys/net/ipv6 ] && export LBRTYNET_SYSCTL=net.ipv6.conf.all.disable_ipv6=0
+  [ -n "${LBRTYNET_SYSCTL:-}" ] && [ -d "$hub" ] && ness_env_set "$hub" LBRTYNET_SYSCTL "$LBRTYNET_SYSCTL"
   return "$bad"
 }
 

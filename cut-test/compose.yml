@@ -15,7 +15,11 @@ services:
   emercoin-core:
     container_name: ${CUT_HUB}-emercoin-core
     pull_policy: never
-    command: !override ["-regtest", "-rpccookiefile=/data/.cookie", "-addnode=${CUT_OTHER}:${EMERCOIN_PORT_P2P}", "-rpcauth=${EMERCOIN_RPC_AUTH}", "-port=${EMERCOIN_PORT_P2P}", "-rpcport=${EMERCOIN_PORT_RPC}"]
+    command: !override ["-regtest", "-rpccookiefile=/data/.cookie", "-addnode=${CUT_OTHER}:${EMERCOIN_PORT_P2P}", "-rpcauth=${EMERCOIN_RPC_AUTH}", "-port=${EMERCOIN_PORT_P2P}", "-rpcport=${EMERCOIN_PORT_RPC}",
+      "-emcdns", "-emcdnsbindip=.127.0.0.1", "-emcdnsport=${EMERDNS_PORT}", "-emcdnsverbose=0"]
+  chain-gate:
+    container_name: ${CUT_HUB}-chain-gate
+    pull_policy: never
   privateness:
     container_name: ${CUT_HUB}-privateness
     pull_policy: never
@@ -42,8 +46,11 @@ services:
     pull_policy: never
   ssh-gateway:
     container_name: ${CUT_HUB}-ssh-gateway
-    image: nessnetwork/ssh-gateway
     pull_policy: never
+    ports: !reset []
+    networks: !override
+      ssh:
+        ipv4_address: ${CUT_SSH_IP}
   skywire:
     container_name: ${CUT_HUB}-skywire
     pull_policy: never
@@ -60,4 +67,7 @@ services:
 networks:
   cut:
     name: ${CUT_NET}
+    external: true
+  ssh:
+    name: ${CUT_NET}-ssh
     external: true

@@ -100,7 +100,7 @@ Each step stands alone and can be undone.
 | NESS peers | one web address for the list, five fixed addresses | the NESS link finds hubs in Emercoin; the rest once the record names some |
 | Emercoin | asks about 120 STUN servers of strangers for its own address at every start; DNS seeds | set or switch off; peers from our own list |
 | NESS Suite | two fixed explorer addresses | read them from this hub's own NESS node |
-| DNS, SSH gateway, Skywire, Yggdrasil, I2P in Docker | broken even with the internet on | one by one: [the cut test's result](NESS-LINK.md#result-2026-12-25-7-of-12-parts-work) |
+| Skywire, I2P in Docker | need others outside: [the cut test's result](NESS-LINK.md#result-2026-12-26-11-of-13-parts-work) | our own Skywire directory; Yggdrasil peers of our own |
 | Call and message alerts on phones | Google's push service, when it is configured | keep it optional; the app must work without it |
 
 The first version of this list came from reading the configuration. The cut test added the last three rows.

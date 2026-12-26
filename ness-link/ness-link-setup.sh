@@ -58,7 +58,7 @@ die() { printf '\033[31m[ness-link]\033[0m %s\n' "$*" >&2; exit 1; }
 # shellcheck source=../lib/ports.sh
 . "$HUB/lib/ports.sh"
 ness_ports_load "$HUB" >/dev/null || die "lib/ports.sh refused the ports in $HUB/.env"
-: "${NESS_RELAY_PORT:?}" "${NESS_LINK_PORT:?}" "${PRIVATENESS_PORT_P2P:?}" "${EMERCOIN_PORT_RPC:?}"
+: "${NESS_RELAY_PORT:?}" "${NESS_LINK_PORT:?}" "${PRIVATENESS_PORT_P2P:?}" "${EMERCOIN_PORT_RPC:?}" "${CHAIN_GATE_PORT:?}"
 
 as_root() { [ "$(id -u)" = 0 ] && "$@" || sudo "$@"; }
 setting() {   # NAME default: the environment, else .env
@@ -189,11 +189,11 @@ After=network.target
 
 [Service]
 User=$(id -un)
-Environment=NESS_LINK_RECORD=$RECDIR/record EMERCOIN_PORT_RPC=$EMERCOIN_PORT_RPC "NESS_LINK_EMERCOIN_DIR=$(emc_dir)"
+Environment=NESS_LINK_RECORD=$RECDIR/record EMERCOIN_PORT_RPC=$CHAIN_GATE_PORT EMERCOIN_RPC_USER=reader EMERCOIN_RPC_PASS=none
 ExecStart=$BIN record --loop
 StateDirectory=ness-link-record
 StateDirectoryMode=0755
-ProtectHome=read-only
+ProtectHome=yes
 $harden
 
 [Install]
