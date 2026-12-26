@@ -118,8 +118,9 @@ engine() {
     if [ -n "$pre" ] || [ "$(docker info -f '{{.OSType}}' 2>/dev/null)" = linux ]; then
       RT="${pre:+$pre }docker"
       if $RT compose version >/dev/null 2>&1; then E="$RT compose"; return 0; fi
-      if command -v docker-compose >/dev/null 2>&1; then E="${pre:+$pre }docker-compose"; return 0; fi
-      warn "Docker runs but has no compose plugin (Debian/Raspberry Pi OS: sudo apt install docker-compose-plugin)"
+      # the old docker-compose 1.x (Debian 12's package) cannot read the hub's file
+      if ness_compose_two; then E="${pre:+$pre }docker-compose"; return 0; fi
+      warn "Docker runs, but without a compose the hub can use (2.0 or newer)"
     fi
   fi
   if command -v podman >/dev/null 2>&1 && podman info >/dev/null 2>&1; then
@@ -131,7 +132,7 @@ engine() {
 }
 
 why_no_engine() {
-  if [ "$MODE" = auto ]; then say "no Docker/Podman running here — deploying natively (that is the default without one)"; return; fi
+  if [ "$MODE" = auto ]; then say "no Docker/Podman the hub can use here — deploying natively (that is the default without one)"; return; fi
   if command -v docker >/dev/null 2>&1; then warn "Docker is installed but not running (./deploy-ness.sh --docker starts it)"
   elif command -v podman >/dev/null 2>&1; then warn "Podman is installed but not answering"
   else warn "no Docker or Podman on this machine (./deploy-ness.sh --docker installs it)"; fi

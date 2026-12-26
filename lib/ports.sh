@@ -217,6 +217,8 @@ ness_port_holder() {
 # LBRTYnet: Rat's make install puts weave in /usr/local/bin and the peerd blade in /opt/lbrty/blades.
 # Never "command -v weave": /usr/bin/weave is TeX's WEB tool (texlive-binaries), not LBRTYnet.
 ness_lbrty_installed() { [ -x /usr/local/bin/weave ] && [ -f /opt/lbrty/blades/peerd.blade ]; }
+# a separate docker-compose of version 2 or newer
+ness_compose_two() { case "$(docker-compose version --short 2>/dev/null | tr -d 'v\r')" in ''|0.*|1.*) return 1 ;; esac; }
 # Skywire: the skywire-bin package ships "skywire" (visor = "skywire visor"); older ones "skywire-visor".
 ness_skywire_bin() { command -v skywire 2>/dev/null || command -v skywire-visor 2>/dev/null || { [ -x /opt/skywire/skywire ] && echo /opt/skywire/skywire; }; }
 ness_skywire_running() { pgrep -x skywire >/dev/null 2>&1 || pgrep -x skywire-visor >/dev/null 2>&1; }

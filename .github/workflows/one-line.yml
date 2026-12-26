@@ -25,7 +25,7 @@ jobs:
     timeout-minutes: 358
     steps:
       - uses: actions/checkout@v4
-      - run: python3 hand/tests/real_run.py --branch "$GITHUB_REF_NAME" --minutes 345 -- ${{ matrix.how }}
+      - run: python3 hand/tests/real_run.py --branch "$GITHUB_REF_NAME" --minutes 345 --must 0,1,2.5,3,4,5,7 -- ${{ matrix.how }}
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: 'cast ${{ matrix.os }}', path: run.cast }
@@ -38,11 +38,15 @@ jobs:
         include:
           - { release: bookworm, on: ubuntu-24.04, who: 'sudo', how: '' }
           - { release: trixie, on: ubuntu-24.04, who: 'sudo', how: '' }
+          # with Docker: there already, installed by the hub, and Debian 12's old compose (then without Docker)
+          - { release: trixie, on: ubuntu-24.04, who: 'sudo', how: '', docker: 'docker.io docker-cli docker-compose docker-buildx', must: '0,1,2.5,3,4,5,7' }
+          - { release: trixie, on: ubuntu-24.04, who: 'sudo', how: '--hand --docker', must: '0,1,2.5,3,4,5,7' }
+          - { release: bookworm, on: ubuntu-24.04, who: 'sudo', how: '', docker: 'docker.io docker-compose' }
           - { release: trixie, on: ubuntu-24.04, who: 'root password', how: '' }
           - { release: bookworm, on: ubuntu-24.04, who: 'root password', how: '--hand --native' }
           - { release: trixie, on: ubuntu-24.04-arm, who: 'sudo', how: '--hand --native' }
     runs-on: ${{ matrix.on }}      # the machine underneath; everything happens in the Debian below
-    name: debian ${{ matrix.release }}, ${{ matrix.on == 'ubuntu-24.04-arm' && 'ARM, ' || '' }}${{ matrix.who }} ${{ matrix.how }}
+    name: debian ${{ matrix.release }}, ${{ matrix.on == 'ubuntu-24.04-arm' && 'ARM, ' || '' }}${{ matrix.who }} ${{ matrix.docker && 'with Docker' || '' }} ${{ matrix.how }}
     timeout-minutes: 358
     steps:
       - uses: actions/checkout@v4
@@ -50,19 +54,19 @@ jobs:
         run: |
           docker build -t deb - <<'D'
           FROM debian:${{ matrix.release }}
-          RUN apt-get update -q && apt-get install -y -q --no-install-recommends systemd systemd-sysv dbus wget ca-certificates python3 procps ${{ matrix.who == 'sudo' && 'sudo' || '' }} \
-           && useradd -m -s /bin/bash ${{ matrix.who == 'sudo' && '-G sudo' || '' }} ann && printf 'ann:correct horse\nroot:battery staple\n' | chpasswd
+          RUN apt-get update -q && apt-get install -y -q --no-install-recommends systemd systemd-sysv dbus wget ca-certificates python3 procps ${{ matrix.who == 'sudo' && 'sudo' || '' }} ${{ matrix.docker }} \
+           && useradd -m -s /bin/bash ${{ matrix.who == 'sudo' && '-G sudo' || '' }} ann && printf 'ann:correct horse\nroot:battery staple\n' | chpasswd ${{ matrix.docker && '&& usermod -aG docker ann' || '' }}
           RUN printf '#!/bin/sh\necho "$1" >> /tmp/opened\n' > /usr/local/bin/xdg-open && chmod +x /usr/local/bin/xdg-open
           CMD ["/sbin/init"]
           D
-          docker run -d --name deb --privileged --cgroupns=host -v /sys/fs/cgroup:/sys/fs/cgroup:rw --tmpfs /run -v "$PWD/hand/tests:/t:ro" deb
+          docker run -d --name deb --privileged --cgroupns=host -v /sys/fs/cgroup:/sys/fs/cgroup:rw --tmpfs /run -v /var/lib/docker -v "$PWD/hand/tests:/t:ro" deb
           sleep 5; docker exec deb systemctl is-system-running || true
-      - run: docker exec -u ann -w /home/ann -e HOME=/home/ann -e DISPLAY=:0 -e LANG=C.UTF-8 deb python3 /t/real_run.py --branch "$GITHUB_REF_NAME" --minutes 345 --password 'correct horse' ${{ matrix.who != 'sudo' && '--root-password "battery staple"' || '' }} -- ${{ matrix.how }}
+      - run: docker exec -u ann -w /home/ann -e HOME=/home/ann -e DISPLAY=:0 -e LANG=C.UTF-8 deb python3 /t/real_run.py --branch "$GITHUB_REF_NAME" --minutes 345 --password 'correct horse' ${{ matrix.who != 'sudo' && '--root-password "battery staple"' || '' }} --must '${{ matrix.must || '0,1,2.5,5,7' }}' -- ${{ matrix.how }}
       - if: always()
         run: docker cp deb:/home/ann/run.cast . && docker exec deb cat /tmp/opened
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: 'cast debian ${{ matrix.release }} ${{ matrix.who }} ${{ matrix.on }} ${{ matrix.how }}', path: run.cast }
+        with: { name: 'cast debian ${{ matrix.release }} ${{ matrix.who }} ${{ matrix.on }} ${{ matrix.docker && 'with Docker' || '' }} ${{ matrix.how }}', path: run.cast }
 
   windows-parts:
     strategy:

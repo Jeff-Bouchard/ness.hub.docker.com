@@ -188,14 +188,16 @@ _d_setkv() {   # key=value in an ini-like file: replace the line, or append it
   else printf '%s=%s\n' "$2" "$3" >> "$1"; fi
 }
 _dfix_docker_install() {
-  local compose=""
+  local compose="" more="" p
   for p in docker-compose-plugin docker-compose-v2 docker-compose; do
-    apt-cache show "$p" >/dev/null 2>&1 && { compose="$p"; break; }
+    case "$(apt-cache policy "$p" 2>/dev/null | sed -n 's/^ *Candidate: *\([0-9]*:\)\{0,1\}//p')" in ''|'(none)'|0.*|1.*) ;; *) compose="$p"; break ;; esac
   done
-  _d_apt docker.io ${compose:+$compose} || return 1
+  [ -n "$compose" ] || { _d_bad "your distribution has no Docker compose of version 2 or newer. Run ./deploy-ness.sh --native: the hub needs no Docker"; return 1; }
+  for p in docker-cli docker-buildx; do apt-cache show "$p" >/dev/null 2>&1 && more="$more $p"; done      # packages of their own on Debian 13
+  _d_apt docker.io "$compose" $more || return 1
   ness_sudo systemctl enable --now docker
   [ "$(id -u)" = 0 ] || ness_sudo usermod -aG docker "$(_d_user)"
-  docker compose version >/dev/null 2>&1 || ness_sudo docker compose version >/dev/null 2>&1 || command -v docker-compose >/dev/null 2>&1 \
+  docker compose version >/dev/null 2>&1 || ness_sudo docker compose version >/dev/null 2>&1 || { command -v docker >/dev/null 2>&1 && ness_compose_two; } \
     || { _d_bad "Docker installed but no compose for it in your distribution's packages"; return 1; }
 }
 _dfix_docker_start() { ness_sudo systemctl enable --now docker; }

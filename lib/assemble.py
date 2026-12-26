@@ -76,7 +76,7 @@ def radio():
 
 def panel():
     try:
-        c = http.client.HTTPConnection("127.0.0.1", 8000, timeout=5)
+        c = http.client.HTTPConnection(os.environ.get("PANEL") or "127.0.0.1:8000", timeout=5)      # 8000: in its container
         c.request("GET", "/api/user")
         code = c.getresponse().status
     except OSError:

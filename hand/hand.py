@@ -40,7 +40,7 @@ def state():
             s.update(now=step, part=None, chain=False)
             if k:
                 k["is"] = "now"
-        elif what in ("ok", "skip") and k:
+        elif what in ("ok", "skip", "later") and k:
             k["is"] = what
         elif what == "proof" and k:
             k["proof"].append(text)

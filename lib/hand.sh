@@ -10,7 +10,7 @@ hand_word() {   # one sentence, in the user's language
 }
 hand_tell() { printf '%s\n' "$*" > /dev/tty; }
 
-# hand <layer|setup|all> <now|ok|skip|proof|wait|stop|done> [detail]
+# hand <layer|setup|all> <now|ok|skip|later|proof|wait|stop|done> [detail]
 hand() {
   [ -n "${NESS_HAND:-}" ] && [ -d "$NESS_HAND" ] || return 0
   local t; t="$(printf '%s' "${3:-}" | tr '\t\r\n' '   ')"
@@ -18,7 +18,7 @@ hand() {
   case "$2" in
     now)  hand_tell ""; hand_tell "  $(hand_word "$1.now") ..." ;;
     ok)   printf '\r\033[K' > /dev/tty; hand_tell "  $(printf '\033[1;33m♪ %s\033[0m' "$(hand_word "$1")")  $(hand_word proven)" ;;
-    skip) hand_tell "  - $(hand_word "$1")  $(hand_word skip)" ;;
+    skip|later) hand_tell "  - $(hand_word "$1")  $(hand_word "$2")" ;;
     wait) [ -n "${HAND_SAID:-}" ] || case "$t" in *block*) hand_tell "  $(hand_word chain)"; HAND_SAID=1 ;; esac
           printf '\r\033[K    %s' "$t" > /dev/tty ;;
     stop) hand_tell ""; hand_tell "  $(printf '\033[1;31m%s\033[0m' "$(hand_word stop)")${t:+: $t}"

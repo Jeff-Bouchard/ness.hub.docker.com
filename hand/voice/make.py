@@ -7,7 +7,7 @@ import hashlib, json, pathlib, re, subprocess, sys, tempfile
 
 HERE = pathlib.Path(__file__).resolve().parent
 VOICE = {"en": ("af_heart", "en-us"), "fr": ("ff_siwis", "fr-fr")}
-SPOKEN = r"setup\.(now|do)|rest|chain|password|press|\d(\.5)?(\.now|\.what)?|skip|wait|busy|proven|stop(\.do|\.log)?|done(\.do|\.open|\.again)?|part|lost(\.do)?"
+SPOKEN = r"setup\.(now|do)|rest|chain|password|press|\d(\.5)?(\.now|\.what)?|skip|later|wait|busy|proven|stop(\.do|\.log)?|done(\.do|\.open|\.again)?|part|lost(\.do)?"
 
 
 def sentences(lang):

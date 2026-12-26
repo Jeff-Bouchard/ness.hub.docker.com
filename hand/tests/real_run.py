@@ -11,7 +11,7 @@ a = argparse.ArgumentParser()
 a.add_argument("--branch", default="master"); a.add_argument("--minutes", type=float, default=330)
 a.add_argument("--password", default=""); a.add_argument("--root-password", default=""); a.add_argument("--cast", default="run.cast")
 a.add_argument("--stop-at", default="", help="good enough: this layer is being worked on (0 = the chain is being read)")
-a.add_argument("rest", nargs="*")
+a.add_argument("--must", default="", help="layers that have to be proven, such as 0,1,2.5,5,7"); a.add_argument("rest", nargs="*")
 A = a.parse_args()
 LINE = "u=https://raw.githubusercontent.com/Jeff-Bouchard/ness.hub.docker.com/%s/get.sh; (wget -qO- $u 2>/dev/null || curl -fsSL $u) | " % A.branch
 if A.branch != "master": LINE += "NESS_HUB_BRANCH=%s " % A.branch
@@ -102,6 +102,10 @@ if code != 0:
     print("---- log ----"); print(open(log, encoding="utf-8", errors="replace").read()[-12000:] if os.path.exists(log) else "(none)")
     sys.exit("not ready: exit %s after %.0f minutes" % (code, (time.time() - t.t0) / 60))
 if A.stop_at: sys.exit(0)
+late = [e[0] for e in ev if e[1] == "later"]
+if late: print(open(log, encoding="utf-8", errors="replace").read()[-6000:]); sys.exit("installed, but not joined: layer " + ", ".join(late))
+missing = [k for k in A.must.split(",") if k and [k, "ok"] not in [e[:2] for e in ev]]
+if missing: sys.exit("not proven here, and it should be: layer " + ", ".join(missing))
 done = [e for e in ev if e[1] == "done"]
 if not done: sys.exit("ended without a word")
 page = urllib.request.build_opener(urllib.request.ProxyHandler({})).open(done[-1][2], timeout=30)

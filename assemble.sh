@@ -27,6 +27,7 @@ if [ -n "$R" ]; then :
 elif [ "$(docker info -f '{{.OSType}}' 2>/dev/null)" = linux ]; then R=docker; elif ! ness_windows && sudo -n docker info >/dev/null 2>&1; then R="sudo -n docker"; elif podman info >/dev/null 2>&1; then R=podman; fi
 [ -n "$R" ] && { [ "$START" = 1 ] && [ "${ASSEMBLE_NATIVE:-0}" != 1 ] || $R inspect "${P}lbrtynet" >/dev/null 2>&1; } || R=""
 [ "${ASSEMBLE_NATIVE:-0}" = 1 ] && R=""
+[ -z "$R" ] || [ "$START" = 0 ] || [ -n "${COMPOSE:-}" ] || $R compose version >/dev/null 2>&1 || R=""      # nothing to start containers with
 if [ -n "$R" ]; then . "$HUB/lib/secrets.sh"; ness_secrets_load "$HUB" || exit 1; fi
 
 ok()   { printf '     \033[32mproven\033[0m      %s\n' "$*"; hand "$L" proof "$*"; }
@@ -47,7 +48,7 @@ in_hub() {   # python in the hub's own network, with no rights and no secret
     $R run --rm -i --network "container:${P}lbrtynet" --cap-drop ALL --security-opt no-new-privileges --read-only --user 1000:1000 \
       -e CHAIN_GATE_PORT -e EMERCOIN_PORT_RPC -e DNS_PORT -e PRIVATENESS_PORT_RPC -e SUITE_HTTP_PORT -e NESS_TOML \
       --entrypoint python nessnetwork/chain-gate -I - "$@" < "$HUB/lib/assemble.py"
-  else MSYS2_ENV_CONV_EXCL=NESS_TOML EMERCOIN_PORT_RPC="$RPC" "$NESS_PY" -I - "$@" < "$HUB/lib/assemble.py"; fi
+  else MSYS2_ENV_CONV_EXCL=NESS_TOML EMERCOIN_PORT_RPC="$RPC" PANEL="${SUITE_BIND_ADDR:-127.0.0.1}:$SKYWIRE_PORT" "$NESS_PY" -I - "$@" < "$HUB/lib/assemble.py"; fi
 }
 RPC=""; [ -n "$R" ] || RPC="$(bash "$HUB/ness-native.sh" rpc-port | tail -1 | tr -d '\r')"
 [ -n "$R" ] || case "$RPC" in ''|*[!0-9]*) echo "[ness] cannot tell Emercoin's port" >&2; exit 1 ;; esac
@@ -60,7 +61,7 @@ prove() {   # proof, seconds to wait while it says "not yet" (0: as long as it t
     [ $rc = 0 ] && { ok "$out"; return 0; }
     [ $rc = 3 ] || stop "$out"
     if [ "$START" = 0 ] && [ "${2:-60}" = 0 ]; then stop "$out"; fi
-    if [ "${3:-}" = optional ] && { [ "$START" = 0 ] || [ "$SECONDS" -ge "$end" ]; }; then note "$out. Nothing above stands on it"; OPEN="$OPEN layer $L,"; return 0; fi
+    if [ "${3:-}" = optional ] && { [ "$START" = 0 ] || [ "$SECONDS" -ge "$end" ]; }; then note "$out. Nothing above stands on it"; IS=later; OPEN="$OPEN layer $L,"; return 0; fi
     [ "${2:-60}" = 0 ] || [ "$SECONDS" -lt "$end" ] || stop "$out"
     if [ "${2:-60}" = 0 ]; then [ "$out" = "$said" ] || printf '     waiting     %s\n' "$out"; [ "$out" = "$said" ] || hand "$L" wait "$out"; said="$out"; sleep 30; else sleep 3; fi
   done
@@ -147,7 +148,7 @@ note "WireGuard is yours, outside the hub: nothing here to prove"
 
 layer 2.5 "Mesh"
 up skywire
-if [ -n "$R" ] || [ -n "$(ness_skywire_bin)" ]; then prove panel 90 optional; else note "Skywire is not installed. Nothing above stands on it"; OPEN="$OPEN layer $L,"; fi
+if [ -n "$R" ] || [ -n "$(ness_skywire_bin)" ]; then prove panel 180 optional; else note "Skywire is not installed. Nothing above stands on it"; OPEN="$OPEN layer $L,"; fi
 holds skywire
 
 layer 3 "Names"

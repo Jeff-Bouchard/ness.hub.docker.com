@@ -21,11 +21,11 @@ if command -v podman-compose &>/dev/null && podman info &>/dev/null 2>&1; then
 elif command -v podman &>/dev/null && podman info &>/dev/null 2>&1 && podman compose version &>/dev/null 2>&1; then
     ENGINE="podman compose"
     RUNTIME="podman"
-elif command -v docker-compose &>/dev/null && docker info &>/dev/null 2>&1; then
-    ENGINE="docker-compose"
-    RUNTIME="docker"
-elif command -v docker &>/dev/null && docker info &>/dev/null 2>&1; then
+elif command -v docker &>/dev/null && docker info &>/dev/null && docker compose version &>/dev/null; then
     ENGINE="docker compose"
+    RUNTIME="docker"
+elif command -v docker &>/dev/null && docker info &>/dev/null && ! docker-compose version --short 2>&1 | grep -qvE '^v?([2-9]|[1-9][0-9])\.'; then
+    ENGINE="docker-compose"         # 2.0 or newer: 1.x cannot read the hub's file
     RUNTIME="docker"
 else
     # No Docker/Podman running: native mode (ness-native.sh) — no error, no fake engine.

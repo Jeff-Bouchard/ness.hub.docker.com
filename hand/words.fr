@@ -56,6 +56,7 @@ of=lu
 7.now=Démarrage de votre NESS
 7.what=Votre portefeuille, vos messages, vos fichiers et vos appels.
 skip=Pas sur cet ordinateur. Ce n'est pas grave.
+later=Installé sur cet ordinateur, mais pas encore relié aux autres. Il continue d'essayer tout seul.
 wait=Pas encore commencé. Chaque touche attend celle d'avant.
 busy=En cours.
 proven=Vérifié, ça marche.

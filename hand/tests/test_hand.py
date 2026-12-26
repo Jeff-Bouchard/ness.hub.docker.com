@@ -25,7 +25,7 @@ class Run:
         self.hub, self.out, b = self.t / "a hub", "", self.t / "bin"      # a space in the path, on purpose
         shutil.copytree(HUB, self.hub, ignore=shutil.ignore_patterns(".git", ".env*"))
         a = self.hub / "assemble.sh"                                      # the chain is asked every 30 s
-        a.write_text(a.read_text().replace("sleep 30", "sleep 2").replace("prove panel 90", "prove panel 3"))
+        a.write_text(a.read_text().replace("sleep 30", "sleep 2").replace("prove panel 180", "prove panel 3"))
         (self.hub / "lib/doctor.sh").write_text('DOC_DESC=(); doctor_scan(){ echo "deep words"; DOC_DESC=("install packages: libxml2-dev" "raise swap to 1 GB" "a new thing without words"); }\n'
                                                 'doctor_fix(){ [ "$DOCTOR_YES" = 1 ] && echo fixed > "%s/fixed"; sleep 1; }\n' % self.t)
         (self.hub / "e2e-test.sh").write_text("exit 0\n")
@@ -119,7 +119,7 @@ if PART == "well":
     g.click(".key >> nth=4"); ck("a key says what it does before it is lit", "Finds addresses" in g.text_content("#about") and "Not started" in g.text_content("#about"))
     g.wait_for_selector("#open:not([hidden])", timeout=30000)
     ck("ends with the way in", g.get_attribute("#open", "href") == "http://127.0.0.1:46601/console" and g.text_content("h1") == "Your NESS is ready")
-    ck("six keys lit, tunnel and mesh said to be missing", g.eval_on_selector_all(".key", "k => k.map(x => x.dataset.is).join()") == "ok,ok,skip,skip,ok,ok,ok,ok")
+    ck("six keys lit, tunnel and mesh said to be missing", g.eval_on_selector_all(".key", "k => k.map(x => x.dataset.is).join()") == "ok,ok,skip,later,ok,ok,ok,ok")
     quiet = not [x for x in g.asked if x.endswith(".mp3")]; g.click("#sound"); g.click(".key >> nth=0"); ck("silent until asked, then it reads aloud", quiet and g.get_attribute("#sound", "aria-pressed") == "true")
     hears(g); heard = [x.rsplit("/", 1)[1] for x in g.asked if x.endswith(".mp3")]
     ck("the key pressed is what it reads", heard[-1].startswith("en-0")); shot(g, "done")

@@ -56,6 +56,7 @@ of=done
 7.now=Starting your NESS
 7.what=Your wallet, mail, files and calls.
 skip=Not on this computer. That is fine.
+later=It is on this computer, but has not joined the others yet. It keeps trying by itself.
 wait=Not started yet. Each key waits for the one before it.
 busy=Working on it now.
 proven=Checked and working.
