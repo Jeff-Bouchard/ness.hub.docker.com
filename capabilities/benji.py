@@ -2,9 +2,9 @@
 """
 benji.py: closed capability sets for agents, on the 24 keys of the Benji piano.
 
-    The agent proposes a key. It never authorizes. This program answers PERMIT
-    or REFUSE from signed records on chain, and nothing in the agent's context
-    can change that answer. It runs nothing itself.
+    This program answers PERMIT or REFUSE to one question from signed records on
+    chain: the grant, and a separate sanity check. Nothing in the agent's context
+    can change that answer. It runs nothing itself. See keybed.py.
 
     permit <agent> < proposal.json      answer one proposal
     open <agent>                        start the ledger of a new grant
@@ -27,7 +27,7 @@ import xml.etree.ElementTree as ET
 import ness_proof as proof
 from ness_proof import Invalid, Unproven
 
-KEY, CAP, STOP, FLEET = (f"ness:worm:{t}:1.0" for t in ("key", "cap", "stop", "fleet"))
+KEY, CAP, STOP, FLEET, CHECK = (f"ness:worm:{t}:1.0" for t in ("key", "cap", "stop", "fleet", "check"))
 SLOTS = 8                       # every list on chain shows 8 entries, used or not
 
 # The keybed: 24 notes, one action each. "pick" is a choice from a closed list,
@@ -121,6 +121,23 @@ def check_cap(el):
             "nonce": proof.b64(el.get("nonce"), 16, "nonce").hex()}
 
 
+def check_sanity(el):
+    """The second object. The grant says what may be done, this one whether a yes makes sense now:
+    cost = most coin hours one yes may cost, gap = blocks between two, day = how many in 175 blocks,
+    wait = seconds a question stays open. A key that is not here is refused, granted or not."""
+    if el.tag != "check":
+        raise Invalid("not a sanity check")
+    proof.attrs(el, "wait", "nonce", "until", "sig")
+    proof.b64(el.get("nonce"), 16, "nonce")
+    keys = {}
+    for k in el:
+        proof.attrs(k, "note", "cost", "gap", "day")
+        if k.tag != "key" or len(k) or k.get("note") not in BED or k.get("note") in keys:
+            raise Invalid("the sanity check names a key that is not on the keybed, or one twice")
+        keys[k.get("note")] = tuple(proof.uint(k.get(a), a) for a in ("cost", "gap", "day"))
+    return {"wait": proof.uint(el.get("wait"), "wait", 3600), "keys": keys}
+
+
 def check_stop(el):
     if el.tag != "stop":
         raise Invalid("not a stop list")
@@ -189,7 +206,7 @@ class Ledger:
 
     def start(self):
         try:
-            proof.write_private(self.path, json.dumps({"spent": 0, "uses": {}, "ids": []}))
+            proof.write_private(self.path, json.dumps({"spent": 0, "uses": {}, "ids": [], "at": {}}))
         except FileExistsError:
             raise Unproven("this grant already has a ledger. It is never reset")
 
@@ -197,13 +214,15 @@ class Ledger:
         try:
             with open(self.path) as f:
                 d = json.load(f)
-            ok = set(d) == {"spent", "uses", "ids"} and type(d["spent"]) is int and d["spent"] >= 0 \
+            ok = set(d) == {"spent", "uses", "ids", "at"} and type(d["spent"]) is int and d["spent"] >= 0 \
                 and isinstance(d["ids"], list) and isinstance(d["uses"], dict) \
                 and all(k in BED and type(v) is int and v >= 0 for k, v in d["uses"].items()) \
-                and sum(d["uses"].values()) == len(d["ids"])
+                and sum(d["uses"].values()) == len(d["ids"]) \
+                and {k: len(v) for k, v in d["at"].items()} == d["uses"] \
+                and all(type(b) is int for v in d["at"].values() for b in v)
         except FileNotFoundError:
             raise Unproven("no ledger for this grant. Start it once with: open <agent>")
-        except (OSError, ValueError, TypeError):
+        except (OSError, ValueError, TypeError, AttributeError):
             ok = False
         if not ok:
             raise Unproven("the ledger is damaged")
@@ -231,13 +250,17 @@ def grants(chain, agent):
     return caps
 
 
-def permit(chain, home, agent, raw):
+def permit(chain, home, agent, raw, use=True):
+    """Every check there is. With use=False the same ones, and nothing is used up."""
     p = read_proposal(raw)
     note, args = p["note"], p["args"]
     caps = grants(chain, agent)
+    sane = [check_sanity(el) for el in chain.signed(f"worm:check:ness:{agent}", CHECK)]
     keys = [check_key(el, note) for el in chain.signed(f"worm:key:ness:{note}", KEY)]
     if any(note not in c["keys"] for c in caps):
         raise Invalid(f"{note} is not in this agent's grant")
+    if any(note not in s["keys"] for s in sane):
+        raise Invalid(f"{note} is not in the sanity check")
     salt = None
     for name, kind in BED[note][1].items():
         v = args[name]
@@ -251,8 +274,17 @@ def permit(chain, home, agent, raw):
             if any(mark not in c["keys"][note][1][name] for c in caps):
                 raise Invalid(f"'{name}' is not on the list of this grant")
     cost = max(k[0] for k in keys) + args.get("hours", 0)
+    if any(cost > s["keys"][note][0] for s in sane):
+        raise Invalid(f"sanity check: {cost} hours are too much for one yes")
     with Ledger(home, agent, caps[0]["nonce"]) as book:
         d = book.read()
+        at = d["at"].get(note, [])
+        for s in sane:
+            _, gap, day = s["keys"][note]
+            if at and chain.tip - at[-1] < gap:
+                raise Invalid("sanity check: too soon after the last one")
+            if sum(b > chain.tip - proof.BLOCKS_PER_DAY for b in at) >= day:
+                raise Invalid("sanity check: enough for one day")
         if p["id"] in d["ids"]:
             raise Invalid("this proposal was already used")
         used = d["uses"].get(note, 0)
@@ -261,12 +293,16 @@ def permit(chain, home, agent, raw):
                 raise Invalid(f"the budget is used up ({d['spent']} of {c['budget']} hours)")
             if len(d["ids"]) >= c["uses"] or used >= c["keys"][note][0]:
                 raise Invalid("the number of uses is used up")
+        done = {"answer": "PERMIT", "id": p["id"], "note": note, "action": BED[note][0], "args": args, "cost": cost,
+                "left": min(c["budget"] for c in caps) - d["spent"] - cost, "block": chain.tip, "wait": min(s["wait"] for s in sane)}
+        if not use:
+            return done
         d["spent"] += cost
         d["uses"][note] = used + 1
         d["ids"].append(p["id"])
+        d["at"][note] = at + [chain.tip]
         book.write(d)                   # used up first, answered second
-    return {"answer": "PERMIT", "id": p["id"], "note": note, "action": BED[note][0], "args": args,
-            "cost": cost, "left": min(c["budget"] for c in caps) - d["spent"], "block": chain.tip}
+    return done
 
 
 # --------------------------------------------------------------- making objects
@@ -326,11 +362,11 @@ def build(args):
         body.set("until", str(chain.tip + days * proof.BLOCKS_PER_DAY))
         if body.tag == "cap":
             fill_cap(chain, home, body)
-        schema = {"key": KEY, "cap": CAP, "stop": STOP, "fleet": FLEET}.get(body.tag)
+        schema = {"key": KEY, "cap": CAP, "stop": STOP, "fleet": FLEET, "check": CHECK}.get(body.tag)
         value = proof.sign(key, name, schema or "", body)
         check_object(name, value, agent)
         made.append((name, days, value))
-    want = {f"worm:key:ness:{n}" for n in BED} | {"worm:stop:ness", f"worm:cap:ness:{agent}"}
+    want = {f"worm:key:ness:{n}" for n in BED} | {"worm:stop:ness", f"worm:cap:ness:{agent}", f"worm:check:ness:{agent}"}
     if not want <= seen:
         raise Invalid(f"the template is missing: {', '.join(sorted(want - seen))}")
     for i, (name, days, value) in enumerate(made, 1):
@@ -365,6 +401,8 @@ def check_object(name, value, agent=None):
         check_key(body, name[len("worm:key:ness:"):])
     elif kind == "cap" and schema == CAP and AGENT.fullmatch(name[len("worm:cap:ness:"):]):
         check_cap(body)
+    elif kind == "check" and schema == CHECK and AGENT.fullmatch(name[len("worm:check:ness:"):]):
+        check_sanity(body)
     elif name == "worm:stop:ness" and schema == STOP:
         check_stop(body)
     elif kind == "fleet" and schema == FLEET and body.get("name") == name[len("worm:fleet:ness:"):]:
@@ -409,7 +447,7 @@ def state(args):
     print("same" if rec["value"] == value else "update")
 
 
-RESERVED = ("worm:key:ness:", "worm:cap:ness:", "worm:stop:ness", "worm:fleet:ness:")
+RESERVED = ("worm:key:ness:", "worm:cap:ness:", "worm:check:ness:", "worm:stop:ness", "worm:fleet:ness:")
 
 
 def classify(chain, key, p):

@@ -149,9 +149,9 @@ cmd_wire(){
   cd "$hub" || exit 1
   local out; out="$("${dc[@]}" --profile agents build -q keybed 2>&1)" || die "the keybed cannot be built" "$(tail -3 <<<"$out")"
   printf '{"agent":"%s","salt":"%s","pin":"%s"}' "$(agent)" "$(tr -d '\r\n' < "$BENJI_HOME/salt")" "$(tr -d '\r\n' < "$BENJI_HOME/worm-key.pin")" \
-    | "${dc[@]}" --profile agents run --rm --no-deps -T keybed enroll || die "not wired"
-  "${dc[@]}" --profile agents up -d --no-deps --no-build keybed || die "the keybed does not start"
-  ok "the keybed answers. Give the agent's container the volume keybed-socket, and nothing else"
+    | "${dc[@]}" --profile agents run --rm --no-deps -T keybed enroll 2>/dev/null || die "not wired"
+  "${dc[@]}" --profile agents up -d --no-deps --no-build keybed >/dev/null 2>&1 || die "the keybed does not start" "look: docker logs keybed"
+  ok "the keybed answers. The model's container gets the volume keybed-socket and nothing else, the program that asks gets keybed-ask"
 }
 
 agent(){ tr -d '\r\n' < "$BENJI_HOME/agent.id"; }

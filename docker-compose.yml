@@ -138,7 +138,8 @@ services:
       - EMC_RPC=http://127.0.0.1:${CHAIN_GATE_PORT:?set by lib/ports.sh - run ./deploy-ness.sh or ./menu}   # reads public chain data, no login
     volumes:
       - keybed-home:/home/keybed
-      - keybed-socket:/run/keybed
+      - keybed-socket:/run/keybed     # the model's door: it reads a question and says yes or no
+      - keybed-ask:/run/keybed-ask    # for the program that asks. Never give it to the model
     restart: unless-stopped
     pids_limit: 64
     read_only: true
@@ -532,6 +533,7 @@ volumes:
   chain-gate-socket:
   keybed-home:
   keybed-socket:
+  keybed-ask:
   yggdrasil-data:
   i2p-data:
   skywire-data:

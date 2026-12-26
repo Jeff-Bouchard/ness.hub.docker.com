@@ -1,24 +1,26 @@
 #!/usr/bin/env python3
 """
-keybed.py: the wire behind the 24 keys.
+keybed.py: the wire behind the 24 keys. The model's whole authority is one word: yes or no.
 
-    PROPOSE   the model, outside: one line of JSON into a socket file. That file is all it can reach
-    VERIFY    benji.permit(): signatures, sealed lists and what is used up. Nothing the model said counts
+    ASK       a program outside the model puts one question (key and choices) to $KEYBED_ASK
+    CHECK     benji.permit(): the signed grant and the signed sanity check. Refused here: never asked
+    YES / NO  the model reads the question from $KEYBED_SOCKET and answers it. That file is all it reaches
+    CHECK     the same once more, now it is used up
     EXECUTE   WIRES below: one fixed function for each key, in this program
 
     keybed.py enroll < home.json    takes agent id, salt and pinned key, starts the ledger of the grant
-    keybed.py serve                 answers on $KEYBED_SOCKET
+    keybed.py serve                 opens both doors
 
-One line in, one line out:
-    {"id": "<32 hex, never used before>", "note": "A#4", "args": {}}
-    {"answer": "DONE", "id": ..., "note": ..., "result": ...}
-    {"answer": "REFUSE INVALID" | "REFUSE UNPROVEN" | "FAILED"}
+The asker writes  {"id": "<32 hex, never used before>", "note": "A#4", "args": {}}
+and reads one of  {"answer": "DONE", "id": ..., "note": ..., "result": ...}
+                  {"answer": "NO" | "FAILED" | "REFUSE INVALID" | "REFUSE UNPROVEN"}
+The model reads   {"ask": {"note": "A#4", "args": {}}}   and writes  yes  or anything else, which is no.
 
-A key without a wire is refused before anything is used up. A press that fails is used up and is not
-tried again. The signing key must not be here: this program can check a grant, never make one.
-Results come from a public chain, where anybody writes: they are data, and give nobody a right.
+It cannot start anything, choose anything or see a result. The asker cannot do anything without its yes.
+Silence is no. A key without a wire is refused. What fails is used up and not tried again.
+The signing key must not be here: this program can check a grant, never make one.
 """
-import json, os, socket, socketserver, sys, threading
+import json, os, queue, select, socket, socketserver, sys, threading, time
 from types import SimpleNamespace
 
 import benji
@@ -26,9 +28,11 @@ import ness_proof as proof
 from ness_proof import Invalid, Unproven
 
 HOME = os.environ.get("BENJI_HOME", "/home/keybed")
-SOCKET = os.environ.get("KEYBED_SOCKET", "/run/keybed/keybed.sock")
+SOCKET = os.environ.get("KEYBED_SOCKET", "/run/keybed/keybed.sock")        # the model's door
+ASK = os.environ.get("KEYBED_ASK", "/run/keybed-ask/ask.sock")             # the asker's door. Never the model's
 MAX = 4096
 busy = threading.BoundedSemaphore(4)
+questions = queue.Queue()
 
 
 def record(prefix):
@@ -64,13 +68,31 @@ def chain():
     return benji.pinned_chain(a)
 
 
+class Question:
+    def __init__(self, p, wait):
+        self.line = json.dumps({"ask": {"note": p["note"], "args": p["args"]}}).encode() + b"\n"
+        self.end, self.yes, self.answered = time.monotonic() + wait, False, threading.Event()
+
+
+def put(p, wait):
+    q = Question(p, wait)
+    questions.put(q)
+    q.answered.wait(max(0, q.end - time.monotonic()))
+    q.end = 0                               # a yes that comes now is too late
+    return q.answered.is_set() and q.yes
+
+
 def press(raw):
     try:
         p = benji.read_proposal(raw)
         if p["note"] not in WIRES:
             raise Unproven(f"{p['note']} has no wire")
-        c = chain()
-        benji.permit(c, HOME, benji.read_agent(HOME), raw)
+        agent = benji.read_agent(HOME)
+        wait = benji.permit(chain(), HOME, agent, raw, use=False)["wait"]
+        if not put(p, wait):
+            return {"answer": "NO", "id": p["id"], "note": p["note"]}, ""
+        c = chain()                         # again: a stop may have come while it was thinking
+        benji.permit(c, HOME, agent, raw)
     except proof.Refused as e:
         return {"answer": f"REFUSE {e.word}"}, str(e)
     except Exception as e:                      # a surprise is never a yes
@@ -81,7 +103,7 @@ def press(raw):
         return {"answer": "FAILED", "id": p["id"], "note": p["note"]}, type(e).__name__
 
 
-class Press(socketserver.StreamRequestHandler):
+class Asker(socketserver.StreamRequestHandler):
     timeout = 10
 
     def handle(self):
@@ -94,6 +116,39 @@ class Press(socketserver.StreamRequestHandler):
             return
         # never what was asked for, only how it ended
         print("[keybed]", answer["answer"], "" if answer["answer"] != "REFUSE UNPROVEN" else why[:160], flush=True)
+
+
+class Model(socketserver.BaseRequestHandler):
+    """One question, one word. Whoever speaks before being asked is hung up on."""
+
+    def talks(self, seconds):
+        return bool(select.select([self.request], [], [], max(0, seconds))[0])
+
+    def handle(self):
+        while not self.talks(0):
+            try:
+                q = questions.get(timeout=.2)
+            except queue.Empty:
+                continue
+            if time.monotonic() >= q.end:
+                continue
+            if self.talks(0):
+                questions.put(q)            # gone, or talking out of turn: the next one gets it
+                return
+            try:
+                self.request.sendall(q.line)
+                said = b""
+                while len(said) <= 4 and b"\n" not in said and self.talks(q.end - time.monotonic()):
+                    more = self.request.recv(5 - len(said))
+                    if not more:
+                        break
+                    said += more
+                q.yes = said == b"yes\n" and time.monotonic() < q.end
+            except OSError:
+                pass
+            finally:
+                q.answered.set()
+            return
 
 
 class Door(socketserver.ThreadingUnixStreamServer):
@@ -118,22 +173,32 @@ def enroll():
         elif open(path).read().strip() != text:
             raise Invalid(f"this keybed belongs to another agent or key ({file})")
     benji.read_salt(HOME)
-    cap = benji.grants(chain(), d["agent"])[0]
+    c = chain()
+    cap = benji.grants(c, d["agent"])[0]
+    sane = benji.check_sanity(c.signed(f"worm:check:ness:{d['agent']}", benji.CHECK)[0])
     benji.Ledger(HOME, d["agent"], cap["nonce"]).start()
-    print("wired:", " ".join(n for n in cap["keys"] if n in WIRES) or "no key, the grant is blank")
-    dead = [n for n in cap["keys"] if n not in WIRES]
-    if dead:
-        print("granted, but without a wire:", " ".join(dead))
+    print("ready:", " ".join(n for n in cap["keys"] if n in WIRES and n in sane["keys"]) or "no key, everything is refused")
+    for what, dead in (("without a wire", [n for n in cap["keys"] if n not in WIRES]), ("not in the sanity check", [n for n in cap["keys"] if n not in sane["keys"]])):
+        if dead:
+            print(f"granted, but {what}:", " ".join(dead))
+
+
+def door(path, who):
+    if os.path.lexists(path):
+        os.unlink(path)
+    d = Door(path, who)
+    os.chmod(path, 0o666)                   # the folder decides who gets it
+    return d
 
 
 def serve():
     proof.need_pq()
-    if os.path.lexists(SOCKET):
-        os.unlink(SOCKET)
-    with Door(SOCKET, Press) as door:
-        os.chmod(SOCKET, 0o666)         # whoever is given this file may propose, and nothing more
-        print("[keybed] 24 keys,", len(WIRES), "with a wire", flush=True)
-        door.serve_forever()
+    if os.path.dirname(os.path.abspath(SOCKET)) == os.path.dirname(os.path.abspath(ASK)):
+        raise Unproven("both doors in one folder: the model could ask itself")
+    model, asker = door(SOCKET, Model), door(ASK, Asker)
+    print("[keybed] 24 keys,", len(WIRES), "with a wire. The model says yes or no", flush=True)
+    threading.Thread(target=model.serve_forever, daemon=True).start()
+    asker.serve_forever()
 
 
 if __name__ == "__main__":

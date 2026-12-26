@@ -163,4 +163,13 @@
     <cap budget="0" uses="0"/>
   </object>
 
+  <!-- 5. THE SANITY CHECK for the same agent. Signed on its own, so grant and check must both agree.
+          The model only ever says yes or no; this decides outside it whether a yes makes sense now.
+          wait = seconds a question stays open. For each key: cost = most coin hours one yes may cost,
+          gap = blocks between two of them, day = how many in 175 blocks. Blank: every yes is refused.
+            <key note="C5" cost="1" gap="0" day="20"/> -->
+  <object name="worm:check:ness:{agent}" days="30">
+    <check wait="60"/>
+  </object>
+
 </objects>

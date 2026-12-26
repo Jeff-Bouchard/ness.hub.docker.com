@@ -9,8 +9,8 @@
 - DNS, SSH gateway, Skywire, Yggdrasil and I2P are rebuilt from fixed versions and run with few rights.
   DNS answers this machine, or your own network with `--lan`, no longer the internet. Set `SSH_GATEWAY_NAMES` and
   `YGGDRASIL_PEERS` in `.env` to use those two.
-- `capabilities/`: the keybed is connected. An agent reaches one socket file; the check and the ten wired keys run outside
-  it (`./capabilities/benji-worm.sh wire`). The template comes blank.
+- `capabilities/`: the keybed is connected (`./capabilities/benji-worm.sh wire`). A model says yes or no to one question and nothing
+  else. A signed grant and a separately signed sanity check decide outside it. The template comes blank.
 - `./files.sh`: PrivatenessTools' file commands, repaired and sealed.
 - `./cut-test.sh`: **11 of 13 parts work** with every outside host blocked. Details: `doc/NESS-LINK.md`.
 - Not checked: Skywire, Yggdrasil and I2P over the real internet, IPv6, ARM builds, files on a public service node.

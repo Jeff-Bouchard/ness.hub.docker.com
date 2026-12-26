@@ -42,11 +42,13 @@ def force(name, value, owner=None):
 def signed(name, xml, key=None, days=30):
     b = ET.fromstring(xml); b.set("nonce", base64.b64encode(os.urandom(16)).decode())
     b.set("until", str(int(cli("getblockcount")) + days * 175))
-    return proof.sign(key or AUTH, name, {"key": benji.KEY, "cap": benji.CAP, "stop": benji.STOP}[b.tag], b)
+    return proof.sign(key or AUTH, name, {"key": benji.KEY, "cap": benji.CAP, "stop": benji.STOP, "check": benji.CHECK}[b.tag], b)
 
 FILLED = """<cap budget="500" uses="400"><key note="A#4" uses="100"/><key note="G4" uses="100"><pick name="name" from="names"/></key>
   <key note="D#4" uses="100"><pick name="endpoint" from="endpoints"/></key><key note="A4" uses="50"><pick name="record" from="records"/></key>
   <key note="C5" uses="50"><uint name="bytes" min="16" max="64"/></key><key note="A5" uses="50"><uint name="hours" min="1" max="5"/></key></cap>"""
+
+SANE = '<check wait="60">' + "".join(f'<key note="{n}" cost="1001" gap="0" day="1000"/>' for n in ("A#4", "G4", "D#4", "A4", "C5", "A5")) + "</check>"
 
 
 try:
@@ -68,19 +70,19 @@ try:
     before = open(H + "/authority.json").read(); sh("setup"); note(before == open(H + "/authority.json").read(), "setup twice keeps the key")
     force(proof.ROOT_NAME, "Brand=test")
     BLANK = open(HERE + "/benji-worm.template.xml").read(); note(BLANK.count('<cap budget="0" uses="0"/>') == 1 and "ness.cx" not in BLANK, "the template comes blank")
-    open(D + "/filled.xml", "w").write(BLANK.replace('<cap budget="0" uses="0"/>', FILLED))
+    open(D + "/filled.xml", "w").write(BLANK.replace('<cap budget="0" uses="0"/>', FILLED).replace('<check wait="60"/>', SANE))
     open(H + "/lists.txt", "w").write("names ness.cx\nendpoints ness.cx:443\nrecords worm:user:ness:ness\n")
-    c, o = sh("build", D + "/filled.xml"); note(c == 0 and "27 objects" in o, "build", o)
+    c, o = sh("build", D + "/filled.xml"); note(c == 0 and "28 objects" in o, "build", o)
     c, o = sh("publish"); note(c != 0 and "Nothing written" in o, "publish before the root names our key", o)
     cli("name_update", proof.ROOT_NAME, "Brand=test\n" + LINE + "\nend", "1", ORG); mine()
     n0 = len(json.loads(cli("name_mempool")))
-    c, o = sh("publish"); note(c == 0 and "dry run" in o and o.count("new ") == 27 and len(json.loads(cli("name_mempool"))) == n0, "publish is dry by default", o)
+    c, o = sh("publish"); note(c == 0 and "dry run" in o and o.count("new ") == 28 and len(json.loads(cli("name_mempool"))) == n0, "publish is dry by default", o)
     c, o = sh("publish", "--really", stdin="yes\n"); note(c != 0 and "not written" in o and not json.loads(cli("name_mempool")), "publish needs the word", o)
     for i in range(6):
         c, o = sh("publish", "--really", stdin="publish\n"); mine()
         if c == 0: break
-    note(c == 0, f"publish all 27, in {i + 1} run(s)", o)
-    c, o = sh("publish"); note(c == 0 and o.count("already says this") == 27, "publish again changes nothing", o)
+    note(c == 0, f"publish all 28, in {i + 1} run(s)", o)
+    c, o = sh("publish"); note(c == 0 and o.count("already says this") == 28, "publish again changes nothing", o)
     AGENT = open(H + "/agent.id").read().strip(); AUTH = proof.load_authority(H + "/authority.json")
     show = cli("name_show", f"worm:cap:ness:{AGENT}")
     note("ness.cx" not in show and show.count("<ok ") == 24, "the chain shows sealed entries, no contacts")
@@ -178,6 +180,21 @@ try:
 
     blank = signed(CAPN, '<cap budget="0" uses="0" from="0"/>'); force(CAPN, blank); c, o = sh("open"); note(c == 0, "a blank grant opens", o)
     for n, a in (("A#4", {}), ("G4", G), ("C5", {"bytes": 16}), ("A5", {"hours": 1})): refuse(f"blank grant: {n}", prop(n, a), "not in this agent's grant")
+
+    # the sanity check: a second signature on a second object, and both must agree
+    CN = f"worm:check:ness:{AGENT}"; sane = json.loads(cli("name_show", CN))["value"]; force(CAPN, good[CAPN])
+    row = lambda n, c=1, g=0, d=1000: f'<key note="{n}" cost="{c}" gap="{g}" day="{d}"/>'
+    def check(*rows, key=None): force(CN, signed(CN, '<check wait="60">' + "".join(rows) + "</check>", key))
+    check(); refuse("blank sanity check, granted key", ok(), "not in the sanity check")
+    check(row("A5", 3)); refuse("too much for one yes", prop("A5", {"hours": 3}), "too much for one yes"); yes("just little enough", prop("A5", {"hours": 2}))
+    check(row("A#4", g=3)); yes("the first one", ok()); refuse("too soon", ok(), "too soon"); mine(2); refuse("still too soon", ok(), "too soon"); mine(); yes("after the gap", ok())
+    n = json.load(open([H + "/" + f for f in os.listdir(H) if f.startswith("ledger") and proof.b64(proof.parse(good[CAPN])[1].get("nonce"), 16, "n").hex() in f][0]))
+    seen_today = sum(b > int(cli("getblockcount")) - 175 for b in n["at"]["A#4"]) if "A#4" in n["at"] else 0
+    check(row("A#4", d=seen_today + 1)); yes("last one today", ok()); refuse("one more today", ok(), "enough for one day")
+    check(row("A#4"), key=ek); refuse("sanity check signed by a stranger", ok(), "signature does not verify")
+    force(CN, good[CAPN]); refuse("the grant in its place", ok(), "is ness:worm:cap:1.0")
+    cli("name_delete", CN); mine(); refuse("no sanity check", ok(), "deleted")
+    force(CN, sane); yes("sanity check back", ok())
 
     # ledger damage
     force(CAPN, good[CAPN]); L = [H + "/" + f for f in os.listdir(H) if f.startswith("ledger") and proof.b64(proof.parse(good[CAPN])[1].get("nonce"), 16, "n").hex() in f][0]

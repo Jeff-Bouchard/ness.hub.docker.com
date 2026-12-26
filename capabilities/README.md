@@ -3,11 +3,23 @@
 An agent gets a keybed of 24 keys, C4 to B5. Each key is one fixed action with typed, finite
 choices. There is no text field and no program in a rule, so every check ends. **Anything not proven is refused.**
 
+**The model's whole authority is one word, yes or no.** A model can always be talked into something. So it does not
+choose the key, the target or the amount, and cannot start anything. It can only agree to one question, or not.
+
 | Stage | Who | What it can reach |
 |---|---|---|
-| Propose | the model | one socket file, one line of JSON |
-| Verify | `benji.py`, outside the model | the grant on chain, read through the chain gate |
+| Ask | a program outside the model | its own socket file: one question |
+| Check | `benji.py`: the signed grant **and** the signed sanity check | both records, read through the chain gate |
+| Yes or no | the model | its own socket file: reads the question, writes one word |
+| Check again | the same, now it is used up | a stop given meanwhile counts |
 | Execute | `keybed.py`, one fixed function for each key | what that key reads, nothing more |
+
+What would be refused is never asked. Silence, a late yes, a yes before the question and anything that is not exactly
+`yes` are a no. The model never sees the result.
+
+**The sanity check is an object of its own,** `worm:check:ness:<agent>`, signed separately. The grant says what may be done.
+The sanity check says whether a yes makes sense now: `cost` (most coin hours for one yes), `gap` (blocks between two),
+`day` (how many in 175 blocks), `wait` (seconds a question stays open). Both must agree.
 
 **The template is blank.** It permits nothing and names no use. What a grant is for is the business of
 whoever signs it; the check is the same for all of them.
@@ -21,10 +33,11 @@ function can: which record is the newest, and that a stop has been given.
 1. The Emercoin node is in sync, with at least 3 peers and a block from the last 2 hours.
 2. `dpo:PrivateNESS.Network` is held by its pinned address and names one key pair, `worm-key=...`,
    and that is the pair pinned on this machine (`worm-key.pin`)
-3. The stop list, the key object and the agent's grant all carry **two** signatures by that pair,
+3. The stop list, the key object, the agent's grant and its sanity check all carry **two** signatures by that pair,
    for exactly that name, not run out: ed25519 and SLH-DSA (post-quantum). One alone is refused.
 4. The action is on the agent's grant and the choices are on its sealed lists.
-5. The proposal number is new and the budget covers it. It is used up before the answer is given.
+5. The sanity check allows it now.
+6. The question's number is new and the budget covers it. It is used up before the key runs.
 
 Who *holds* a record proves nothing, because anybody can send a new name to any address. Only the
 signatures count. A stop counts as soon as it is announced, a new permission only once in a block.
@@ -33,12 +46,12 @@ signatures count. A stop counts as soon as it is announced, a new permission onl
 
 | File | What it is |
 |---|---|
-| `benji-worm.template.xml` | all 27 objects: stop list, node list, 24 keys, one grant |
+| `benji-worm.template.xml` | all 28 objects: stop list, node list, 24 keys, one grant, its sanity check |
 | `benji-worm.sh` | the Git Bash script that signs and publishes them |
 | `serials.py`, `root-record.py` | numbered objects, and the check of the root record |
 | `lists.example.txt` | what the agent may reach. Your copy stays on your machine |
 | `benji.py`, `ness_proof.py` | the checker and the proofs |
-| `keybed.py`, `Dockerfile` | the wire: takes one line, asks the checker, runs the key |
+| `keybed.py`, `Dockerfile` | the wire: two doors, one word, one fixed function for each key |
 
 ## Use
 
@@ -70,7 +83,7 @@ record yourself. The script never writes that record. Back up `~/.privateness-ke
 it again after the next block, it goes on where it stopped.
 
 **What it costs.** Records are priced in thousandths of an EMC. A DNS name for five years is 0.0007 EMC today, a typical
-SSH key 0.001. All 27 objects here come to about 0.25 EMC, because each carries a post-quantum signature of 8 KB. The price
+SSH key 0.001. All 28 objects here come to about 0.25 EMC, because each carries a post-quantum signature of 8 KB. The price
 follows what the last proof-of-work block paid (7.17 EMC in December 2026): when that is 2 EMC, one EMC buys 2,500 DNS
 names or about 1,500 SSH keys for five years. `serials.py` asks your node and works it out before anything is written.
 
@@ -81,12 +94,18 @@ signing key, and starts the ledger. Run it again after each new grant.
 ./benji-worm.sh wire
 ```
 
-Give the agent's own container the volume `keybed-socket` and no network. It writes one line and reads one:
+Two containers, one door each:
+
+- **The model** gets the volume `keybed-socket` and no network. It connects, reads a line, writes `yes` and a line end:
+  `{"ask": {"note": "A#4", "args": {}}}`
+- **The program that asks** gets the volume `keybed-ask`. It writes one line and reads one:
 
 ```
 {"id": "<32 new hex digits>", "note": "A#4", "args": {}}
 {"answer": "DONE", "id": "...", "note": "A#4", "result": {"name": "dpo:PrivateNESS.Network", "ours": true}}
 ```
+
+Never give the model `keybed-ask`, and never let its text choose what is asked: that would hand it back what was taken away.
 
 **With a wire:** C4, F#4, G4, G#4, A4, B4, G#5 (read a name, each in its own part of the chain), A#4 (is the root record
 ours), C#4 and C5 (entropy). **Without:** radio, tunnel, mesh, exit, TLSA, fetching, blind tokens, VRF, PBAT, persona and
@@ -135,8 +154,8 @@ measured over the internet.
   address can change or delete records and so stop everything, but permit nothing, because the
   signing pair is pinned on each machine.
 - 1536 bits of entropy do not make ed25519 stronger than ed25519. The second signature does that.
-- One keybed serves one agent. What a key reads was written by strangers: it may mislead the model, never widen its grant.
-- An agent can still misuse what it is granted. Keep grants short and small.
+- One keybed serves one agent. What a key reads was written by strangers: it is data for the program that asked.
+- The model can still say the wrong one of the two words. The damage is one press of one granted key, inside the sanity check.
 - Tested on private chains under Linux. Not yet on Windows, nor on the live chain, nor by an
   outside reviewer. Have that review done before a person's safety depends on it.
 
