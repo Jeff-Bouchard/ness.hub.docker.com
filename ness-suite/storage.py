@@ -17,9 +17,12 @@ import shutil
 import sqlite3
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+
+import sealed
 
 from config import (
     DB_PATH,
@@ -141,7 +144,7 @@ class LocalEncryptedBackend:
             return None
         return path.read_bytes()
 
-    def delete_all(self, token: str):
+    def delete_all(self, token: str, refs=()):
         d = Path(STORAGE_DIR) / token
         if d.is_dir():
             shutil.rmtree(d, ignore_errors=True)
@@ -205,11 +208,13 @@ class IpfsBackend:
             print(f"[STORAGE] ipfs get failed: {last}")
         return None
 
-    def delete_all(self, token: str):
-        # Best-effort unpin if files_json CIDs were passed via side-channel is not available here.
-        # IPFS is experimental: expiry marks SQLite expired; pin GC is operator responsibility.
-        # Prefer STORAGE_BACKEND=local for true destroy-on-expiry.
-        pass
+    def delete_all(self, token: str, refs=()):
+        """Unpin, so our node drops it. Copies other nodes took stay with them, sealed:
+        only STORAGE_BACKEND=local destroys for certain."""
+        for ref in refs:
+            urllib.request.urlopen(urllib.request.Request(
+                f"{STORAGE_IPFS_API}/api/v0/pin/rm?arg={urllib.parse.quote(str(ref))}", data=b"", method="POST",
+            ), timeout=STORAGE_IPFS_TIMEOUT).close()
 
 
 
@@ -257,6 +262,24 @@ def get_backend():
     return LocalEncryptedBackend()
 
 
+def _forget(conn, row):
+    """Files and row go together. A paid object leaves the bare hash of its payment, so that
+    can't be spent twice."""
+    LocalEncryptedBackend().delete_all(row["public_token"])
+    if row["backend"] == "ipfs":
+        try:
+            refs = [f.get("ref") for f in json.loads(row["files_json"] or "[]") if f.get("cid")]
+            IpfsBackend().delete_all(row["public_token"], refs)
+        except Exception as exc:                     # the next round tries again
+            print(f"[STORAGE] IPFS did not let go yet: {type(exc).__name__}")
+            conn.execute("UPDATE storage_objects SET status='deleted' WHERE id=?", (row["id"],))
+            return
+    if row["transaction_hash"]:
+        conn.execute("INSERT OR IGNORE INTO used_transactions (tx_hash,product,used_at) VALUES (?,'','')",
+                     (row["transaction_hash"],))
+    conn.execute("DELETE FROM storage_objects WHERE id=?", (row["id"],))
+
+
 def cleanup_expired_storage():
     try:
         try:
@@ -274,24 +297,10 @@ def cleanup_expired_storage():
         conn.row_factory = sqlite3.Row
         now = datetime.now(timezone.utc).isoformat()
         rows = conn.execute(
-            "SELECT public_token, backend FROM storage_objects "
-            "WHERE status='active' AND expires_at < ?",
-            (now,),
+            "SELECT * FROM storage_objects WHERE status<>'active' OR expires_at < ?", (now,),
         ).fetchall()
-        backend = None
-        try:
-            backend = get_backend()
-        except Exception:
-            backend = LocalEncryptedBackend()
         for r in rows:
-            try:
-                backend.delete_all(r["public_token"])
-            except Exception:
-                LocalEncryptedBackend().delete_all(r["public_token"])
-            conn.execute(
-                "UPDATE storage_objects SET status='expired' WHERE public_token=?",
-                (r["public_token"],),
-            )
+            _forget(conn, r)
         conn.commit()
         conn.close()
     except Exception as exc:
@@ -382,9 +391,16 @@ def _mount_routes(app, deps):
                     "success": False,
                     "error": f"Total size exceeds {tier['max_size_mb']} MB.",
                 }), 400)
-            fname = _sanitize_filename(getattr(f, "filename", None) or "object.bin")
-            mime = getattr(f, "mimetype", None) or "application/octet-stream"
-            blobs.append((fname, data, mime))
+            if sealed.looks_clear(data):
+                return None, (jsonify({
+                    "success": False,
+                    "error": "Stopped: that file is not encrypted. Nothing was kept. "
+                             "Reload the page, then try again.",
+                }), 400)
+            blobs.append(data)
+        label = (fr.form.get("label") or "").strip()
+        if label and (len(label) > 2048 or not sealed.is_sealed(label, "ns1")):
+            return None, (jsonify({"success": False, "error": "This page is out of date. Reload it, then try again."}), 400)
         return blobs, None
 
     def _active_count(db, creator_key):
@@ -403,25 +419,26 @@ def _mount_routes(app, deps):
         meta = []
         total = 0
         try:
-            for fname, data, mime in blobs:
-                put = backend.put(token, fname, data)
+            for i, data in enumerate(blobs):
+                # Its name and type are inside, sealed. Here it is o0.ness, o1.ness …
+                put = backend.put(token, f"o{i}.ness", data)
                 meta.append({
-                    "filename": put.get("filename") or fname,
-                    "ref": put.get("ref") or put.get("filename"),
+                    "filename": f"o{i}.ness",
+                    "ref": put.get("ref") or f"o{i}.ness",
                     "size": len(data),
-                    "content_type": mime,
                     "cid": put.get("cid"),
                 })
                 total += len(data)
             import json as _json
             db.execute(
                 """INSERT INTO storage_objects
-                   (public_token, plan, expires_at, transaction_hash, amount_nch,
+                   (public_token, plan, created_at, expires_at, transaction_hash, amount_nch,
                     status, total_bytes, files_json, creator_key, label, backend)
-                   VALUES (?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?)""",
+                   VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?)""",
                 (
                     token,
                     plan_id,
+                    now.isoformat(),
                     expires.isoformat(),
                     tx_hash,
                     amount,
@@ -498,7 +515,7 @@ def _mount_routes(app, deps):
         blobs, err = _read_blobs(tier, fr)
         if err:
             return err
-        label = (fr.form.get("label") or "").strip()[:120]
+        label = (fr.form.get("label") or "").strip()
         try:
             return jsonify(_store(db, creator, plan_id, tier, blobs, None, None, label))
         except Exception as exc:
@@ -527,6 +544,10 @@ def _mount_routes(app, deps):
         tx_hash = normalize_txid(fr.form.get("tx_hash") or "")
         if not is_plausible_txid(tx_hash):
             return jsonify({"success": False, "error": "Invalid transaction hash"}), 400
+        blobs, err = _read_blobs(tier, fr)
+        if err:
+            return err
+        label = (fr.form.get("label") or "").strip()
         intent_id = (fr.form.get("intent_id") or "").strip()
         if not intent_id:
             return jsonify({"success": False, "error": "Missing payment intent"}), 400
@@ -574,10 +595,6 @@ def _mount_routes(app, deps):
                 "success": False,
                 "error": f"Plan allows at most {_mo} active object(s).",
             }), 400
-        blobs, err = _read_blobs(tier, fr)
-        if err:
-            return err
-        label = (fr.form.get("label") or "").strip()[:120]
 
         if not claim_tx(
             db, tx_hash, "storage", amount_nch=required_nch, intent_id=intent_id,
@@ -855,14 +872,7 @@ def _mount_routes(app, deps):
         ).fetchone()
         if not row:
             return jsonify({"success": False, "error": "Not found"}), 404
-        try:
-            get_backend().delete_all(token)
-        except Exception:
-            LocalEncryptedBackend().delete_all(token)
-        db.execute(
-            "UPDATE storage_objects SET status='deleted' WHERE public_token = ?",
-            (token,),
-        )
+        _forget(db, row)
         try:
             db.commit()
         except Exception:

@@ -363,10 +363,17 @@
   }
 
   function loadLibrary() {
-    fetch("/api/storage/mine", { headers: ajaxHeaders(), credentials: "same-origin" })
+    ensureVault().catch(function () {}).then(function () {
+      return fetch("/api/storage/mine", { headers: ajaxHeaders(), credentials: "same-origin" });
+    })
       .then(function (r) { return r.json(); })
       .then(function (data) {
         var items = (data && data.items) || [];
+        return Promise.all(items.map(function (it) {
+          return openLabel(it.label).then(function (label) { it.label = label; return it; });
+        }));
+      })
+      .then(function (items) {
         var ul = el("library-list");
         var empty = el("library-empty");
         if (!ul) return;
@@ -407,26 +414,63 @@
 
   function fileToEncryptedBlob(file) {
     return file.arrayBuffer().then(function (buf) {
-      return NessVault.encryptArrayBuffer(buf).then(function (payload) {
-        var envelope = JSON.stringify({
-          v: 1, name: file.name, type: file.type || "application/octet-stream", enc: payload,
-        });
-        return new Blob([envelope], { type: "application/json" });
+      // Name and type go in front of the content, then all of it is sealed as one.
+      var head = new TextEncoder().encode(JSON.stringify({
+        v: 2, name: file.name, type: file.type || "application/octet-stream",
+      }) + "\n");
+      return NessVault.encryptArrayBuffer(NessSeal.join(head, buf)).then(function (enc) {
+        var bytes = NessSeal.join(NessSeal.unb64u(enc.iv), NessSeal.unb64u(enc.ct));
+        return new Blob([NessSeal.mustBeSealed(bytes)], { type: "application/octet-stream" });
       });
     });
+  }
+
+  function decryptStored(sealedBuf) {
+    var u = new Uint8Array(sealedBuf);
+    return NessVault.decryptToArrayBuffer({ v: 1, alg: "AES-GCM", iv: b64(u.slice(0, 12)), ct: b64(u.slice(12)) })
+      .then(function (buf) {
+        var plain = new Uint8Array(buf), end = plain.indexOf(10), head = null;
+        try { head = JSON.parse(new TextDecoder().decode(plain.slice(0, Math.max(end, 0)))); } catch (e) {}
+        // Objects from before this format carry their content only.
+        if (!head || head.v !== 2 || !head.name) return { name: "", type: "", bytes: plain };
+        return { name: head.name, type: head.type, bytes: plain.slice(end + 1) };
+      });
+  }
+  function b64(bytes) {
+    var t = NessSeal.b64u(bytes).replace(/-/g, "+").replace(/_/g, "/");
+    while (t.length % 4) t += "=";
+    return t;
+  }
+
+  /* The label is for you alone: sealed with this device's vault before it leaves. */
+  function sealLabel(text) {
+    return NessVault.encryptJson(text).then(function (enc) {
+      return "ns1." + NessSeal.b64u(NessSeal.join(NessSeal.unb64u(enc.iv), NessSeal.unb64u(enc.ct)));
+    });
+  }
+  function openLabel(sealed) {
+    if (!sealed) return Promise.resolve("");
+    var u = NessSeal.unb64u(String(sealed).slice(4));
+    return NessVault.decryptJson({ v: 1, alg: "AES-GCM", iv: b64(u.slice(0, 12)), ct: b64(u.slice(12)) })
+      .catch(function () { return ""; });
+  }
+
+  function listName() {
+    var label = ((el("obj-label") && el("obj-label").value) || "").trim();
+    return (label || selectedFiles.map(function (f) { return f.name; }).join(", ")).slice(0, 120);
   }
 
   function buildEncryptedForm(extra) {
     return ensureVault().then(function () {
       return Promise.all(selectedFiles.map(function (f) {
         return fileToEncryptedBlob(f).then(function (blob) {
-          return { name: f.name + ".ness", blob: blob };
+          return { name: "o.ness", blob: blob };
         });
-      })).then(function (parts) {
+      }).concat(sealLabel(listName()))).then(function (parts) {
+        var label = parts.pop();
         var fd = new FormData();
         fd.append("plan", selectedPlanId);
-        var label = (el("obj-label") && el("obj-label").value) || "";
-        if (label) fd.append("label", label.trim().slice(0, 120));
+        fd.append("label", label);
         parts.forEach(function (p) { fd.append("files", p.blob, p.name); });
         if (extra) Object.keys(extra).forEach(function (k) { fd.append(k, extra[k]); });
         return fd;
@@ -572,12 +616,10 @@
               headers: ajaxHeaders(), credentials: "same-origin",
             }).then(function (r) {
               if (!r.ok) throw new Error("Download failed");
-              return r.text();
-            }).then(function (text) {
-              var env = JSON.parse(text);
-              if (!env.enc) throw new Error("Not an encrypted NESS object");
-              return NessVault.decryptToArrayBuffer(env.enc).then(function (buf) {
-                var blob = new Blob([buf], { type: env.type || "application/octet-stream" });
+              return r.arrayBuffer();
+            }).then(function (sealedBuf) {
+              return decryptStored(sealedBuf).then(function (env) {
+                var blob = new Blob([env.bytes], { type: env.type || "application/octet-stream" });
                 var a = document.createElement("a");
                 a.href = URL.createObjectURL(blob);
                 a.download = env.name || f.filename || "file.bin";

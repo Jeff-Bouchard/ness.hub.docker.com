@@ -1,10 +1,12 @@
 """Route-level NESS Voice tests without requiring Flask/Werkzeug."""
 import base64
 import json
+import os
 import sqlite3
 import time
 from datetime import datetime, timezone
 
+import sealed
 import voip
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec
@@ -221,7 +223,7 @@ def test_routes_register_identity_call_accept_and_block(monkeypatch):
     conn.close()
 
 
-def test_presence_ttl_lookup_and_private_call_history(monkeypatch):
+def test_presence_ttl_lookup_and_no_call_history_here(monkeypatch):
     conn = sqlite3.connect(":memory:")
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys=ON")
@@ -262,49 +264,8 @@ def test_presence_ttl_lookup_and_private_call_history(monkeypatch):
     _post(request, "/api/voip/presence", app.routes["/api/voip/presence"], alice_private, alice,
           {"state": "online", "device_id": device_a, "tab_id": tab_a})
 
-    conn.execute("INSERT INTO voip_calls(call_id,caller_id,callee_id,state,created_at,ringing_until,ended_at,end_reason,billed_seconds) VALUES (?,?,?,?,?,?,?,?,?)",
-                 ("history-call-1", alice, bob, "missed", datetime.now(timezone.utc).isoformat(),
-                  datetime.now(timezone.utc).isoformat(), datetime.now(timezone.utc).isoformat(), "no_answer", 0))
-    conn.commit()
-    history = _post(request, "/api/voip/history", app.routes["/api/voip/history"], alice_private, alice, {"limit": 10})
-    assert history["success"] and len(history["calls"]) == 1
-    assert history["calls"][0]["direction"] == "outgoing"
-    assert history["calls"][0]["peer_id"] == bob
-
-    # Removing a history item is scoped to the requesting identity; it does not
-    # delete the call record or alter the other participant's history.
-    delete_route = app.routes["/api/voip/history/<call_id>/delete"]
-    removed = _post(request, "/api/voip/history/history-call-1/delete",
-                    lambda: delete_route("history-call-1"), alice_private, alice)
-    assert removed["success"] and removed["hidden"] is True
-    own_history = _post(request, "/api/voip/history", app.routes["/api/voip/history"], alice_private, alice, {"limit": 10})
-    peer_history = _post(request, "/api/voip/history", app.routes["/api/voip/history"], bob_private, bob, {"limit": 10})
-    assert own_history["calls"] == []
-    assert len(peer_history["calls"]) == 1
-    assert conn.execute("SELECT COUNT(*) FROM voip_calls WHERE call_id='history-call-1'").fetchone()[0] == 1
-    # Repeated delete requests are idempotent.
-    removed_again = _post(request, "/api/voip/history/history-call-1/delete",
-                          lambda: delete_route("history-call-1"), alice_private, alice)
-    assert removed_again["success"] is True
-
-    # A third identity must not be able to hide or probe another pair's call.
-    outsider_private, outsider_jwk = keypair_and_jwk()
-    outsider = _register_identity(request, app.routes, outsider_private, outsider_jwk)
-    outsider_remove = _post(request, "/api/voip/history/history-call-1/delete",
-                            lambda: delete_route("history-call-1"), outsider_private, outsider)
-    assert outsider_remove[1] == 404
-    assert conn.execute("SELECT COUNT(*) FROM voip_calls WHERE call_id='history-call-1'").fetchone()[0] == 1
-
-    conn.execute("INSERT INTO voip_calls(call_id,caller_id,callee_id,state,created_at,ringing_until) VALUES (?,?,?,?,?,?)",
-                 ("active-history-call", alice, bob, "ringing", datetime.now(timezone.utc).isoformat(),
-                  datetime.now(timezone.utc).isoformat()))
-    conn.commit()
-    active_remove = _post(request, "/api/voip/history/active-history-call/delete",
-                          lambda: delete_route("active-history-call"), alice_private, alice)
-    assert active_remove[1] == 409
-    conn.execute("UPDATE voip_calls SET state='cancelled',ended_at=?,end_reason='test_cleanup' WHERE call_id='active-history-call'",
-                 (datetime.now(timezone.utc).isoformat(),))
-    conn.commit()
+    # There is no list of past calls to ask for: it is on the devices only.
+    assert not [path for path in app.routes if "history" in path]
 
     offline = _post(request, "/api/voip/presence", app.routes["/api/voip/presence"], alice_private, alice,
                     {"state": "offline", "device_id": device_a, "tab_id": tab_a})
@@ -510,10 +471,15 @@ def test_accept_is_idempotent_for_owner_tab_and_rejects_other_tab_media_control(
         "device_id": callee_device, "tab_id": _token(), "signal_type": "ice", "payload": {"candidate": "x"},
     })
     assert bad_signal[1] == 409
-    good_signal = _post(request, f"/api/voip/calls/{cid}/signal", lambda: app.routes["/api/voip/calls/<call_id>/signal"](cid),
-                        callee["private"], callee["wallet"], {
-        "device_id": callee_device, "tab_id": callee_tab, "signal_type": "ice", "payload": {"candidate": "x"},
-    })
+    def signal(kind, payload):
+        return _post(request, f"/api/voip/calls/{cid}/signal", lambda: app.routes["/api/voip/calls/<call_id>/signal"](cid),
+                     callee["private"], callee["wallet"], {
+            "device_id": callee_device, "tab_id": callee_tab, "signal_type": kind, "payload": payload,
+        })
+    # An address in clear is turned away, and nothing of it is kept.
+    assert signal("ice", {"candidate": "candidate:1 1 udp 1 192.0.2.7 4000 typ host"})[1] == 400
+    assert conn.execute("SELECT COUNT(*) FROM voip_signals").fetchone()[0] == 0
+    good_signal = signal("ice", {"sealed": "ns1." + sealed.b64u(os.urandom(120))})
     assert good_signal["success"] is True
     conn.close()
 
@@ -721,8 +687,6 @@ def test_caller_can_cancel_after_acceptance_before_media_connects(monkeypatch):
     assert cancelled["success"] and cancelled["state"] == "cancelled"
     row = conn.execute("SELECT state,end_reason,connected_at FROM voip_calls WHERE call_id=?", (call_id,)).fetchone()
     assert tuple(row) == ("cancelled", "caller_cancelled", None)
-    history = _post(request, "/api/voip/history", app.routes["/api/voip/history"], caller["private"], caller["wallet"], {"limit": 10})
-    assert history["calls"][0]["state"] == "cancelled"
     conn.close()
 
 

@@ -336,6 +336,15 @@ def enqueue_test_notification(db, device_id: str | None, endpoint: str) -> bool:
     return cur.rowcount == 1
 
 
+def cleanup(conn) -> None:
+    """An alert goes once it is too late to matter. Until then its row stops a second one."""
+    now = time.time()
+    conn.execute("DELETE FROM ness_notification_outbox WHERE expires_at<=?", (now,))
+    conn.execute("DELETE FROM ness_notification_attempts WHERE event_id NOT IN "
+                 "(SELECT event_id FROM ness_notification_outbox)")
+    conn.execute("DELETE FROM ness_push_subscriptions WHERE revoked_at IS NOT NULL")
+
+
 def _dispatch_once() -> None:
     """Claim and dispatch one event with bounded parallel endpoint fan-out.
 
@@ -526,20 +535,7 @@ def _dispatch_once() -> None:
                     )
             conn.commit()
 
-        cleanup = time.time()
-        conn.execute(
-            "UPDATE ness_notification_outbox SET state='expired',lease_until=NULL "
-            "WHERE state IN ('pending','sending') AND expires_at<=?", (cleanup,)
-        )
-        conn.execute(
-            "DELETE FROM ness_notification_outbox WHERE state IN ('sent','expired','dead') AND created_at<?",
-            (cleanup - 14 * 86400,)
-        )
-        conn.execute("DELETE FROM ness_notification_attempts WHERE attempted_at<?", (cleanup - 14 * 86400,))
-        conn.execute(
-            "DELETE FROM ness_push_subscriptions WHERE revoked_at IS NOT NULL AND revoked_at<?",
-            (cleanup - 30 * 86400,)
-        )
+        cleanup(conn)
         conn.commit()
     except Exception as exc:
         try:

@@ -422,3 +422,8 @@ a.svc-name:hover { text-decoration: underline; }
 .mesh-peers { list-style:none; padding:0; margin:0; }
 .mesh-peers li { display:flex; gap:.6rem; align-items:center; justify-content:space-between; padding:.35rem 0; border-top:1px solid rgba(127,127,127,.2); font-size:.85rem; }
 .mesh-peers code { font-size:.72rem; opacity:.8; }
+
+/* the kill switch has fired */
+.kill-banner { margin: 0 0 16px; padding: 14px 16px; border: 2px solid #ff4d4d; border-radius: 10px;
+  background: #3a0d0d; color: #ffd9d9; font-weight: 700; }
+.kill-banner[hidden] { display: none; }

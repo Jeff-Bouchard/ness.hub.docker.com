@@ -74,10 +74,28 @@ Red team, aggressive, real-browser probe, scratch copy: **6.9/10 → 10.0/10**
 - Burn: a passphrase stays in the browser. The server gets a separate one-way value
   (`burnAccessValue`), and new drops need at least 12 characters and 600,000 PBKDF2 rounds.
   Drops made before this version open as before.
-- Voice: calls use the operator's TURN relay (`NESS_VOIP_TURN_URLS`, `NESS_VOIP_TURN_SECRET`).
-  **Without a relay, calls are off.** `NESS_VOIP_ICE_TRANSPORT_POLICY=all` allows direct calls;
-  both sides are then asked before each one. No STUN server is preset. The Android call engine
-  uses the relay only.
-- Voice: an answered call is erased an hour after it ends, a missed one after
-  `NESS_VOIP_MISSED_CALL_HOURS` (24), with its events, signals, push rows and device receipts.
 - `tests/test_exposure_and_retention.py` checks all of this against the real app in Chromium.
+
+## Everything sealed, a kill switch, STUN from Emercoin Core (2026-12-26)
+- What people write is sealed before this server stores it (`static/js/ness-seal.js`, `sealed.py`):
+  mail on arrival, to a key only the mailbox's browser holds; file names and types of drops and
+  storage; storage labels; what a payment link is for; call set-up between the two devices.
+  Mail for a mailbox without a key is dropped.
+- `killswitch.py`: clear text in the server's own store is erased and stops the whole service, mail
+  and calls included, over restarts too, until a person runs `python killswitch.py reset`. It looks
+  before the service opens, on every clean-up round and at each write. Clear text sent from outside
+  is refused on arrival and never stored, so it cannot stop the service. The console shows it in red.
+- **At the first start after this update**: stored mail that is still readable, titles of payment
+  links and drops from before encryption are deleted; readable file names and labels are blanked.
+  Encrypted contents stay.
+- Voice: past calls are listed on the device only. The server erases a call two minutes after it
+  ended. `NESS_VOIP_MISSED_CALL_HOURS` is gone. A call missed while the device was offline shows
+  only if alerts are on.
+- Payments: a spent transaction leaves its bare hash, so it counts once. A day later its use,
+  amount and date are gone; expired licences and requests are deleted. The prepaid time ledger is
+  folded into totals.
+- Voice: with your own relay (`NESS_VOIP_TURN_URLS`, `NESS_VOIP_TURN_SECRET`) calls go through it
+  only. Without one, calls are direct and both people are asked before each call. STUN servers for
+  direct calls come from Emercoin Core's own list (`stun-emercoin.txt`, `stun.py`).
+- Storage: creating an object works again.
+- `tests/test_sealing_and_stop.py` checks this against the real app and pages in Chromium.

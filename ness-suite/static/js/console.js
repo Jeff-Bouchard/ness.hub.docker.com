@@ -431,7 +431,19 @@
     $("probe-note").hidden = probesOk;
   }
 
+  // The kill switch: clear text was found in this server's own store, everything has stopped.
+  function killState() {
+    fetch("/api/killswitch", { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (k) {
+      var b = $("kill-banner");
+      b.hidden = !k.stopped;
+      b.textContent = k.stopped ? "STOPPED" + (k.at ? " since " + k.at.replace("T", " ").replace("+00:00", " UTC") : "") +
+        ". Clear text was found in: " + (k.where || ["unknown"]).join(", ") +
+        ". It has been erased and nothing is served. Find out why before you run: python killswitch.py reset" : "";
+    }).catch(function () {});
+  }
+
   function fetchStatus(fresh) {
+    killState();
     return fetch("/api/console/status" + (fresh ? "?fresh=1" : ""),
       { headers: { Accept: "application/json" }, cache: "no-store" })
       .then(function (r) { return r.ok ? r.json() : { probes: false, components: {} }; })

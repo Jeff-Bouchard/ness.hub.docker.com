@@ -14,6 +14,7 @@ function setPayBtnBusy($btn, busy, idleLabel) {
 var pendingIntentId = null;
 var pendingIntentAmount = null;
 let currentMailboxToken = null;
+let mailPair = null; // this mailbox's key pair. Mail is sealed to it on arrival; the private half stays here.
 let currentMailboxId = null; // deprecated — kept only to avoid hard crashes during hot reload
 let currentPlanId = "free";
 let selectedPlanId = "free";
@@ -155,18 +156,29 @@ function createMailbox() {
     if (local) payload.custom_local = local;
   }
 
+  withMailKey(payload, function (pair) {
   $.post("/api/mailbox", payload)
     .done(function (data) {
       if (!data.success) {
         toast(data.error || "Could not create mailbox", "err");
         return;
       }
+      mailPair = pair;
       activateMailboxUI(data);
       toast("Mailbox ready · " + data.address, "ok");
     })
     .fail(function () {
       toast("Network error while creating mailbox", "err");
     });
+  });
+}
+
+/* A new mailbox gets its own key pair, made here. The server receives the public half only. */
+function withMailKey(payload, go) {
+  NessSeal.newPair().then(function (pair) {
+    payload.mail_key = pair.publicKey;
+    go(pair);
+  }).catch(function (e) { toast((e && e.message) || "No key could be made on this device", "err"); });
 }
 
 const SESSION_KEY = "ness-tempmail-session";
@@ -221,6 +233,7 @@ function saveSession(data) {
         badge_class: data.badge_class,
         max_messages: data.max_messages,
         expires_at: data.expires_at,
+        pair: mailPair,
       };
       if (window.NessVault && !NessVault.isUnlocked()) {
         await NessVault.ensureVault();
@@ -328,6 +341,7 @@ function restoreSession() {
 
 function _restoreSessionFrom(sess) {
   if (!sess || !sess.token) return;
+  mailPair = sess.pair || null;
 
   // Optimistic UI from cache while we validate with the server
   if (sess.expires_at && new Date(sess.expires_at).getTime() <= Date.now()) {
@@ -356,7 +370,16 @@ function _restoreSessionFrom(sess) {
           }
         });
       }
-      activateMailboxUI(data, { silent: true });
+      if (mailPair) { activateMailboxUI(data, { silent: true }); return; }
+      // A mailbox from before sealing gets its key now. Until then no mail is taken for it.
+      const key = {};
+      withMailKey(key, function (pair) {
+        $.post("/api/mailbox/" + encodeURIComponent(sess.token) + "/key", key).done(function () {
+          mailPair = pair;
+        }).fail(function () {
+          toast("This browser doesn't have the key of this mailbox, so it can't open its mail", "warn");
+        }).always(function () { activateMailboxUI(data, { silent: true }); });
+      });
     })
     .fail(function (xhr) {
       // 404 / 410 → mailbox gone or expired
@@ -494,8 +517,27 @@ function fetchInbox(page) {
         fetchInbox(inboxPage);
         return;
       }
-      renderInbox(data);
+      openAll(data.messages || []).then(function (list) {
+        data.messages = list;
+        renderInbox(data);
+      });
     });
+}
+
+/* Mail arrives here sealed and is opened here. What can't be opened says so, never silently. */
+function openAll(list) {
+  return Promise.all(list.map(function (m) {
+    return openMail(m.sealed).then(function (msg) {
+      msg.id = m.id;
+      msg.attachment_count = (msg.attachments || []).length;
+      return msg;
+    }).catch(function () {
+      return { id: m.id, subject: "(can't be opened in this browser)", preview: "The key of this mailbox isn't here." };
+    });
+  }));
+}
+function openMail(text) {
+  return mailPair ? NessSeal.openMail(mailPair, text) : Promise.reject(new Error("no key"));
 }
 
 function inboxPrev() {
@@ -528,7 +570,9 @@ function openMessage(messageId) {
         $("#reader-body").html('<p class="reader-loading">Message unavailable.</p>');
         return;
       }
-      renderReader(data.message);
+      openMail(data.message.sealed).then(renderReader).catch(function () {
+        $("#reader-body").html('<p class="reader-loading">This browser doesn\'t have the key for this message.</p>');
+      });
     })
     .fail(function () {
       $("#reader-body").html('<p class="reader-loading">Failed to load message.</p>');
@@ -949,6 +993,7 @@ function confirmPay() {
     if (local) payload.custom_local = local;
   }
 
+  const send = function (pair) {
   $.post("/api/payment/verify", payload)
     .done(function (data) {
       setPayBtnBusy($btn, false, prevLabel);
@@ -965,6 +1010,7 @@ function confirmPay() {
       try { sessionStorage.removeItem("ness_pay_intent_mail"); } catch (e) {}
       toast("Payment verified on-chain · " + (data.hours_received || tier.price_nch) + " NCH", "ok");
       if (data.token && !currentMailboxToken) {
+        mailPair = pair;
         activateMailboxUI(data);
       } else {
         currentPlanId = data.plan;
@@ -1008,6 +1054,8 @@ function confirmPay() {
       }
       toast(msg, "err");
     });
+  };
+  if (currentMailboxToken) send(null); else withMailKey(payload, send);
 }
 
 // ── Copy ─────────────────────────────────────────────────

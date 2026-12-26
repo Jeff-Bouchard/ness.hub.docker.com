@@ -59,7 +59,7 @@ class BurnSingleDownloadTests(unittest.TestCase):
         # and leave clean, so this class and the next one each see their own env.
         import sys
         own = ("app", "config", "burn", "invoice", "storage", "wormhole", "ssh", "voip",
-               "notifications", "payment_intents", "payment_security", "console", "nch_xpub")
+               "notifications", "payment_intents", "payment_security", "console", "nch_xpub", "killswitch")
         saved = {n: sys.modules.pop(n) for n in own if n in sys.modules}
 
         def _restore():
@@ -85,7 +85,7 @@ class BurnSingleDownloadTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.token = response.json["token"]
         self.file_url = f"/api/burn/{self.token}/file/0"
-        self.file_path = self.root / "burn" / self.token / "report.txt"
+        self.file_path = self.root / "burn" / self.token / "f0"
 
     def test_only_one_concurrent_request_receives_the_file(self):
         file_checked = Barrier(2, timeout=5)
@@ -143,7 +143,7 @@ class BurnSingleDownloadTests(unittest.TestCase):
                 "SELECT status, download_count, files_json FROM burn_drops WHERE public_token = ?",
                 (self.token,),
             ).fetchone()
-        self.assertEqual(row, ("burned", 1, "[]"))
+        self.assertIsNone(row)          # the row went with its files
 
     def _set_quota(self, limit, used=0):
         with closing(sqlite3.connect(self.db_path)) as db:
@@ -169,11 +169,11 @@ class BurnSingleDownloadTests(unittest.TestCase):
         return response.json["view_token"]
 
     def _add_pack_file(self):
-        other = self.file_path.with_name("second.txt")
+        other = self.file_path.with_name("f1")
         other.write_bytes(SECOND_REPORT)
         row = self._row()
         files = json.loads(row["files_json"])
-        files.append({"filename": "second.txt", "size": len(SECOND_REPORT), "content_type": "text/plain"})
+        files.append({"filename": "f1", "size": len(SECOND_REPORT), "content_type": "text/plain"})
         with closing(sqlite3.connect(self.db_path)) as db:
             db.execute("UPDATE burn_drops SET files_json = ? WHERE id = ?", (json.dumps(files), row["id"]))
             db.commit()
@@ -434,7 +434,7 @@ class BurnSingleDownloadTests(unittest.TestCase):
         self.assertTrue(self.file_path.exists())
         self.suite.burn_product.cleanup_burn_expired()
         self.assertFalse(self.file_path.exists())
-        self.assertEqual(self._row()["files_json"], "[]")
+        self.assertIsNone(self._row())
 
 
     def test_passwordless_window_can_charge_again_after_expiry(self):

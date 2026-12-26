@@ -397,7 +397,7 @@
             <div class="call-history-delete-dialog-mark"><svg class="voice-icon" aria-hidden="true"><use href="#voice-icon-trash"></use></svg></div>
             <div class="eyebrow">PRIVATE CALL HISTORY</div>
             <h3 id="call-history-delete-title">Remove this call?</h3>
-            <p id="call-history-delete-description">This removes the entry only from your identity's history. It does not delete the other participant's history. The service itself erases every finished call after a short time.</p>
+            <p id="call-history-delete-description">This list is on this device only, sealed. The other person's list is theirs. The service forgets every call two minutes after it ended.</p>
             <div class="call-history-delete-dialog-actions">
               <button class="button button-secondary" id="cancel-history-delete" type="button">Keep entry</button>
               <button class="button button-danger" id="confirm-history-delete" type="button">Remove entry</button>
@@ -585,6 +585,7 @@
   <div class="toast-region" id="toast-region" role="status" aria-live="polite" aria-atomic="false"></div>
   <script src="/static/js/suite-nav.js?v=9"></script>
   <script src="/static/js/ness-crypto.js?v=2"></script>
+  <script src="/static/js/ness-seal.js?v=1"></script>
   <script src="/static/js/ness-suite-runtime.js?v=10" defer></script>
   <script src="/static/js/voice-identity.js?v=4" defer></script>
   <script src="/static/js/ness-voice-qr.js?v=1" defer></script>

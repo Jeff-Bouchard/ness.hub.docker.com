@@ -18,6 +18,8 @@ import sqlite3
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+import sealed
+
 from config import (
     BASE_DIR,
     BURN_STORAGE_DIR,
@@ -402,6 +404,7 @@ PBKDF2_LEGACY_ITERATIONS = 600_000  # hashes created before versioned format
 
 # New drops send a one-way value the browser derives (burnAccessValue in burn.js),
 # never the passphrase. Drops from before keep opening with what they were made with.
+_WRAP_VALUE = re.compile(r"[A-Za-z0-9+/=_-]{1,200}")
 _ACCESS_VALUE = re.compile(r"na1\.[A-Za-z0-9_-]{43}")
 
 
@@ -432,8 +435,16 @@ def _parse_enc_meta(raw):
         return None
     if mode == "passphrase" and (not wrap.get("salt") or not wrap.get("iters")):
         return None
+    # Names and types travel sealed with the file key, or not at all.
+    names = obj.get("names")
+    if names is not None and not sealed.is_sealed(names, "ns1"):
+        return None
+    obj = {"v": 1, "alg": obj["alg"], **({"names": names} if names else {}),
+           "wrap": {k: wrap[k] for k in ("mode", "iv", "ct", "salt", "iters", "kdf", "access") if k in wrap}}
+    if any(not _WRAP_VALUE.fullmatch(str(v)) for v in obj["wrap"].values()):
+        return None
     dumped = json.dumps(obj, separators=(",", ":"))
-    if len(dumped) > 4096:
+    if len(dumped) > 65536:
         return None
     return dumped
 
@@ -510,10 +521,51 @@ def _check_password(pw: str, stored: str | None) -> bool:
 
 
 
-def _sanitize_filename(name: str) -> str:
-    base = os.path.basename(str(name or "file").replace("\\", "/"))
-    base = re.sub(r"[^\w.\- ()\[\]]+", "_", base).strip("._")
-    return (base[:180] or "file.bin")
+_OUT_OF_DATE = "This page is out of date. Reload it, then publish again."
+_NOT_SEALED = "Stopped: that file is not encrypted. Nothing was kept. Reload the page, then try again."
+
+
+def _read_drop(req, tier):
+    """Check a whole upload before anything is written or paid for.
+
+    Returns (blobs, password_hash, enc_meta, None) or (None, None, None, (message, status))."""
+    def no(message, status=400):
+        return None, None, None, (message, status)
+
+    uploaded = req.files.getlist("files") or req.files.getlist("file")
+    if not uploaded:
+        return no("No file provided")
+    max_files, max_mb = int(tier.get("max_files") or 0), int(tier["max_size_mb"])
+    if max_files and len(uploaded) > max_files:
+        return no(f"This plan allows at most {max_files} file(s).")
+    if req.content_length and req.content_length > (max_mb * 1024 + 512) * 1024:
+        return no(f"Request too large for this plan (max {max_mb} MB).", 413)
+    blobs = [f.read() for f in uploaded]
+    if sum(map(len, blobs)) > max_mb * 1024 * 1024:
+        return no(f"Total size exceeds {max_mb} MB for this plan.")
+    if any(sealed.looks_clear(b) for b in blobs):
+        return no(_NOT_SEALED)
+    enc_meta = _parse_enc_meta(req.form.get("enc_meta"))
+    if not enc_meta:
+        return no("Client encryption required — update your app and retry.")
+    password = (req.form.get("password") or "").strip()
+    mode = json.loads(enc_meta)["wrap"]["mode"]
+    if password and not tier.get("password"):
+        return no("This plan does not support a passphrase.")
+    if password and not _ACCESS_VALUE.fullmatch(password):
+        return no(_OUT_OF_DATE)
+    if mode != ("passphrase" if password else "link") or (password and not _wrap_is_current(enc_meta)):
+        return no("Encryption envelope mismatch")
+    return blobs, _hash_password(password) if password else None, enc_meta, None
+
+
+def _write_drop(token, blobs):
+    """Files are f0, f1 … here. What they are called is sealed in enc_meta."""
+    ddir = _drop_dir(token)
+    ddir.mkdir(parents=True, exist_ok=True)
+    for i, data in enumerate(blobs):
+        (ddir / f"f{i}").write_bytes(data)
+    return ddir, [{"filename": f"f{i}", "size": len(data)} for i, data in enumerate(blobs)]
 
 
 def _drop_dir(token: str) -> Path:
@@ -537,6 +589,13 @@ def _destroy_drop(db, row):
 
 
 # renew route registered inside _mount_routes via late bind
+
+def _keep_hash(conn, row):
+    """The row goes with its files. The hash of its payment stays, bare, so it can't be spent twice."""
+    if row["transaction_hash"]:
+        conn.execute("INSERT OR IGNORE INTO used_transactions (tx_hash,product,used_at) VALUES (?,'','')",
+                     (row["transaction_hash"],))
+
 
 def cleanup_burn_expired():
     """Purge expired / burned drops (filesystem + rows).
@@ -570,6 +629,7 @@ def cleanup_burn_expired():
             if (row["status"] == "burned" and row["expires_at"] > now
                     and row["public_token"] in finishing):
                 continue
+            _keep_hash(conn, row)
             _destroy_drop(conn, row)
             if row["status"] != "burned":
                 conn.execute(
@@ -578,8 +638,7 @@ def cleanup_burn_expired():
                 )
         conn.execute(
             "DELETE FROM burn_drops WHERE status IN ('burned','expired') "
-            "AND files_json = '[]' AND expires_at < ?",
-            ((datetime.now(timezone.utc) - timedelta(days=7)).isoformat(),),
+            "AND files_json = '[]'"
         )
         conn.commit()
     except Exception as exc:
@@ -833,112 +892,20 @@ def _mount_routes(app, deps):
                 "error": "This plan requires NCH payment. Use the payment flow.",
             }), 402
 
-        files = []
-        # Flask: request.files; stdlib shim may not support multipart well
-        if HAS_FLASK:
-            from flask import request as flask_request
-            uploaded = flask_request.files.getlist("files") or []
-            if not uploaded and flask_request.files.get("file"):
-                uploaded = [flask_request.files.get("file")]
-        else:
+        if not HAS_FLASK:
             return jsonify({
                 "success": False,
                 "error": "File upload requires Flask. Install flask and retry.",
             }), 503
-
-        if not uploaded:
-            return jsonify({"success": False, "error": "No file provided"}), 400
-        if int(tier.get("max_files") or 0) > 0 and len(uploaded) > int(tier["max_files"]):
-            return jsonify({
-                "success": False,
-                "error": f"This plan allows at most {tier['max_files']} file(s).",
-            }), 400
-
-        max_bytes = int(tier["max_size_mb"]) * 1024 * 1024
-        if HAS_FLASK:
-            from flask import request as flask_request
-            if (
-                flask_request.content_length
-                and flask_request.content_length > max_bytes + 512 * 1024
-            ):
-                return jsonify({
-                    "success": False,
-                    "error": f"Request too large for this plan (max {tier['max_size_mb']} MB).",
-                }), 413
-        total = 0
-        blobs = []
-        for f in uploaded:
-            data = f.read()
-            total += len(data)
-            if total > max_bytes:
-                return jsonify({
-                    "success": False,
-                    "error": f"Total size exceeds {tier['max_size_mb']} MB for this plan.",
-                }), 400
-            fname = _sanitize_filename(getattr(f, "filename", None) or "file.bin")
-            blobs.append((fname, data, getattr(f, "mimetype", None) or "application/octet-stream"))
-
+        from flask import request as flask_request
+        blobs, pw_hash, enc_meta, wrong = _read_drop(flask_request, tier)
+        if wrong:
+            return jsonify({"success": False, "error": wrong[0]}), wrong[1]
+        total = sum(map(len, blobs))
         token = secrets.token_urlsafe(18)
         now = datetime.now(timezone.utc)
         expires = now + timedelta(minutes=tier["ttl_minutes"])
-        ddir = _drop_dir(token)
-        ddir.mkdir(parents=True, exist_ok=True)
-
-        meta_files = []
-        for fname, data, mime in blobs:
-            # avoid collisions
-            dest_name = fname
-            dest = ddir / dest_name
-            n = 1
-            while dest.exists():
-                stem, ext = os.path.splitext(fname)
-                dest_name = f"{stem}_{n}{ext}"
-                dest = ddir / dest_name
-                n += 1
-            dest.write_bytes(data)
-            meta_files.append({
-                "filename": dest_name,
-                "size": len(data),
-                "content_type": mime,
-            })
-
-        password = (request.form.get("password") or "").strip()
-        pw_hash = None
-        if password:
-            if not tier.get("password"):
-                shutil.rmtree(ddir, ignore_errors=True)
-                return jsonify({
-                    "success": False,
-                    "error": "This plan does not support a passphrase.",
-                }), 400
-            if not _ACCESS_VALUE.fullmatch(password):
-                shutil.rmtree(ddir, ignore_errors=True)
-                return jsonify({"success": False, "error": "This page is out of date. Reload it, then publish again."}), 400
-            pw_hash = _hash_password(password)
-
-        if HAS_FLASK:
-            from flask import request as fr
-            enc_raw = fr.form.get("enc_meta")
-        else:
-            enc_raw = request.form.get("enc_meta")
-        enc_meta = _parse_enc_meta(enc_raw)
-        if meta_files and not enc_meta:
-            shutil.rmtree(ddir, ignore_errors=True)
-            return jsonify({
-                "success": False,
-                "error": "Client encryption required — update your app and retry.",
-            }), 400
-        if enc_meta:
-            try:
-                mode = json.loads(enc_meta).get("wrap", {}).get("mode")
-            except Exception:
-                mode = None
-            if password and (mode != "passphrase" or not _wrap_is_current(enc_meta)):
-                shutil.rmtree(ddir, ignore_errors=True)
-                return jsonify({"success": False, "error": "Encryption envelope mismatch"}), 400
-            if (not password) and mode != "link":
-                shutil.rmtree(ddir, ignore_errors=True)
-                return jsonify({"success": False, "error": "Encryption envelope mismatch"}), 400
+        ddir, meta_files = _write_drop(token, blobs)
 
         burn_after = 1 if tier["burn_after_download"] else (
             1 if (request.form.get("burn_after") or "") == "1" else 0
@@ -1011,6 +978,15 @@ def _mount_routes(app, deps):
         if not is_plausible_txid(tx_hash):
             return jsonify({"success": False, "error": "Invalid transaction hash"}), 400
 
+        # Everything about the upload is checked before the payment is touched.
+        if not HAS_FLASK:
+            return jsonify({"success": False, "error": "Flask required for uploads"}), 503
+        from flask import request as flask_request
+        blobs, pw_hash, enc_meta, wrong = _read_drop(flask_request, tier)
+        if wrong:
+            return jsonify({"success": False, "error": wrong[0]}), wrong[1]
+        total = sum(map(len, blobs))
+
         intent_id = (request.form.get("intent_id") or "").strip()
         if not intent_id:
             return jsonify({"success": False, "error": "Missing payment intent. Re-open the payment dialog and try again."}), 400
@@ -1047,36 +1023,6 @@ def _mount_routes(app, deps):
                 "explorer_ok": True,
             }), e.http_status
 
-        # Validate files BEFORE claim (avoid burning intent/tx on empty upload)
-        if not HAS_FLASK:
-            return jsonify({"success": False, "error": "Flask required for uploads"}), 503
-        from flask import request as flask_request
-        uploaded = flask_request.files.getlist("files") or []
-        if not uploaded and flask_request.files.get("file"):
-            uploaded = [flask_request.files.get("file")]
-        if not uploaded:
-            return jsonify({
-                "success": False,
-                "error": "Attach files before verifying payment.",
-            }), 400
-
-        if int(tier.get("max_files") or 0) > 0 and len(uploaded) > int(tier["max_files"]):
-            return jsonify({"success": False, "error": "Too many files for plan"}), 400
-
-        max_bytes = int(tier["max_size_mb"]) * 1024 * 1024
-        total = 0
-        blobs = []
-        for f in uploaded:
-            data = f.read()
-            total += len(data)
-            if total > max_bytes:
-                return jsonify({"success": False, "error": "Files exceed plan size limit"}), 400
-            blobs.append((
-                _sanitize_filename(f.filename or "file.bin"),
-                data,
-                f.mimetype or "application/octet-stream",
-            ))
-
         claim = deps["_claim_tx"]
         if not claim(
             db, tx_hash, "burn", amount_nch=required_nch, intent_id=intent_id,
@@ -1095,65 +1041,13 @@ def _mount_routes(app, deps):
         token = secrets.token_urlsafe(18)
         now = datetime.now(timezone.utc)
         expires = now + timedelta(minutes=tier["ttl_minutes"])
-        ddir = _drop_dir(token)
-        ddir.mkdir(parents=True, exist_ok=True)
-        meta_files = []
-        for fname, data, mime in blobs:
-            dest = ddir / fname
-            n = 1
-            while dest.exists():
-                stem, ext = os.path.splitext(fname)
-                dest = ddir / f"{stem}_{n}{ext}"
-                n += 1
-            dest.write_bytes(data)
-            meta_files.append({
-                "filename": dest.name,
-                "size": len(data),
-                "content_type": mime,
-            })
-
-        password = (request.form.get("password") or "").strip()
-        pw_hash = None
-        if password:
-            if not tier.get("password"):
-                return jsonify({
-                    "success": False,
-                    "error": "This plan does not support a passphrase.",
-                }), 400
-            if not _ACCESS_VALUE.fullmatch(password):
-                shutil.rmtree(ddir, ignore_errors=True)
-                return jsonify({"success": False, "error": "This page is out of date. Reload it, then publish again."}), 400
-            pw_hash = _hash_password(password)
+        ddir, meta_files = _write_drop(token, blobs)
         burn_after = 1 if (request.form.get("burn_after") or "") == "1" else 0
 
         allow_view = 1 if (request.form.get("allow_view") or "1") != "0" else 0
         allow_download = 1 if (request.form.get("allow_download") or "1") != "0" else 0
         if not allow_view and not allow_download:
             allow_view = 1
-
-        if HAS_FLASK:
-            from flask import request as fr
-            enc_raw = fr.form.get("enc_meta")
-        else:
-            enc_raw = request.form.get("enc_meta")
-        enc_meta = _parse_enc_meta(enc_raw)
-        if meta_files and not enc_meta:
-            shutil.rmtree(ddir, ignore_errors=True)
-            return jsonify({
-                "success": False,
-                "error": "Client encryption required — update your app and retry.",
-            }), 400
-        if enc_meta:
-            try:
-                mode = json.loads(enc_meta).get("wrap", {}).get("mode")
-            except Exception:
-                mode = None
-            if password and (mode != "passphrase" or not _wrap_is_current(enc_meta)):
-                shutil.rmtree(ddir, ignore_errors=True)
-                return jsonify({"success": False, "error": "Encryption envelope mismatch"}), 400
-            if (not password) and mode != "link":
-                shutil.rmtree(ddir, ignore_errors=True)
-                return jsonify({"success": False, "error": "Encryption envelope mismatch"}), 400
 
         try:
             db.execute(
@@ -1324,18 +1218,8 @@ def _mount_routes(app, deps):
             "allow_view": allow_view,
             "allow_download": allow_download,
             "files": [
-                {
-                    "filename": f["filename"],
-                    "size": f["size"],
-                    "content_type": f.get("content_type"),
-                    "kind": (
-                        "note" if (f.get("filename") or "").endswith(".html")
-                        else "audio" if str(f.get("content_type") or "").startswith("audio/")
-                        else "image" if str(f.get("content_type") or "").startswith("image/")
-                        else "file"
-                    ),
-                }
-                for f in files
+                # What it is and what it is called: sealed in enc_meta.names.
+                {"filename": f["filename"], "size": f["size"], "kind": "file"} for f in files
             ],
             "total_bytes": row["total_bytes"],
             "path": f"/burn/d/{token}",
@@ -1383,18 +1267,8 @@ def _mount_routes(app, deps):
             "allow_view": allow_view,
             "allow_download": allow_download,
             "files": [
-                {
-                    "filename": f["filename"],
-                    "size": f["size"],
-                    "content_type": f.get("content_type"),
-                    "kind": (
-                        "note" if (f.get("filename") or "").endswith(".html")
-                        else "audio" if str(f.get("content_type") or "").startswith("audio/")
-                        else "image" if str(f.get("content_type") or "").startswith("image/")
-                        else "file"
-                    ),
-                }
-                for f in files
+                # What it is and what it is called: sealed in enc_meta.names.
+                {"filename": f["filename"], "size": f["size"], "kind": "file"} for f in files
             ],
             "total_bytes": row["total_bytes"],
         })
@@ -1554,13 +1428,11 @@ def _mount_routes(app, deps):
 
         if HAS_FLASK:
             from flask import Response
-            disp = "inline" if inline else "attachment"
-            fname = meta["filename"].replace('"', "")
             return Response(
                 data,
-                mimetype=meta.get("content_type") or "application/octet-stream",
+                mimetype="application/octet-stream",
                 headers={
-                    "Content-Disposition": f'{disp}; filename="{fname}"',
+                    "Content-Disposition": f'{"inline" if inline else "attachment"}; filename="{meta["filename"]}"',
                     "Content-Length": str(len(data)),
                     "X-Content-Type-Options": "nosniff",
                 },

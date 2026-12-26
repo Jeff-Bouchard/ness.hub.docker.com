@@ -30,6 +30,8 @@ from urllib.parse import urlparse
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
+import killswitch
+import stun
 from config import DB_PATH
 from payment_security import payment_intent_is_live
 from payment_intents import create_payment_intent as persist_payment_intent, PaymentIntentError
@@ -52,11 +54,9 @@ _HEARTBEAT_FRESH_SEC = 5
 _HEARTBEAT_MAX_DELTA_SEC = 2
 _RECONNECT_GRACE_SEC = 25
 _RING_TIMEOUT_SEC = 45
-# Hours a missed call stays listed. An answered one goes after an hour at most.
-try:
-    _MISSED_CALL_KEEP_SEC = int(max(0.25, min(24.0 * 90, float(os.environ.get("NESS_VOIP_MISSED_CALL_HOURS", "24")))) * 3600)
-except ValueError:
-    _MISSED_CALL_KEEP_SEC = 24 * 3600
+# How long an ended call stays, so both sides learn that it ended. Then nothing of it is left
+# here: the list of past calls is on the devices, sealed.
+_ENDED_CALL_KEEP_SEC = 120
 _RESERVE_TARGET_SECONDS = 60
 _PUSH_WORKER_STARTED = False
 _PUSH_WORKER_LOCK = threading.Lock()
@@ -385,8 +385,13 @@ def _schema(conn: sqlite3.Connection) -> None:
     CREATE INDEX IF NOT EXISTS idx_voip_ledger_wallet ON voip_ledger(wallet_id, id);
     CREATE TRIGGER IF NOT EXISTS voip_ledger_no_update
     BEFORE UPDATE ON voip_ledger BEGIN SELECT RAISE(ABORT, 'voip_ledger is append-only'); END;
-    CREATE TRIGGER IF NOT EXISTS voip_ledger_no_delete
-    BEFORE DELETE ON voip_ledger BEGIN SELECT RAISE(ABORT, 'voip_ledger is append-only'); END;
+    DROP TRIGGER IF EXISTS voip_ledger_no_delete;
+    CREATE TRIGGER voip_ledger_no_delete
+    BEFORE DELETE ON voip_ledger WHEN NOT EXISTS (SELECT 1 FROM voip_ledger f WHERE f.wallet_id=OLD.wallet_id
+      AND f.event_type=OLD.event_type AND f.id>OLD.id AND f.idempotency_key LIKE 'folded:%')
+    BEGIN SELECT RAISE(ABORT, 'voip_ledger is append-only'); END;
+    DROP TABLE IF EXISTS voip_call_history_hidden;
+    UPDATE voip_identities SET last_seen='' WHERE last_seen<>'';
     CREATE TABLE IF NOT EXISTS voip_calls (
         call_id TEXT PRIMARY KEY,
         caller_id TEXT NOT NULL REFERENCES voip_identities(wallet_id),
@@ -482,13 +487,6 @@ def _schema(conn: sqlite3.Connection) -> None:
         ON voip_call_audio_sessions(call_id, stopped_at, last_seen_at);
     -- Hiding a history item is identity-scoped. The immutable call audit trail
     -- remains available to the other participant and to operational retention.
-    CREATE TABLE IF NOT EXISTS voip_call_history_hidden (
-        wallet_id TEXT NOT NULL REFERENCES voip_identities(wallet_id) ON DELETE CASCADE,
-        call_id TEXT NOT NULL REFERENCES voip_calls(call_id) ON DELETE CASCADE,
-        hidden_at TEXT NOT NULL,
-        PRIMARY KEY(wallet_id, call_id)
-    );
-    CREATE INDEX IF NOT EXISTS idx_voip_history_hidden_wallet ON voip_call_history_hidden(wallet_id, hidden_at);
     CREATE TRIGGER IF NOT EXISTS voip_call_events_no_update
     BEFORE UPDATE ON voip_call_events BEGIN SELECT RAISE(ABORT, 'voip_call_events is append-only'); END;
     CREATE TABLE IF NOT EXISTS voip_push_subscriptions (
@@ -744,7 +742,6 @@ def _auth(db, data: dict) -> str | None:
             (wallet_id, nonce, now),
         )
         db.execute("DELETE FROM voip_auth_nonces WHERE created_at < ?", (now - 300,))
-        db.execute("UPDATE voip_identities SET last_seen = ? WHERE wallet_id = ?", (_iso(), wallet_id))
         db.commit()
     except sqlite3.IntegrityError:
         return None
@@ -1078,17 +1075,19 @@ def _turn_configured() -> bool:
 
 
 def _ice_policy() -> str:
-    """'relay' unless the operator writes 'all': a direct call shows each side the
-    other's internet address."""
-    return "all" if os.environ.get("NESS_VOIP_ICE_TRANSPORT_POLICY", "").strip().lower() == "all" else "relay"
+    """'relay': only through your own relay. 'all': direct, and both people are asked before every
+    call, because each side can then see the other's internet address. Unset: the relay if there is one."""
+    wanted = os.environ.get("NESS_VOIP_ICE_TRANSPORT_POLICY", "").strip().lower()
+    if wanted:
+        return "all" if wanted == "all" else "relay"
+    return "relay" if _turn_configured() else "all"
 
 
 def _ice_servers(wallet_id: str) -> list[dict]:
     servers: list[dict] = []
-    # No default: a stranger's STUN server would learn who is calling, and when.
-    stun = [x.strip() for x in os.environ.get("NESS_VOIP_STUN_URLS", "").split(",") if x.strip()]
-    if stun:
-        servers.append({"urls": stun})
+    if _ice_policy() == "all":         # a STUN server sees the asking device: only direct calls need one
+        own = [x.strip() for x in os.environ.get("NESS_VOIP_STUN_URLS", "").split(",") if x.strip()]
+        servers.append({"urls": own or stun.urls()})
     turn_urls = [x.strip() for x in os.environ.get("NESS_VOIP_TURN_URLS", "").split(",") if x.strip()]
     secret = os.environ.get("NESS_VOIP_TURN_SECRET", "")
     if turn_urls and secret:
@@ -1240,10 +1239,9 @@ def _push_dispatch_once() -> None:
             conn.commit()
         cleanup_now = time.time()
         conn.execute("UPDATE voip_push_outbox SET state='expired' WHERE state IN ('pending','sending') AND expires_at<=?", (cleanup_now,))
-        # Keep only a short operational trace; old terminal events and attempts
-        # are not a user-facing call history and must not grow without bound.
-        conn.execute("DELETE FROM voip_push_outbox WHERE state IN ('sent','expired','dead') AND created_at<?", (cleanup_now - 7 * 86400,))
-        conn.execute("DELETE FROM voip_push_subscriptions WHERE revoked_at IS NOT NULL AND revoked_at<?", (cleanup_now - 30 * 86400,))
+        # A delivered or late alert is of no more use to anyone.
+        conn.execute("DELETE FROM voip_push_outbox WHERE state IN ('sent','expired','dead') AND expires_at<?", (cleanup_now - 60,))
+        conn.execute("DELETE FROM voip_push_subscriptions WHERE revoked_at IS NOT NULL")
         conn.commit()
     except Exception as exc:
         try: conn.rollback()
@@ -2040,7 +2038,7 @@ def _mount_routes(app) -> None:
                 return jsonify({"success": False, "error": "Identity conflict"}), 409
             db.execute(
                 "INSERT OR IGNORE INTO voip_identities(wallet_id,public_jwk,fingerprint,created_at,last_seen) VALUES (?,?,?,?,?)",
-                (wallet_id, _json(pub), fingerprint_for_jwk(pub), now, now),
+                (wallet_id, _json(pub), fingerprint_for_jwk(pub), now, ""),
             )
             db.execute(
                 "INSERT OR IGNORE INTO voip_wallets(wallet_id,balance_seconds,reserved_seconds,created_at,updated_at) VALUES (?,0,0,?,?)",
@@ -2070,7 +2068,7 @@ def _mount_routes(app) -> None:
                 int(totals[1]) != int(wallet["reserved_seconds"]) or
                 expected_fraction != int(wallet["fractional_millis"]) or
                 not 0 <= expected_fraction < 1000):
-            print(f"[VOIP] wallet ledger invariant failed for {wallet_id}")
+            print("[VOIP] a wallet and its ledger do not agree")
             return jsonify({"success": False, "error": "Wallet audit mismatch. Spending is temporarily locked."}), 503
         purchased, consumed = int(totals[2]), int(totals[3])
         return jsonify({"success": True, "wallet": {"wallet_id": wallet_id,
@@ -2635,9 +2633,12 @@ def _mount_routes(app) -> None:
             return jsonify({"success": False, "error": "This call is controlled by another device for this identity."}), 409
         kind = str(data.get("signal_type") or "")
         payload = data.get("payload")
-        if kind not in ("offer", "answer", "ice", "ice-restart") or not isinstance(payload, dict):
+        if kind not in ("key", "offer", "answer", "ice", "ice-restart"):
             db.rollback()
             return jsonify({"success": False, "error": "Invalid signaling payload"}), 400
+        if not killswitch.signal_ok(kind, payload):
+            db.rollback()
+            return jsonify({"success": False, "error": "Stopped: this call setup was not sealed. Nothing was kept. Both sides: reload the page, then call again."}), 400
         raw = _json(payload)
         if len(raw.encode("utf-8")) > _MAX_SIGNAL_BYTES:
             db.rollback()
@@ -2847,70 +2848,6 @@ def _mount_routes(app) -> None:
             result[wallet_id] = "busy" if wallet_id in busy_ids or "busy" in current else "online" if "online" in current else "away" if "away" in current else "offline"
         return jsonify({"success": True, "presence": result, "observed_at": int(now)})
 
-    @app.route("/api/voip/history", methods=["POST"])
-    def voip_call_history():
-        data = _body(); db = _db(); wallet_id = _auth(db, data)
-        if not wallet_id:
-            return jsonify({"success": False, "error": "Authentication failed"}), 401
-        try:
-            limit = max(1, min(50, int(data.get("limit", 30))))
-            before = int(data.get("before_id", 0) or 0)
-        except (TypeError, ValueError):
-            return jsonify({"success": False, "error": "Invalid history cursor"}), 400
-        rows = db.execute("""SELECT c.rowid AS cursor_id,c.call_id,c.caller_id,c.callee_id,c.state,c.created_at,c.accepted_at,c.connected_at,c.ended_at,
-                    c.end_reason,c.billed_seconds
-                    FROM voip_calls AS c
-                    WHERE (c.caller_id=? OR c.callee_id=?)
-                      AND c.state NOT IN ('ringing','accepted','connected')
-                      AND (?=0 OR c.rowid<?)
-                      AND NOT EXISTS (SELECT 1 FROM voip_call_history_hidden AS h
-                                      WHERE h.wallet_id=? AND h.call_id=c.call_id)
-                    ORDER BY c.rowid DESC LIMIT ?""",
-                    (wallet_id, wallet_id, before, before, wallet_id, limit)).fetchall()
-        items = []
-        for row in rows:
-            outgoing = row["caller_id"] == wallet_id
-            items.append({"call_id": row["call_id"], "direction": "outgoing" if outgoing else "incoming",
-                "peer_id": row["callee_id"] if outgoing else row["caller_id"], "state": row["state"],
-                "created_at": row["created_at"], "connected_at": row["connected_at"], "ended_at": row["ended_at"],
-                "end_reason": row["end_reason"], "billed_seconds": int(row["billed_seconds"] or 0),
-            "transition_count": int(db.execute("SELECT COUNT(*) FROM voip_call_events WHERE call_id=?", (row["call_id"],)).fetchone()[0]),
-            "cursor": int(row["cursor_id"])})
-        return jsonify({"success": True, "calls": items, "next_before_id": items[-1]["cursor"] if items else None})
-
-    @app.route("/api/voip/history/<call_id>/delete", methods=["POST"])
-    def voip_call_history_delete(call_id):
-        data = _body(); db = _db(); wallet_id = _auth(db, data)
-        if not wallet_id:
-            return jsonify({"success": False, "error": "Authentication failed"}), 401
-        call_id = str(call_id or "")
-        if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", call_id):
-            return jsonify({"success": False, "error": "Invalid call reference"}), 400
-        rate_ok = _deps.get("_rate_ok")
-        rate_global = _deps.get("_rate_global")
-        if rate_global and not rate_global("voip_history_delete", limit=120, window=60):
-            return jsonify({"success": False, "error": "History service is busy. Try again shortly."}), 503
-        if rate_ok and not rate_ok(f"voip_history_delete:{wallet_id}", limit=30, window=60):
-            return jsonify({"success": False, "error": "Too many history changes. Try again shortly."}), 429
-        try:
-            db.execute("BEGIN IMMEDIATE")
-            call = db.execute("SELECT call_id,caller_id,callee_id,state FROM voip_calls WHERE call_id=?",
-                              (call_id,)).fetchone()
-            if not call or not _is_member(call, wallet_id):
-                db.rollback()
-                # Do not disclose whether another identity's call exists.
-                return jsonify({"success": False, "error": "Call history item not found"}), 404
-            if call["state"] in _ACTIVE_STATES:
-                db.rollback()
-                return jsonify({"success": False, "error": "An active call cannot be removed from history."}), 409
-            db.execute("INSERT OR IGNORE INTO voip_call_history_hidden(wallet_id,call_id,hidden_at) VALUES(?,?,?)",
-                       (wallet_id, call_id, _iso()))
-            db.commit()
-        except sqlite3.Error:
-            db.rollback()
-            return jsonify({"success": False, "error": "Could not update this call history."}), 500
-        return jsonify({"success": True, "hidden": True, "call_id": call_id})
-
     @app.route("/api/voip/recovery", methods=["POST"])
     def voip_recovery_state():
         data = _body(); db = _db(); wallet_id = _auth(db, data)
@@ -3037,21 +2974,46 @@ def _cleanup_one_call(db, call, now_epoch: float | None = None) -> None:
             _end_call(db, call, "ended", "connection_timeout")
 
 
+_LEDGER_SUMS = ("seconds", "elapsed_millis", "delta_available", "delta_reserved")
+
+
+def _fold_ledger(db) -> None:
+    """Prepaid time: keep each identity's totals, not when it paid or how long each call was.
+
+    Lines whose call or payment is gone become one line per kind with the same sums, so the
+    balance can still be proven. The delete trigger lets a line go only after that."""
+    done = ("(call_id IS NULL OR call_id NOT IN (SELECT call_id FROM voip_calls)) "
+            "AND (intent_id IS NULL OR intent_id NOT IN (SELECT intent_id FROM voip_payment_intents))")
+    for wallet_id, kind in db.execute(
+            f"SELECT wallet_id,event_type FROM voip_ledger WHERE {done} GROUP BY wallet_id,event_type "
+            "HAVING COUNT(*)>1 OR MAX(created_at)<>''").fetchall():
+        last, *sums = db.execute(
+            f"SELECT MAX(id),{','.join(f'SUM({c})' for c in _LEDGER_SUMS)} FROM voip_ledger "
+            f"WHERE wallet_id=? AND event_type=? AND {done}", (wallet_id, kind)).fetchone()
+        db.execute(
+            f"INSERT INTO voip_ledger(wallet_id,event_type,{','.join(_LEDGER_SUMS)},idempotency_key,created_at) "
+            "VALUES (?,?,?,?,?,?,?,'')", (wallet_id, kind, *sums, f"folded:{secrets.token_urlsafe(18)}"))
+        db.execute(f"DELETE FROM voip_ledger WHERE wallet_id=? AND event_type=? AND id<=? AND {done}",
+                   (wallet_id, kind, last))
+
+
 def _cleanup_db(db) -> None:
     now = time.time()
-    # Who called whom is kept only as long as somebody needs it: an answered call for
-    # an hour, a missed one until the callee had a day to see it. Events, signals and
-    # push rows go with the call; the devices' receipts for it go right after.
+    # Who called whom goes as soon as both sides know the call has ended. Events, signals
+    # and push rows go with the call; the devices' receipts for it go right after.
     db.execute(
         "DELETE FROM voip_calls WHERE state NOT IN ('ringing','accepted','connected') "
-        "AND COALESCE(ended_at,created_at) < CASE WHEN connected_at IS NULL THEN ? ELSE ? END",
-        ((_now() - timedelta(seconds=_MISSED_CALL_KEEP_SEC)).isoformat(),
-         (_now() - timedelta(seconds=min(3600, _MISSED_CALL_KEEP_SEC))).isoformat()))
+        "AND COALESCE(ended_at,created_at) < ?",
+        ((_now() - timedelta(seconds=_ENDED_CALL_KEEP_SEC)).isoformat(),))
     orphan = "object_id NOT IN (SELECT event_id FROM voip_push_outbox)"
     db.execute(f"DELETE FROM voip_native_receipts WHERE {orphan}")
     db.execute(f"DELETE FROM voip_native_proof_challenges WHERE purpose='receipt' AND {orphan}")
     db.commit()
     db.execute("DELETE FROM voip_signals WHERE expires_at < ?", (now,))
+    db.execute("DELETE FROM voip_push_outbox WHERE expires_at < ?", (now - 60,))
+    db.execute("DELETE FROM voip_push_subscriptions WHERE revoked_at IS NOT NULL")
+    db.execute("DELETE FROM voip_payment_intents WHERE expires_at < ?", ((_now() - timedelta(hours=1)).isoformat(),))
+    _fold_ledger(db)
     db.execute("DELETE FROM voip_presence WHERE expires_at < ?", (now,))
     db.execute("DELETE FROM voip_presence_devices WHERE expires_at < ?", (now,))
     rows = db.execute("SELECT * FROM voip_calls WHERE state IN ('ringing','accepted','connected')").fetchall()

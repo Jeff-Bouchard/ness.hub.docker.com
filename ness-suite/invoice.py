@@ -18,6 +18,8 @@ import sqlite3
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+import sealed
+
 from config import BASE_DIR, DB_PATH
 from notifications import device_id_from_owner_key
 
@@ -119,26 +121,19 @@ def _parse_ttl_hours(raw) -> int:
 
 
 def cleanup_invoices_expired():
-    """Expire unpaid invoices past TTL. Dedicated connection (no Flask context)."""
+    """Delete payment links past their time. Dedicated connection (no Flask context)."""
     conn = None
     try:
         conn = sqlite3.connect(DB_PATH)
         conn.execute("PRAGMA secure_delete=ON;")
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA busy_timeout=5000;")
+        # A payment link lives until the time its maker chose. Then the row goes, paid or not,
+        # and only the bare hash of its payment stays, so that can't be spent twice.
         now = datetime.now(timezone.utc).isoformat()
-        conn.execute(
-            "UPDATE invoices SET status = 'expired' "
-            "WHERE status = 'unpaid' AND expires_at < ?",
-            (now,),
-        )
-        # Hard-delete old terminal rows after 30 days
-        cutoff = (datetime.now(timezone.utc) - timedelta(days=30)).isoformat()
-        conn.execute(
-            "DELETE FROM invoices WHERE status IN ('paid','expired','cancelled') "
-            "AND created_at < ?",
-            (cutoff,),
-        )
+        conn.execute("INSERT OR IGNORE INTO used_transactions (tx_hash,product,used_at) "
+                     "SELECT tx_hash,'','' FROM invoices WHERE tx_hash IS NOT NULL AND expires_at < ?", (now,))
+        conn.execute("DELETE FROM invoices WHERE expires_at < ? OR status='cancelled'", (now,))
         conn.commit()
     except Exception as exc:
         print(f"[INVOICE] cleanup error: {exc}")
@@ -215,7 +210,7 @@ def _mount_routes(app, deps: dict):
         purpose = (row["purpose"] if "purpose" in row.keys() else "invoice") or "invoice"
         return {
             "token": row["public_token"],
-            "title": row["title"],
+            "note": row["title"],
             "amount_nch": row["amount_nch"],
             "purpose": purpose,
             "purpose_label": PURPOSE_CHOICES.get(purpose, PURPOSE_CHOICES["invoice"])["label"],
@@ -254,12 +249,11 @@ def _mount_routes(app, deps: dict):
     def invoice_public_page(token):
         """Public pay link — Open Graph image follows invoice purpose."""
         purpose = "invoice"
-        title_override = None
         desc_override = None
         try:
             db = get_db()
             row = db.execute(
-                "SELECT purpose, title, description, amount_nch, status FROM invoices WHERE public_token = ?",
+                "SELECT purpose, amount_nch, status FROM invoices WHERE public_token = ?",
                 (token,),
             ).fetchone()
             if row:
@@ -267,9 +261,6 @@ def _mount_routes(app, deps: dict):
                 purpose = str(purpose).strip().lower()
                 if purpose not in ("invoice", "coffee", "fund", "other", "tips"):
                     purpose = "invoice"
-                t = (row["title"] or "").strip()
-                if t:
-                    title_override = t[:80]
                 amt = row["amount_nch"]
                 label = PURPOSE_CHOICES.get(purpose, PURPOSE_CHOICES["invoice"])["label"]
                 if amt is not None:
@@ -282,7 +273,6 @@ def _mount_routes(app, deps: dict):
                 from app import build_og_meta
                 meta = build_og_meta(
                     purpose,
-                    title=title_override,
                     description=desc_override,
                     path=f"/invoice/i/{token}",
                 )
@@ -355,8 +345,10 @@ def _mount_routes(app, deps: dict):
                 return body[key]
             return form.get(key, default)
 
-        title = (str(pick("title", "")) or "").strip()
-        description = (str(pick("description", "")) or "").strip()
+        # Title and description arrive as one sealed text. Its key is in the link's # part,
+        # which a browser never sends: whoever has the link can read it, this server can't.
+        title = (str(pick("note", "")) or "").strip()
+        description = ""
         pay_to = (str(pick("pay_to_address", "")) or "").strip()
         purpose = (str(pick("purpose", DEFAULT_PURPOSE)) or DEFAULT_PURPOSE).strip().lower()
         if purpose not in PURPOSE_CHOICES:
@@ -367,16 +359,8 @@ def _mount_routes(app, deps: dict):
             amount = 0
         ttl_hours = _parse_ttl_hours(pick("ttl_hours", INVOICE_DEFAULT_TTL_HOURS))
 
-        if not title or len(title) > INVOICE_MAX_TITLE:
-            return jsonify({
-                "success": False,
-                "error": f"Title required (max {INVOICE_MAX_TITLE} characters).",
-            }), 400
-        if len(description) > INVOICE_MAX_DESCRIPTION:
-            return jsonify({
-                "success": False,
-                "error": f"Description max {INVOICE_MAX_DESCRIPTION} characters.",
-            }), 400
+        if len(title) > 4 * (INVOICE_MAX_TITLE + INVOICE_MAX_DESCRIPTION) + 512 or not sealed.is_sealed(title, "ns1"):
+            return jsonify({"success": False, "error": "This page is out of date. Reload it, then try again."}), 400
         if amount < INVOICE_MIN_AMOUNT_NCH or amount > INVOICE_MAX_AMOUNT_NCH:
             return jsonify({
                 "success": False,
@@ -476,8 +460,7 @@ def _mount_routes(app, deps: dict):
     def _row_public(row):
         return {
             "token": row["public_token"],
-            "title": row["title"],
-            "description": row["description"],
+            "note": row["title"],
             "purpose": (row["purpose"] if "purpose" in row.keys() else "invoice") or "invoice",
             "purpose_label": PURPOSE_CHOICES.get(
                 (row["purpose"] if "purpose" in row.keys() else "invoice") or "invoice",

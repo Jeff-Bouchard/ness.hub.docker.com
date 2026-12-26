@@ -129,7 +129,7 @@ class VoipQrTabsPaginationContracts(unittest.TestCase):
 
     def test_call_history_uses_cursor_pagination(self):
         self.assertIn('const HISTORY_PAGE_SIZE = 12;', JS)
-        self.assertIn('before_id: beforeId', JS)
+        self.assertIn('own.slice(beforeId, beforeId + HISTORY_PAGE_SIZE + 1)', JS)
         self.assertIn('function loadOlderCallHistory()', JS)
         self.assertIn('function loadNewerCallHistory()', JS)
         self.assertIn('id="history-page-older"', HTML)

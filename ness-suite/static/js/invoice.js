@@ -275,6 +275,7 @@ function setPayBtnBusy($btn, busy, idleLabel) {
     return {
       token: data.token,
       title: data.title || "",
+      key: data.key || "",
       amount_nch: data.amount_nch,
       expires_at: data.expires_at,
       purpose: data.purpose || "invoice",
@@ -351,6 +352,8 @@ function setPayBtnBusy($btn, busy, idleLabel) {
 
   function upsertLink(data) {
     var entry = sanitizeLinkEntry(data);
+    var known = readLinkList().filter(function (x) { return x.token === entry.token; })[0];
+    if (known) { entry.title = entry.title || known.title; entry.key = entry.key || known.key; }
     unhideToken(entry.token);
     var list = readLinkList().filter(function (x) { return x.token !== entry.token; });
     list.unshift(entry);
@@ -560,7 +563,8 @@ function setPayBtnBusy($btn, busy, idleLabel) {
           status: inv.status,
           purpose: inv.purpose,
           purpose_label: inv.purpose_label,
-          title: inv.title,
+          title: (readLinkList().filter(function (x) { return x.token === inv.token; })[0] || {}).title,
+          key: linkKey(inv.token),
         });
         if (manageToken) {
           fetch("/api/invoice/manage/" + encodeURIComponent(manageToken) + "/rotate", {
@@ -726,7 +730,8 @@ function setPayBtnBusy($btn, busy, idleLabel) {
           var prev = byTok[it.token] || {};
           byTok[it.token] = sanitizeLinkEntry({
             token: it.token,
-            title: it.title || prev.title || "",
+            title: prev.title || "",
+            key: prev.key || "",
             amount_nch: it.amount_nch,
             expires_at: it.expires_at,
             purpose: it.purpose,
@@ -808,8 +813,7 @@ function setPayBtnBusy($btn, busy, idleLabel) {
     }
 
     var body = new URLSearchParams();
-    body.set("title", title);
-    body.set("description", description);
+    var key = NessSeal.newKey();
     body.set("amount_nch", String(amount));
     body.set("pay_to_address", pay_to_address);
     body.set("ttl_hours", String(ttl_hours));
@@ -820,7 +824,10 @@ function setPayBtnBusy($btn, busy, idleLabel) {
       if (ctrl) ctrl.abort();
     }, 25000);
 
-    fetch("/api/invoice/create", {
+    // What it is for is sealed here. Its key goes in the link's # part, which no browser sends.
+    NessSeal.seal(key, { title: title, description: description }, "note").then(function (note) {
+      body.set("note", note);
+      return fetch("/api/invoice/create", {
       method: "POST",
       headers: {
         "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8",
@@ -830,6 +837,7 @@ function setPayBtnBusy($btn, busy, idleLabel) {
       body: body.toString(),
       signal: ctrl ? ctrl.signal : undefined,
       credentials: "same-origin",
+      });
     })
       .then(function (res) {
         return res.text().then(function (text) {
@@ -859,6 +867,7 @@ function setPayBtnBusy($btn, busy, idleLabel) {
         setManageToken(data.token, data.manage_token).catch(function () {});
         data.status = "unpaid";
         data.title = title;
+        data.key = key;
         upsertLink(data);
         manageToken = data.manage_token;
         showCreated(data);
@@ -882,10 +891,14 @@ function setPayBtnBusy($btn, busy, idleLabel) {
       });
   }
 
+  function linkKey(token) {
+    return (readLinkList().filter(function (x) { return x.token === token; })[0] || {}).key || "";
+  }
+
   function showCreated(data) {
     showView("created");
 
-    var link = location.origin + (data.public_path || ("/invoice/i/" + data.token));
+    var link = location.origin + (data.public_path || ("/invoice/i/" + data.token)) + (data.key ? "#k=" + data.key : "");
     if ($("created-link")) $("created-link").value = link;
     if ($("created-status")) {
       var st0 = data.status || "unpaid";
@@ -952,7 +965,19 @@ function setPayBtnBusy($btn, busy, idleLabel) {
       });
   }
 
+  /* What the payment is for is sealed; its key came with the link, after the #. */
   function renderPay(inv) {
+    var m = String(location.hash || "").match(/(?:^#|&)k=([A-Za-z0-9_-]{43})/);
+    (m && inv.note ? NessSeal.open(m[1], inv.note, "note") : Promise.resolve({})).catch(function () { return {}; })
+      .then(function (note) {
+        inv.title = note.title || "";
+        inv.description = note.description || (inv.note && !note.title
+          ? "What this is for can't be shown: the link is incomplete. Ask for the full link before you pay." : "");
+        paintPay(inv);
+      });
+  }
+
+  function paintPay(inv) {
     publicToken = inv.token;
     if ($("pay-title")) $("pay-title").textContent = inv.title || "Payment";
     if ($("pay-desc")) $("pay-desc").textContent = inv.description || "";

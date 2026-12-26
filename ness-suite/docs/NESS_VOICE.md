@@ -58,9 +58,9 @@ Media uses browser WebRTC with standard DTLS-SRTP endpoint-to-endpoint protectio
 
 **This build is not post-quantum.** Identity signatures use classical P-256 ECDSA. Standard browser WebRTC DTLS-SRTP is used for media. No ML-KEM, ML-DSA, or post-quantum media-key agreement is implemented. Do not market this build as quantum-resistant. PQC requires a reviewed, interoperable, authenticated key-establishment and media-encryption design, implementation review, and browser compatibility testing.
 
-Calls go through the operator's TURN relay only (`NESS_VOIP_ICE_TRANSPORT_POLICY=relay`, the default), so neither side learns the other's network address. The relay itself sees both addresses, never the audio. Without a relay, calls stay off. `all` permits direct calls: each side can then learn the other's address, and both are asked before every call they make or answer. No STUN server is preset; `NESS_VOIP_STUN_URLS` names the operator's own and is only used by direct calls. The native Android engine uses the relay only.
+With a TURN relay of the operator's own, calls go through it only, so neither side learns the other's network address; the relay sees both addresses, never the audio, and no STUN server is used. Without a relay, calls are direct: each side can learn the other's address, and both are asked before every call they make or answer. Direct calls use three STUN servers drawn every hour from Emercoin Core's own list (`stun-emercoin.txt`; a STUN server sees the address of the device that asks it), or the ones named in `NESS_VOIP_STUN_URLS`. `NESS_VOIP_ICE_TRANSPORT_POLICY=relay` forbids direct calls altogether, `all` always makes them direct. The native Android engine uses the relay only.
 
-A finished call is erased from the server an hour after it ended, a missed one after `NESS_VOIP_MISSED_CALL_HOURS` (24). In prepaid mode the caller's time ledger keeps its entries, without the callee.
+Offers, answers and network candidates are sealed between the two devices with a key pair made for that one call (P-256 ECDH, HKDF-SHA256, AES-256-GCM); the server refuses unsealed ones. The list of past calls is kept on the device, sealed, and nowhere else. The server erases a call two minutes after it ended and folds the prepaid time ledger into one total per kind, without calls or dates. What it keeps per voice identity: the public key, the block list, the push address if alerts are on, and the remaining prepaid time.
 
 The caller and callee both send signed, short-lived heartbeats. The server clock—not the browser clock—accumulates funded connected milliseconds. This prevents a modified browser clock from changing a bill. However, because the server deliberately cannot inspect encrypted media, it cannot independently prove that intelligible sound reached a human. Billing depends on both endpoint clients truthfully attesting that their WebRTC connection is connected. A malicious client controlling both endpoints can lie about its own session; this is a known trust boundary of P2P E2EE without a trusted media observer.
 
@@ -90,13 +90,13 @@ NESS_VOIP_PACKAGE_PRICES_NCH={"5m":1,"15m":2,"30m":4,"60m":7,"120m":13,"300m":30
 # Keep 0 until intent-specific NCH payment binding is implemented and audited.
 NESS_VOIP_ENABLE_SALES=0
 
-# Only for direct calls (policy "all"). Name your own server, or leave it empty.
+# Only for direct calls. Empty: drawn from Emercoin Core's own list.
 NESS_VOIP_STUN_URLS=
 
-# Needed for calls: deploy coturn and use a strong random shared secret.
+# Recommended: hides both addresses. Deploy coturn and use a strong random shared secret.
 NESS_VOIP_TURN_URLS=turn:turn.example.net:3478?transport=udp,turns:turn.example.net:5349?transport=tcp
 NESS_VOIP_TURN_SECRET=replace-with-a-long-random-secret
-NESS_VOIP_ICE_TRANSPORT_POLICY=relay
+NESS_VOIP_ICE_TRANSPORT_POLICY=
 ```
 
 The prices above are illustrative placeholders, **not a recommendation or an enabled price list**. Leave the sales flag off until the on-chain binding release blocker is resolved. TURN credentials are minted as short-lived per-wallet coturn REST credentials; the long-lived secret stays on the server.

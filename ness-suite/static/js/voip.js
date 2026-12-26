@@ -1573,7 +1573,7 @@
     $("my-fingerprint").textContent = await calcFingerprint(identity.publicJwk);
     $("identity-status").textContent = "Active in this profile";
     $("service-state").textContent = "Cryptographic identity ready";
-    $("service-detail").textContent = callsShowAddress() ? "Identity ready · calls show internet addresses" : config.calls_available === false ? "Identity ready · calls are off until this service has a relay" : "Identity ready · calls go through a relay";
+    $("service-detail").textContent = callsShowAddress() ? "Identity ready · direct calls, you are asked before each one" : config.calls_available === false ? "Identity ready · calls are off until this service has a relay" : "Identity ready · calls go through a relay";
     $("service-orb").classList.add("ready");
     $("identity-code").value = buildPublicIdentityCode();
     $("start-call").disabled = true;
@@ -3115,13 +3115,35 @@
     if (!valid) throw new Error("Signal signature verification failed");
     return message;
   }
-  async function sendSignal(type, data) {
-    if (!currentCall) return;
-    const message = { v: 1, call_id: currentCall.id, from: identity.walletId, to: currentCall.peerId, type, data };
-    const signature = await signObject(identity.privateKey, message);
-    const payload = { message, signature };
-    signalQueue = signalQueue.then(() => postSigned(`/api/voip/calls/${encodeURIComponent(currentCall.id)}/signal`, { signal_type: type, payload }));
+  /* Every call gets its own key pair on each side. The public halves are signed with the
+     identities both people compared; everything after that is sealed, so the server carries
+     the call's setup without being able to read an address in it. */
+  function startSealing(call) {
+    call.sealed = new Promise(resolve => { call.setKey = resolve; });
+    call.pair = NessSeal.newPair();
+    call.sealSent = call.pair.then(pair => postSignal(call, "key", { key: pair.publicKey }));
+    call.sealSent.catch(err => console.warn("NESS Voice sealing:", err.message));
+  }
+  async function takeCallKey(call, theirKey) {
+    const pair = await call.pair;
+    const keys = call.role === "caller" ? [pair.publicKey, theirKey] : [theirKey, pair.publicKey];
+    call.setKey(await NessSeal.sharedKey(pair.privateKey, theirKey, encoder.encode(keys.join("|")), `ness-call-v1|${call.id}`));
+  }
+  function signalLabel(call, from, type) { return `${call.id}|${from}|${type}`; }
+  async function postSignal(call, type, data) {
+    const message = { v: 1, call_id: call.id, from: identity.walletId, to: call.peerId, type, data };
+    let payload = { message, signature: await signObject(identity.privateKey, message) };
+    if (type !== "key") {
+      payload = { sealed: await NessSeal.seal(await call.sealed, payload, signalLabel(call, identity.walletId, type)) };
+    }
+    signalQueue = signalQueue.catch(() => {}).then(() => postSigned(`/api/voip/calls/${encodeURIComponent(call.id)}/signal`, { signal_type: type, payload }));
     return signalQueue;
+  }
+  async function sendSignal(type, data) {
+    const call = currentCall;
+    if (!call) return;
+    if (!call.pair) startSealing(call);
+    return postSignal(call, type, data);
   }
   function startSignalPolling() {
     clearInterval(signalTimer);
@@ -3140,9 +3162,15 @@
           continue;
         }
         if (!currentCall || signal.call_id !== currentCall.id || signal.sender_id === "system") continue;
-        const envelope = signal.payload || {};
+        const call = currentCall;
+        let envelope = signal.payload || {};
+        if (signal.signal_type !== "key") {
+          envelope = await NessSeal.open(await call.sealed, envelope.sealed, signalLabel(call, signal.sender_id, signal.signal_type));
+        }
         const message = await verifySignal(envelope.message, envelope.signature, signal.sender_id);
-        if (message.type === "offer") await handleOffer(message.data, false);
+        if (message.type !== signal.signal_type) throw new Error("Signal type mismatch");
+        if (message.type === "key") await takeCallKey(call, message.data && message.data.key);
+        else if (message.type === "offer") await handleOffer(message.data, false);
         else if (message.type === "ice-restart") await handleOffer(message.data, true);
         else if (message.type === "answer") await handleAnswer(message.data);
         else if (message.type === "ice") await handleIce(message.data);
@@ -3155,10 +3183,10 @@
   // Asked before every call this device makes or answers. With a relay there is nothing to ask.
   function callRouteAccepted(name) {
     if (!config || config.calls_available === false) {
-      toast("Calls are off: this service has no relay, and a direct call would show your internet address to the other side.", "error");
+      toast("Calls are off: this service allows calls through a relay only, and has none.", "error");
       return false;
     }
-    return !callsShowAddress() || window.confirm(`This call can show your internet address to ${name}, and theirs to you. An internet address can lead to a place. Continue?`);
+    return !callsShowAddress() || window.confirm(`This is a direct call. It can show your internet address to ${name}, and theirs to you, and a public STUN server sees yours too. An internet address can lead to a place. If anyone could be in danger, choose Cancel. Continue?`);
   }
   function rtcConfig() {
     return { iceServers: (config && config.ice_servers) || [], iceTransportPolicy: callsShowAddress() ? "all" : "relay", bundlePolicy: "max-bundle", rtcpMuxPolicy: "require" };
@@ -3384,6 +3412,7 @@
         }
         setCallPresentationPhase("connected", "CONNECTED", "Encrypted audio connection established.");
         $("call-timer").hidden = false;
+        if (currentCall && !currentCall.connectedAt) currentCall.connectedAt = Date.now();
         if (!callStartedAt) {
           callStartedAt = Date.now();
           clearInterval(callDisplayTimer);
@@ -3521,6 +3550,7 @@
     }
   }
   async function sendOffer() {
+    startSealing(currentCall);
     await preparePeerConnection();
     const offer = await peerConnection.createOffer({ offerToReceiveAudio: true });
     await peerConnection.setLocalDescription(offer);
@@ -3551,7 +3581,7 @@
         throw new Error("The previous call request is already closed. Start a new call attempt.");
       }
       clearPendingCallRequestKey();
-      currentCall = { id: result.call_id, role: "caller", peerId, remoteDescriptionSet: false, startRequested: false, remotePresented: false, remoteAudioRinging: false, iceRestartAttempts: 0, iceRestartInFlight: false };
+      currentCall = { id: result.call_id, role: "caller", peerId, startedAt: Date.now(), remoteDescriptionSet: false, startRequested: false, remotePresented: false, remoteAudioRinging: false, iceRestartAttempts: 0, iceRestartInFlight: false };
       persistActiveCallMarker(result.call_id);
       publishCrossTabEvent("call_active", { callId: result.call_id, peerId });
       renderContacts();
@@ -3629,12 +3659,13 @@
       await completeNativeCallKitAction(callId, "answer", true);
       if (pendingNativeCallAction && pendingNativeCallAction.callId === callId && pendingNativeCallAction.action === "answer") pendingNativeCallAction = null;
       pendingIncomingCall = null;
-      currentCall = { id: callId, role: "callee", peerId: callerId, remoteDescriptionSet: false, iceRestartAttempts: 0, iceRestartInFlight: false };
+      currentCall = { id: callId, role: "callee", peerId: callerId, startedAt: Date.now(), remoteDescriptionSet: false, iceRestartAttempts: 0, iceRestartInFlight: false };
       persistActiveCallMarker(callId);
       publishCrossTabEvent("call_active", { callId, peerId: callerId });
       renderContacts();
       if (activeContactId) updateContactDetailActions();
       openCallUI(callerId, "Incoming call", "Accepted · establishing encrypted media");
+      startSealing(currentCall);
       await preparePeerConnection();
     } catch (err) {
       await completeNativeCallKitAction(callId, "answer", false);
@@ -3654,7 +3685,7 @@
     }
   }
   async function rejectIncoming(callId) {
-    if (pendingIncomingCall && String(pendingIncomingCall.callId) === String(callId)) closePendingIncomingUI(true);
+    if (pendingIncomingCall && String(pendingIncomingCall.callId) === String(callId)) closePendingIncomingUI(true, true);
     try {
       await postSigned(`/api/voip/calls/${encodeURIComponent(callId)}/reject`, {});
       await completeNativeCallKitAction(callId, "decline", true);
@@ -3716,6 +3747,37 @@
     return state === "completed" ? "Completed" : "Ended";
   }
 
+  /* Past calls are kept here only, sealed with this device's vault. The service forgets a call
+     two minutes after it ended. */
+  const HISTORY_KEY = "ness_voice_history_v1";
+  const HISTORY_MAX = 200;
+  let historyWrites = Promise.resolve();
+  async function readCallHistory() {
+    const raw = localStorage.getItem(HISTORY_KEY);
+    if (!raw) return [];
+    const list = await (await ensureSharedNessVault()).decryptJson(JSON.parse(raw));
+    return Array.isArray(list) ? list : [];
+  }
+  function changeCallHistory(change) {
+    historyWrites = historyWrites.catch(() => {}).then(async () => {
+      const vault = await ensureSharedNessVault();
+      const list = change(await readCallHistory()).slice(0, HISTORY_MAX);
+      localStorage.setItem(HISTORY_KEY, JSON.stringify(await vault.encryptJson(list)));
+    });
+    return historyWrites;
+  }
+  function rememberCall(call) {
+    const entry = Object.assign({ owner: identity.walletId, ended_at: Date.now() }, call);
+    return changeCallHistory(list => [entry].concat(list.filter(old => old.call_id !== entry.call_id)))
+      .catch(err => console.warn("Call history:", err.message));
+  }
+  function endStateFor(reason, connected) {
+    if (reason === "no_answer") return "missed";
+    if (reason === "recipient_rejected" || reason === "recipient_blocked") return "rejected";
+    if (reason === "caller_cancelled" || reason === "caller_blocked") return "cancelled";
+    return connected ? "ended" : "failed";
+  }
+
   let historyDeleteTarget = null;
   let historyDeleteReturnFocus = null;
   let historyDeleteInFlight = false;
@@ -3756,7 +3818,7 @@
     historyDeleteInFlight = true;
     if (button) { button.disabled = true; button.setAttribute("aria-busy", "true"); }
     try {
-      await postSigned(`/api/voip/history/${encodeURIComponent(callId)}/delete`, {});
+      await changeCallHistory(list => list.filter(call => call.call_id !== callId));
       closeHistoryDeleteDialog();
       toast("Call removed from this identity's history.", "success");
       await refreshCallHistory();
@@ -3787,9 +3849,10 @@
     if (newerButton) newerButton.disabled = true;
     root.setAttribute("aria-busy", "true");
     try {
-      const result = await postSigned("/api/voip/history", { limit: HISTORY_PAGE_SIZE + 1, before_id: beforeId });
+      await historyWrites.catch(() => {});
+      const own = (await readCallHistory()).filter(call => call.owner === identity.walletId);
       if (requestSequence !== historyRequestSequence) return;
-      const fetched = Array.isArray(result.calls) ? result.calls : [];
+      const fetched = own.slice(beforeId, beforeId + HISTORY_PAGE_SIZE + 1);
       historyHasOlder = fetched.length > HISTORY_PAGE_SIZE;
       const calls = fetched.slice(0, HISTORY_PAGE_SIZE);
       root.replaceChildren();
@@ -3821,7 +3884,7 @@
         side.className = "call-history-side";
         const duration = document.createElement("b");
         duration.className = "call-history-duration";
-        duration.textContent = call.connected_at && call.billed_seconds ? fmt(call.billed_seconds) : "No charge";
+        duration.textContent = call.connected_at ? fmt(Math.round((call.ended_at - call.connected_at) / 1000)) : "—";
         const remove = document.createElement("button");
         remove.type = "button";
         remove.className = "call-history-delete";
@@ -3833,7 +3896,7 @@
         row.append(icon, main, side);
         root.appendChild(row);
       });
-      historyCursor = calls.length ? Number(calls[calls.length - 1].cursor || 0) : null;
+      historyCursor = calls.length ? beforeId + calls.length : null;
       const pager = $("history-pagination");
       if (pager) {
         pager.hidden = !(calls.length && (historyPageIndex > 0 || historyHasOlder));
@@ -4170,8 +4233,15 @@
     }
     callModalReturnFocus = null;
   }
-  function closePendingIncomingUI(restoreFocus) {
+  function closePendingIncomingUI(restoreFocus, declined) {
     const closingCallId = pendingIncomingCall && String(pendingIncomingCall.callId);
+    if (closingCallId) {
+      rememberCall({
+        call_id: closingCallId, peer_id: pendingIncomingCall.callerId, direction: "incoming",
+        state: declined ? "rejected" : "missed", end_reason: "",
+        created_at: pendingIncomingCall.startedAt, connected_at: null
+      }).then(refreshCallHistory);
+    }
     if (closingCallId) stopIncomingRingtone(closingCallId, { notifyServer: true, reason: "incoming_ui_closed" });
     pendingIncomingCall = null;
     $("incoming-call-actions").hidden = true;
@@ -4218,7 +4288,7 @@
     const callerId = String(call.caller_id || "");
     const savedContact = contacts[callerId] && !blockedIds.has(callerId) ? contacts[callerId] : null;
     const trusted = Boolean(savedContact && Number(savedContact.fingerprintConfirmedAt) > 0);
-    pendingIncomingCall = { callId: String(call.call_id), callerId: callerId };
+    pendingIncomingCall = { callId: String(call.call_id), callerId: callerId, startedAt: Date.now() };
     const panel = $("active-call-panel");
     panel.hidden = false;
     panel.dataset.direction = "incoming";
@@ -4362,6 +4432,7 @@
   function finishCall(reason, refresh) {
     if (!currentCall && $("active-call-panel").hidden && $("call-modal-backdrop").hidden) return;
     if (activeIncomingRing) stopIncomingRingtone(activeIncomingRing.callId, { notifyServer: true, reason: "call_finished" });
+    const finishedCall = currentCall;
     const finishedCallId = currentCall && currentCall.id;
     if (finishedCallId && window.NessMediaEngineAuthority &&
         typeof window.NessMediaEngineAuthority.release === "function") {
@@ -4401,6 +4472,14 @@
     $("start-call").disabled = Object.keys(contacts).length === 0;
     currentCall = null; pendingIce.length = 0; lastStats = null; signalPolling = false;
     if (finishedCallId) publishCrossTabEvent("call_ended", { callId: finishedCallId });
+    if (finishedCall) {
+      rememberCall({
+        call_id: String(finishedCallId), peer_id: finishedCall.peerId,
+        direction: finishedCall.role === "caller" ? "outgoing" : "incoming",
+        state: endStateFor(reason, finishedCall.connectedAt), end_reason: String(reason || "").slice(0, 80),
+        created_at: finishedCall.startedAt, connected_at: finishedCall.connectedAt || null
+      });
+    }
     renderContacts();
     if (activeContactId) updateContactDetailActions();
     const freeCalling = !!(config && config.prepaid_required === false);

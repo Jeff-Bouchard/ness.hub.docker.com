@@ -10,8 +10,10 @@ import importlib
 import io
 import json
 import os
+import re
 import shutil
 import sqlite3
+import socket
 import sys
 import threading
 import time
@@ -21,8 +23,11 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+import sealed
+
 OWN = ("app", "config", "burn", "invoice", "storage", "wormhole", "ssh", "voip", "notifications",
-       "payment_intents", "payment_security", "console", "nch_xpub")
+       "payment_intents", "payment_security", "console", "nch_xpub", "killswitch")
 PASS = "correct horse battery staple 42"
 
 
@@ -101,24 +106,26 @@ def test_an_expired_mailbox_takes_its_messages_along(suite, monkeypatch):
         ids[name] = db.execute(
             "INSERT INTO mailboxes(public_token,address,plan,created_at,expires_at,max_messages) VALUES(?,?,?,?,?,9)",
             (name, name + "@x", "free", iso(hours=1), expires)).lastrowid
-    put = "INSERT INTO messages(mailbox_id,sender,recipient,subject,body,raw_email,received_at) VALUES(?,?,?,?,?,?,?)"
+    mail = {name: "nm1." + sealed.b64u(b"\4" + os.urandom(1500)) for name in ("gone", "live", "orphan")}
+    put = "INSERT INTO messages(mailbox_id,received_at,sealed_head,sealed) VALUES(?,'',?,?)"
     for name in ids:
-        db.execute(put, (ids[name], "a@b", name + "@x", "s", f"SECRET-{name}-" * 400, f"RAW-{name}", iso()))
+        db.execute(put, (ids[name], mail[name], mail[name]))
     db.execute("INSERT INTO subscriptions(mailbox_id,plan,amount_nch,transaction_hash,activated_at,expires_at) "
                "VALUES(?,?,?,?,?,?)", (ids["gone"], "flash", 1, "tx-used-once", iso(), iso()))
     db.commit()
     # a message without a mailbox
     db.execute("PRAGMA foreign_keys=OFF")
-    db.execute(put, (999999, "a@b", "c@d", "s", "SECRET-orphan", "RAW-orphan", iso()))
+    db.execute(put, (999999, mail["orphan"], mail["orphan"]))
     db.commit()
     db.close()
     clean_up(suite, monkeypatch)
     assert rows(suite, "SELECT mailbox_id FROM messages") == [(ids["live"],)]
-    for text in ("SECRET-gone", "RAW-gone", "SECRET-orphan", "RAW-orphan"):
-        assert not on_disk(suite, text), text
-    assert on_disk(suite, "SECRET-live")
-    # the record that stops a transaction from paying twice stays
-    assert rows(suite, "SELECT COUNT(*) FROM subscriptions WHERE transaction_hash='tx-used-once'") == [(1,)]
+    assert not on_disk(suite, mail["gone"][:200]) and not on_disk(suite, mail["orphan"][:200])
+    assert on_disk(suite, mail["live"][:200])
+    # what stops a transaction from paying twice stays: its hash, and nothing else about it
+    assert rows(suite, "SELECT * FROM subscriptions") == []
+    assert rows(suite, "SELECT product,used_at,amount_nch,intent_id FROM used_transactions "
+                       "WHERE tx_hash='tx-used-once'") == [("", "", None, None)]
 
 
 # ---------------------------------------------------------------- calls
@@ -137,10 +144,10 @@ def test_finished_calls_are_forgotten(suite, monkeypatch):
                    (cid, "caller-wallet", "x", 1.0))
         db.execute("INSERT INTO voip_push_outbox(event_id,call_id,recipient_id,payload_json,expires_at,next_attempt_at,"
                    "created_at,state) VALUES(?,?,?,?,?,?,?,'sent')", ("ev-" + cid, cid, "callee-wallet", "{}", 1, 1, time.time()))
-    call("answered-old", "ended", iso(hours=3), iso(minutes=61))
-    call("answered-new", "ended", iso(hours=3), iso(minutes=59))
-    call("missed-old", "missed", None, iso(hours=25))
-    call("missed-new", "missed", None, iso(hours=23))
+    call("answered-old", "ended", iso(hours=3), iso(minutes=3))
+    call("answered-new", "ended", iso(hours=3), iso(minutes=1))
+    call("missed-old", "missed", None, iso(minutes=3))
+    call("missed-new", "missed", None, iso(minutes=1))
     call("no-end-time", "failed", None, None)
     call("ringing-now", "ringing", None, None)
     db.commit()
@@ -164,24 +171,54 @@ def test_finished_calls_are_forgotten(suite, monkeypatch):
 
 
 @pytest.mark.parametrize("env,policy,available", [
-    ({}, "relay", False),
-    ({"NESS_VOIP_ICE_TRANSPORT_POLICY": ""}, "relay", False),
+    ({}, "all", True),                                                   # asked before every call
+    ({"NESS_VOIP_ICE_TRANSPORT_POLICY": "relay"}, "relay", False),
     ({"NESS_VOIP_ICE_TRANSPORT_POLICY": "typo"}, "relay", False),
     ({"NESS_VOIP_ICE_TRANSPORT_POLICY": "all"}, "all", True),
     ({"NESS_VOIP_TURN_URLS": "turn:127.0.0.1:1", "NESS_VOIP_TURN_SECRET": "s"}, "relay", True),
 ])
-def test_calls_use_a_relay_unless_the_operator_says_all(suite, monkeypatch, env, policy, available):
+def test_an_own_relay_is_used_alone_and_direct_calls_get_the_core_list(suite, monkeypatch, env, policy, available):
     for name, value in env.items():
         monkeypatch.setenv(name, value)
+    monkeypatch.setattr(suite.voip_product.stun, "urls", lambda: ["stun:from.core.list:3478"])
     config = suite.app.test_client().get("/api/voip/config").get_json()
     assert (config["ice_transport_policy"], config["calls_available"]) == (policy, available)
-    servers = suite.voip_product._ice_servers("w")
-    assert not [u for s in servers for u in ([s["urls"]] if isinstance(s["urls"], str) else s["urls"]) if u.startswith("stun")]
+    urls = [u for s in suite.voip_product._ice_servers("w") for u in s["urls"]]
+    assert [u for u in urls if u.startswith("stun")] == (["stun:from.core.list:3478"] if policy == "all" else [])
+
+
+def test_stun_servers_are_the_core_list_without_google_and_only_ones_that_answer(monkeypatch):
+    import stun
+    every = stun.servers()
+    assert len(every) == len(set(every)) == 569 and not [h for h, _ in every if "google" in h]
+
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+
+    def serve():
+        while True:
+            try:
+                ask, peer = sock.recvfrom(1500)
+            except OSError:
+                return
+            sock.sendto(b"\x01\x01\x00\x00" + ask[4:20], peer)
+    threading.Thread(target=serve, daemon=True).start()
+    silent = [("127.0.0.1", 1), ("127.0.0.1", 2), ("name.invalid", 3478)]
+    monkeypatch.setattr(stun, "servers", lambda: [("127.0.0.1", port), *silent])
+    monkeypatch.setattr(stun, "_drawn", (0.0, []))
+    assert stun.urls() == [f"stun:127.0.0.1:{port}"]
+    monkeypatch.setattr(stun, "servers", lambda: silent)
+    assert stun.urls() == [f"stun:127.0.0.1:{port}"]          # kept for an hour
+    monkeypatch.setattr(stun, "_drawn", (0.0, []))
+    assert len(stun.urls()) == 3                                # none answers here: untested ones
+    sock.close()
 
 
 def test_no_shipped_file_names_a_strangers_stun_server():
-    for path in [ROOT / "voip.py", ROOT / ".env.example", ROOT / "static/js/voip.js", ROOT / "docs/NESS_VOICE.md"]:
-        assert "stun.l.google" not in path.read_text(encoding="utf-8"), path
+    for path in [ROOT / "voip.py", ROOT / ".env.example", ROOT / "static/js/voip.js", ROOT / "docs/NESS_VOICE.md", ROOT / "stun.py",
+                 ROOT / "stun-emercoin.txt"]:
+        assert not re.search(r"stun[\w.:]*google", path.read_text(encoding="utf-8")), path
     native = next((ROOT / "native/android").rglob("NativeWebRtcCallSession.java")).read_text(encoding="utf-8")
     assert "IceTransportsType.RELAY" in native and "IceTransportsType.ALL" not in native
 
@@ -193,7 +230,7 @@ def test_the_server_refuses_a_raw_passphrase_or_a_weak_wrap_for_a_new_drop(suite
         meta = {"v": 1, "alg": "AES-GCM-256", "wrap": {"mode": "passphrase", "access": "na1", "salt": "AAAA",
                                                         "iters": 600000, "iv": "AA", "ct": "AA", **wrap}}
         return suite.app.test_client().post("/api/burn/create", data={
-            "plan": "free", "files": (io.BytesIO(b"x" * 40), "f.bin"), "enc_meta": json.dumps(meta),
+            "plan": "free", "files": (io.BytesIO(os.urandom(40)), "f.bin"), "enc_meta": json.dumps(meta),
             "password": password}, environ_overrides={"REMOTE_ADDR": f"198.51.100.{next(ip)}"}).status_code
     ip = iter(range(1, 200))
     value = "na1." + "A" * 43

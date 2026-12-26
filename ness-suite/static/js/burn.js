@@ -36,6 +36,7 @@ const BURN_IDB_STORE = "files";
  *   - link mode: random 32-byte link key in URL #k= (never sent to server)
  */
 var __burnLinkKey = null; // base64url, for open drops after publish
+var __burnNames = null; // what the just published files are called; the server only knows f0, f1 …
 var __burnContentKey = null; // CryptoKey DEK while viewing
 
 function burnB64urlEnc(buf) {
@@ -170,7 +171,31 @@ async function burnE2E_encryptFile(file, dek) {
   var out = new Uint8Array(12 + ct.byteLength);
   out.set(iv, 0);
   out.set(new Uint8Array(ct), 12);
-  return new File([out], file.name, { type: file.type || "application/octet-stream" });
+  return new Blob([NessSeal.mustBeSealed(out)], { type: "application/octet-stream" });
+}
+
+function burnKind(f) {
+  var t = f.type || "";
+  if (f.kind) return f.kind;
+  if (/\.html?$/i.test(f.name || "")) return "note";
+  return t.indexOf("audio/") === 0 ? "audio" : t.indexOf("image/") === 0 ? "image" : "file";
+}
+
+/* Names and types travel sealed with the files' own key; the server only knows f0, f1 … */
+async function burnOpenNames(data, dek) {
+  if (!data.enc_meta || !data.enc_meta.names) return;
+  var names = await NessSeal.open(dek, data.enc_meta.names, "names");
+  (data.files || []).forEach(function (f, i) {
+    if (!names[i]) return;
+    f.filename = String(names[i].name || f.filename).slice(0, 255);
+    f.content_type = /^(audio|image)\/[\w.+-]+$/.test(names[i].type) ? names[i].type : "";
+    f.kind = ["note", "audio", "image"].indexOf(names[i].kind) >= 0 ? names[i].kind : "file";
+  });
+}
+
+function burnOwnNames(data) {
+  (data.files || []).forEach(function (f, i) { if (__burnNames && __burnNames[i]) f.filename = __burnNames[i].name; });
+  __burnNames = null;
 }
 
 async function burnE2E_decryptBytes(cipherBuf, dek) {
@@ -198,8 +223,10 @@ async function burnE2E_buildEnvelope(fileList, passphrase) {
     wrap = packed.wrap;
     linkKeyB64 = packed.linkKeyB64;
   }
-  var encMeta = { v: 1, alg: "AES-GCM-256", wrap: wrap };
+  var names = fileList.map(function (f) { return { name: f.name, type: f.type || "", kind: burnKind(f) }; });
+  var encMeta = { v: 1, alg: "AES-GCM-256", wrap: wrap, names: await NessSeal.seal(dek, names, "names") };
   return {
+    names: names,
     files: outFiles,
     encMeta: encMeta,
     access: await burnAccessValue(encMeta, passphrase),
@@ -1114,6 +1141,9 @@ function loadMineDrops() {
     .done(function (data) {
       var serverItems = (data && data.success && data.items) ? data.items : [];
       serverItems.forEach(function (it) {
+        // The link's key and the file names are only here, never on the server.
+        var own = byTok[it.token];
+        if (own) { it.path = own.path || it.path; it.files = own.files || it.files; }
         byTok[it.token] = it;
         try { upsertBurnLibrary(it); } catch (e) {}
       });
@@ -1139,7 +1169,7 @@ function loadMineDrops() {
                 expires_at: meta.expires_at || base.expires_at,
                 max_downloads: meta.max_downloads != null ? meta.max_downloads : base.max_downloads,
                 burn_after: meta.burn_after != null ? meta.burn_after : base.burn_after,
-                files: meta.files || base.files || [],
+                files: base.files || meta.files || [],
               });
             }
           })
@@ -1725,9 +1755,10 @@ function createFree() {
   burnE2E_buildEnvelope(plainFiles, pw || null)
     .then(function (env) {
       __burnLinkKey = env.linkKeyB64 || null;
+      __burnNames = env.names;
       const fd = new FormData();
       fd.append("plan", selectedPlanId);
-      env.files.forEach(function (f) { fd.append("files", f); });
+      env.files.forEach(function (f, i) { fd.append("files", f, "f" + i); });
       if ($("#opt-burn-after").is(":checked")) fd.append("burn_after", "1");
       fd.append("allow_view", $("#opt-allow-view").is(":checked") ? "1" : "0");
       fd.append("allow_download", $("#opt-allow-download").is(":checked") ? "1" : "0");
@@ -1748,6 +1779,7 @@ function createFree() {
           data.path = burnSharePath(data.token, __burnLinkKey);
           data.link_key = __burnLinkKey;
         }
+        burnOwnNames(data);
         toast("Published — encrypted end-to-end", "ok");
         selectedFiles = [];
         renderFileList();
@@ -1844,11 +1876,12 @@ function payAndUpload() {
   burnE2E_buildEnvelope(plainFiles, pw || null)
     .then(function (env) {
       __burnLinkKey = env.linkKeyB64 || null;
+      __burnNames = env.names;
       const fd = new FormData();
       fd.append("plan", selectedPlanId);
       if (pendingIntentId) fd.append("intent_id", pendingIntentId);
       fd.append("tx_hash", tx);
-      env.files.forEach(function (f) { fd.append("files", f); });
+      env.files.forEach(function (f, i) { fd.append("files", f, "f" + i); });
       if ($("#opt-burn-after").is(":checked")) fd.append("burn_after", "1");
       fd.append("allow_view", $("#opt-allow-view").is(":checked") ? "1" : "0");
       fd.append("allow_download", $("#opt-allow-download").is(":checked") ? "1" : "0");
@@ -1882,6 +1915,7 @@ function payAndUpload() {
       }
       closePay();
       try { sessionStorage.removeItem("ness_pay_intent_burn"); } catch (e) {}
+      burnOwnNames(data);
       toast("Payment verified · encrypted end-to-end", "ok");
       selectedFiles = [];
       renderFileList();
@@ -2900,8 +2934,9 @@ function renderDropAccess(token, data, viewToken) {
         }
       }
       burnE2E_unwrapDek(data.enc_meta, secret)
-        .then(function (dek) {
+        .then(async function (dek) {
           try { window.__burnUnlockPass = null; } catch (e) {}
+          await burnOpenNames(data, dek);
           bodyWithKey(dek);
         })
         .catch(function () {
@@ -2989,6 +3024,7 @@ function _renderDropAccessBody(token, data, viewToken) {
                   }
                   return;
                 }
+                data.files = (window.__burnDlMeta || data).files; // keep the opened names
                 window.__burnDlMeta = data;
                 var bits = [];
                 if (data.downloads_remaining != null) bits.push(data.downloads_remaining + " download(s) left");

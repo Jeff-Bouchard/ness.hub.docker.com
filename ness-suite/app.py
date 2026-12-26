@@ -104,6 +104,8 @@ import ssh as ssh_product
 import voip as voip_product
 import notifications as notifications_product
 import console as console_product
+import killswitch
+import sealed
 
 
 # ==========================================================================
@@ -281,12 +283,19 @@ def init_db():
             c.execute("ALTER TABLE messages ADD COLUMN attachments_json TEXT DEFAULT '[]'")
         if "body_html" not in msg_cols:
             c.execute("ALTER TABLE messages ADD COLUMN body_html TEXT")
+        # The only columns still written: the message, and a short head for the list, both
+        # sealed to the mailbox. The readable ones above stay empty (killswitch.py watches).
+        for col in ("sealed", "sealed_head"):
+            if col not in msg_cols:
+                c.execute(f"ALTER TABLE messages ADD COLUMN {col} TEXT")
 
         mb_cols = {r[1] for r in c.execute("PRAGMA table_info(mailboxes)").fetchall()}
         if "public_token" not in mb_cols:
             c.execute("ALTER TABLE mailboxes ADD COLUMN public_token TEXT")
         if "device_id" not in mb_cols:
             c.execute("ALTER TABLE mailboxes ADD COLUMN device_id TEXT")
+        if "mail_key" not in mb_cols:
+            c.execute("ALTER TABLE mailboxes ADD COLUMN mail_key TEXT")
         c.execute("CREATE INDEX IF NOT EXISTS idx_mailboxes_device_id ON mailboxes(device_id)")
         # Backfill opaque tokens for any legacy rows (closes IDOR on old DBs)
         for row in c.execute(
@@ -479,6 +488,9 @@ else:
     app.config["MAX_CONTENT_LENGTH"] = max(_cap, 64) * 1024 * 1024
 
 
+_STOPPED_TEXT = ("This service stopped itself to protect the people using it. "
+                 "Send nothing here until its operator has checked it.")
+
 if HAS_FLASK and app is not None:
     @app.context_processor
     def _ness_og_context():
@@ -497,6 +509,18 @@ if HAS_FLASK and app is not None:
         db = g.pop("db", None)
         if db is not None:
             db.close()
+
+    @app.before_request
+    def _kill_switch():
+        """Stopped means stopped: only the operator's console still answers, to say so."""
+        path = request.path
+        if path == "/api/killswitch":
+            return jsonify({"stopped": killswitch.stopped(), **killswitch.info()})
+        if not killswitch.stopped() or path.startswith(("/static/", "/console", "/api/console")):
+            return None
+        if path.startswith("/api/"):
+            return jsonify({"success": False, "stopped": True, "error": _STOPPED_TEXT}), 503
+        return f"<!doctype html><meta charset=utf-8><title>Stopped</title><h1>Stopped</h1><p>{_STOPPED_TEXT}</p>", 503
 
     @app.after_request
     def _security_headers(resp):
@@ -680,6 +704,8 @@ class CatchAllHandler:
     """
 
     async def handle_DATA(self, server, session, envelope):
+        if killswitch.stopped():
+            return "421 Service stopped"
         conn = None
         try:
             mail_from = envelope.mail_from
@@ -694,12 +720,13 @@ class CatchAllHandler:
             for rcpt in rcpt_tos:
                 rcpt_lower = rcpt.lower().strip()
                 row = conn.execute(
-                    """SELECT m.id, m.max_messages, m.plan, m.device_id
+                    """SELECT m.id, m.max_messages, m.plan, m.device_id, m.mail_key
                        FROM mailboxes m WHERE m.address = ?""",
                     (rcpt_lower,),
                 ).fetchone()
-                if not row:
-                    # Unknown address: drop quietly (no bounce / no leak)
+                if not row or not row["mail_key"]:
+                    # Unknown address, or a mailbox with nobody to seal for:
+                    # drop quietly (no bounce / no leak)
                     continue
                 count = conn.execute(
                     "SELECT COUNT(*) AS c FROM messages WHERE mailbox_id = ?",
@@ -707,10 +734,6 @@ class CatchAllHandler:
                 ).fetchone()["c"]
                 if count >= row["max_messages"]:
                     # Full inbox: 250 OK to sender, message discarded by design
-                    print(
-                        f"[SMTP] Dropped message for {rcpt_lower}: "
-                        f"mailbox full ({count}/{row['max_messages']})"
-                    )
                     continue
 
                 tier = TIERS.get(row["plan"], TIERS["free"])
@@ -722,22 +745,18 @@ class CatchAllHandler:
                 if not body_text and not body_html:
                     body_text = "(empty message)"
 
+                preview = " ".join(body_text.split())
+                head = {
+                    "sender": str(mail_from or ""), "recipient": rcpt_lower, "subject": str(subject),
+                    "preview": preview[:160] + ("…" if len(preview) > 160 else ""), "received_at": now,
+                    "attachments": _attachment_meta(json.dumps(attachments)),
+                }
+                whole = {**head, "body": body_text, "body_html": body_html or "", "attachments": attachments}
                 message_cursor = conn.execute(
-                    """INSERT INTO messages
-                       (mailbox_id, sender, recipient, subject, body, body_html,
-                        raw_email, attachments_json, received_at)
-                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                    (
-                        row["id"],
-                        mail_from,
-                        rcpt_lower,
-                        subject,
-                        body_text,
-                        body_html or None,
-                        data[:RAW_EMAIL_STORE_LIMIT].decode("utf-8", errors="replace"),
-                        json.dumps(attachments),
-                        now,
-                    ),
+                    "INSERT INTO messages (mailbox_id, received_at, sealed_head, sealed) VALUES (?, '', ?, ?)",
+                    (row["id"],
+                     killswitch.guard(sealed.seal_mail(row["mail_key"], head), "mail", "nm1"),
+                     killswitch.guard(sealed.seal_mail(row["mail_key"], whole), "mail", "nm1")),
                 )
                 notifications_product.enqueue_notification(
                     conn, row["device_id"], "tempmail", "new_message",
@@ -746,7 +765,7 @@ class CatchAllHandler:
             conn.commit()
             return "250 Message accepted"
         except Exception as exc:
-            print(f"[SMTP] handle_DATA error: {exc}")
+            print(f"[SMTP] handle_DATA error: {type(exc).__name__}")
             return "451 Temporary failure"
         finally:
             if conn is not None:
@@ -869,24 +888,38 @@ def cleanup_expired():
             now = datetime.now(timezone.utc)
             now_iso = now.isoformat()
             # A mailbox takes its messages with it. By name, not with foreign_keys=ON:
-            # that would cascade into subscriptions, whose hashes stop a transaction
-            # from being used twice.
+            # that would cascade into subscriptions before their hashes are kept below.
             conn.execute(
                 "DELETE FROM messages WHERE mailbox_id NOT IN "
                 "(SELECT id FROM mailboxes WHERE expires_at >= ?)", (now_iso,)
             )
             conn.execute("DELETE FROM mailboxes WHERE expires_at < ?", (now_iso,))
-            # Retain payment audit 90 days, then purge
-            cutoff = (now - timedelta(days=90)).isoformat()
+            # A payment request goes an hour after it ran out, paid or not.
             conn.execute(
-                "DELETE FROM payment_intents WHERE created_at < ?", (cutoff,)
-            )
-            conn.execute(
-                "DELETE FROM payment_intents WHERE status = 'pending' AND expires_at < ?",
+                "DELETE FROM payment_intents WHERE expires_at < ?",
                 ((now - timedelta(hours=1)).isoformat(),),
             )
-            # Never prune used_transactions. TXID replay protection is a permanent
-            # financial invariant, not a 365-day audit convenience.
+            # What stays for good is the hash of a spent transaction, so nobody can use
+            # it twice. A day later nothing else is left with it: not for what, by which
+            # request, how much or when.
+            conn.execute(
+                "UPDATE used_transactions SET product='',ref_id=NULL,amount_nch=NULL,used_at='',"
+                "intent_id=NULL,block_seq=NULL,block_hash=NULL,confirmations=NULL "
+                "WHERE used_at<>'' AND used_at < ?",
+                ((now - timedelta(days=1)).isoformat(),),
+            )
+            conn.execute(
+                "INSERT OR IGNORE INTO used_transactions (tx_hash,product,used_at) "
+                "SELECT transaction_hash,'','' FROM subscriptions "
+                "WHERE mailbox_id NOT IN (SELECT id FROM mailboxes) AND transaction_hash IS NOT NULL")
+            conn.execute("DELETE FROM subscriptions WHERE mailbox_id NOT IN (SELECT id FROM mailboxes)")
+            for licences in ("ssh_licenses", "wormhole_licenses"):
+                conn.execute(
+                    "INSERT OR IGNORE INTO used_transactions (tx_hash,product,used_at) "
+                    f"SELECT tx_hash,'','' FROM {licences} WHERE expires_at < ? AND tx_hash IS NOT NULL", (now_iso,))
+                conn.execute(f"DELETE FROM {licences} WHERE expires_at < ?", (now_iso,))
+            conn.execute("DELETE FROM ssh_keys WHERE revoked_at < ?", ((now - timedelta(days=1)).isoformat(),))
+            notifications_product.cleanup(conn)
             conn.commit()
         except Exception as exc:
             print(f"[CLEANUP] error: {exc}")
@@ -916,6 +949,7 @@ def cleanup_expired():
         except Exception as exc:
             print(f"[VOIP] cleanup error: {exc}")
 
+        killswitch.check()
         _empty_wal()
         time.sleep(CLEANUP_INTERVAL)
 
@@ -1285,7 +1319,7 @@ def _claim_tx(
     except sqlite3.IntegrityError:
         return False
     except Exception as exc:
-        print(f"[PAY] claim_tx unexpected error for {txid[:16]}…: {exc}")
+        print(f"[PAY] claim_tx unexpected error: {type(exc).__name__}")
         return False
 
 
@@ -1918,6 +1952,9 @@ def _build_address(tier, custom_local=None):
     return None, "Could not allocate address"
 
 
+_RELOAD_PAGE = "This page is out of date. Reload it, then try again."
+
+
 @app.route("/api/mailbox", methods=["POST"])
 def create_mailbox():
     """Create a free mailbox (paid plans go through /api/payment/verify)."""
@@ -1941,6 +1978,9 @@ def create_mailbox():
         }), 402
 
     custom_local = (request.form.get("custom_local") or "").strip() or None
+    mail_key = (request.form.get("mail_key") or "").strip()
+    if not sealed.mail_key_ok(mail_key):
+        return jsonify({"success": False, "error": _RELOAD_PAGE}), 400
     now = datetime.now(timezone.utc)
     expires_at = now + timedelta(minutes=tier["ttl_minutes"])
 
@@ -1959,8 +1999,8 @@ def create_mailbox():
         try:
             db.execute(
                 """INSERT INTO mailboxes
-                   (public_token, address, plan, created_at, expires_at, max_messages, device_id)
-                   VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                   (public_token, address, plan, created_at, expires_at, max_messages, device_id, mail_key)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     public_token,
                     address,
@@ -1969,6 +2009,7 @@ def create_mailbox():
                     expires_at.isoformat(),
                     tier["max_messages"],
                     _client_device_id() if _client_device_id() != "anon" else None,
+                    mail_key,
                 ),
             )
             db.commit()
@@ -2022,6 +2063,25 @@ def get_mailbox(token):
         # Coarse state only: never disclose the other device's identifier.
         "notification_binding": binding_state,
     })
+
+
+@app.route("/api/mailbox/<token>/key", methods=["POST"])
+def set_mailbox_key(token):
+    """Give a mailbox from before sealing its key, once. A key that is set never changes."""
+    if not _rate_ok(_rate_key("mb_key"), limit=10, window=60):
+        return jsonify({"success": False, "error": "Too many requests"}), 429
+    mail_key = (request.form.get("mail_key") or "").strip()
+    if not sealed.mail_key_ok(mail_key):
+        return jsonify({"success": False, "error": _RELOAD_PAGE}), 400
+    db = get_db()
+    mb = _mailbox_by_token(db, token)
+    if not mb:
+        return jsonify({"success": False, "error": "Mailbox not found"}), 404
+    done = db.execute("UPDATE mailboxes SET mail_key=? WHERE id=? AND COALESCE(mail_key,'')=''", (mail_key, mb["id"]))
+    db.commit()
+    if done.rowcount != 1:
+        return jsonify({"success": False, "error": "This mailbox already has its key"}), 409
+    return jsonify({"success": True})
 
 
 @app.route("/api/mailbox/<token>/claim-device", methods=["POST"])
@@ -2105,29 +2165,10 @@ def get_messages(token):
     offset = (page - 1) * per_page
 
     rows = db.execute(
-        """SELECT id, sender, recipient, subject, body, attachments_json, received_at
-           FROM messages WHERE mailbox_id = ?
-           ORDER BY received_at DESC
-           LIMIT ? OFFSET ?""",
+        "SELECT id, sealed_head FROM messages WHERE mailbox_id = ? ORDER BY id DESC LIMIT ? OFFSET ?",
         (mailbox_id, per_page, offset),
     ).fetchall()
-
-    messages = []
-    for r in rows:
-        atts = _attachment_meta(r["attachments_json"])
-        preview = (r["body"] or "").strip().replace("\n", " ")
-        if len(preview) > 160:
-            preview = preview[:160] + "…"
-        messages.append({
-            "id": r["id"],
-            "sender": r["sender"],
-            "recipient": r["recipient"],
-            "subject": r["subject"] or "(no subject)",
-            "preview": preview,
-            "received_at": r["received_at"],
-            "attachment_count": len(atts),
-            "attachments": atts,
-        })
+    messages = [{"id": r["id"], "sealed": r["sealed_head"]} for r in rows]
 
     total_pages = max(1, (total + per_page - 1) // per_page)
     return jsonify({
@@ -2146,7 +2187,7 @@ def get_messages(token):
 
 @app.route("/api/messages/<token>/<int:message_id>", methods=["GET"])
 def get_message_detail(token, message_id):
-    """Full message body + attachments (with downloadable base64)."""
+    """One whole message, sealed. Only the browser that made the mailbox can open it."""
     db = get_db()
     mb = _mailbox_by_token(db, token)
     if not mb:
@@ -2155,33 +2196,11 @@ def get_message_detail(token, message_id):
         return jsonify({"success": False, "error": "Mailbox expired"}), 410
 
     row = db.execute(
-        """SELECT id, sender, recipient, subject, body, body_html,
-                  attachments_json, received_at
-           FROM messages
-           WHERE id = ? AND mailbox_id = ?""",
-        (message_id, mb["id"]),
+        "SELECT id, sealed FROM messages WHERE id = ? AND mailbox_id = ?", (message_id, mb["id"]),
     ).fetchone()
     if not row:
         return jsonify({"success": False, "error": "Message not found"}), 404
-
-    try:
-        attachments = json.loads(row["attachments_json"] or "[]")
-    except Exception:
-        attachments = []
-
-    return jsonify({
-        "success": True,
-        "message": {
-            "id": row["id"],
-            "sender": row["sender"],
-            "recipient": row["recipient"],
-            "subject": row["subject"] or "(no subject)",
-            "body": row["body"] or "",
-            "body_html": row["body_html"] or "",
-            "received_at": row["received_at"],
-            "attachments": attachments,
-        },
-    })
+    return jsonify({"success": True, "message": {"id": row["id"], "sealed": row["sealed"]}})
 
 
 def _explorer_unavailable_payload(exc_or_detail):
@@ -2429,6 +2448,10 @@ def verify_payment():
     if _tx_already_used(db, tx_hash, product="mail", intent_id=intent_id):
         return jsonify({"success": False, "error": "Transaction already used"}), 409
 
+    mail_key = (request.form.get("mail_key") or "").strip()
+    if not client_token and not sealed.mail_key_ok(mail_key):
+        return jsonify({"success": False, "error": _RELOAD_PAGE}), 400
+
     # Pre-validate address allocation BEFORE on-chain verification so a doomed
     # request never leaves the user charged with no mailbox.
     if not client_token and custom_local:
@@ -2536,8 +2559,8 @@ def verify_payment():
             try:
                 db.execute(
                     """INSERT INTO mailboxes
-                       (public_token, address, plan, created_at, expires_at, max_messages, device_id)
-                       VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                       (public_token, address, plan, created_at, expires_at, max_messages, device_id, mail_key)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
                     (
                         public_token,
                         address,
@@ -2546,6 +2569,7 @@ def verify_payment():
                         new_expires.isoformat(),
                         tier["max_messages"],
                         _client_device_id() if _client_device_id() != "anon" else None,
+                        mail_key,
                     ),
                 )
                 mailbox_id = db.execute("SELECT last_insert_rowid()").fetchone()[0]
@@ -2794,6 +2818,11 @@ if HAS_FLASK:
 # 8. ENTRY POINT
 # ==========================================================================
 
+# Before anything is served, under every way of starting this.
+if str(DB_PATH) not in (":memory:", ""):
+    killswitch.seal_upgrade()
+    killswitch.check()
+
 if __name__ == "__main__":
     try:
         burn_product._init_burn_schema()
@@ -2853,6 +2882,8 @@ if __name__ == "__main__":
         from werkzeug.serving import WSGIRequestHandler
         WSGIRequestHandler.server_version = "NESS"
         WSGIRequestHandler.sys_version = ""
+        # No access log: it would keep who asked for which mailbox, drop or call, and when.
+        WSGIRequestHandler.log_request = lambda self, *a, **k: None
     except Exception:
         pass
     # [hub] Skywire: the same app on 127.0.0.1:SUITE_MESH_PORT, for Skynet with --inject-pk (mesh.py)

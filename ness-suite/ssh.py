@@ -797,7 +797,7 @@ def register(app, deps: dict):
             _notify_owner(db, owner, "license_activated", f"ssh:license-activated:{txid}")
             db.commit()
         except Exception as exc:
-            print(f"[SSH] CRITICAL license insert after claim: {exc} tx={txid[:16]}…")
+            print(f"[SSH] CRITICAL license insert after claim: {type(exc).__name__}")
             try:
                 db.rollback()
             except Exception:
