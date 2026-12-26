@@ -29,6 +29,9 @@ La page montre seulement l'avancement. Elle ne reçoit aucun ordre, ne demande j
 l'extérieur et n'existe que pour cet ordinateur. Sans bureau (un Pi par SSH), le terminal dit la même chose, avec un code
 QR à la fin. La première fois prend des heures : votre propre nœud Emercoin lit toute la chaîne avant qu'on bâtisse dessus.
 
+**Debian :** 12 et 13, sur PC ou ARM 64 bits. Si vous avez donné un mot de passe root à Debian à l'installation, la ligne demande
+d'abord celui-là, une fois : votre utilisateur peut ensuite installer des programmes avec son propre mot de passe.
+
 **Windows :** installez [Git for Windows](https://git-scm.com/download/win) et collez la ligne dans Git Bash. Sans Docker,
 Emercoin, la suite d'entropie et la NESS Suite marchent ; la radio, le réseau maillé, le DNS, la passerelle SSH et votre propre nœud NESS demandent
 Docker, et la page le dit. Si Python manque, elle propose de l'installer.

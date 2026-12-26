@@ -31,6 +31,9 @@ The page only shows how far it is. It takes no orders, never asks for a password
 there for this computer alone. Without a desktop (a Pi over SSH) the terminal says the same, with a QR code at the end.
 The first time takes hours, because your own Emercoin node reads the whole chain before anything is built on it.
 
+**Debian:** 12 and 13, on a PC or 64-bit ARM. If you gave Debian a root password when you installed it, the line first asks for that
+one, once: your user may then install programs with its own password.
+
 **Windows:** install [Git for Windows](https://git-scm.com/download/win) and paste the line into Git Bash. Without Docker,
 Emercoin, the entropy suite and the NESS Suite run; the radio, the mesh, DNS, the SSH gateway and your own NESS node need Docker, and the
 page says so. If Python is missing, it offers to install it.

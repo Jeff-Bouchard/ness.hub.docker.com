@@ -9,6 +9,9 @@
   no text leaves the computer. Silent until asked.
 - Windows with Git Bash and no Docker: the install now runs to the end and says what has no Windows version. Finds a Python that
   runs, or offers one. The line itself is tested on real machines (`.github/workflows/one-line.yml`, `hand/tests/real_run.py`).
+- Debian first: the same line needs no `curl` (a fresh Debian has `wget`), says in plain words which password is wanted, and works
+  on a Debian set up with a root password and no `sudo`: root's password is asked once and gives your user the right to install.
+- UHE-PRNG gives exactly what GRC's own program gives (`pyuheprng-privatenesstools/tests/uheprng_test.py`). Backups are read as before.
 - `./assemble.sh`: starts the hub from layer 0 to 7, proves each layer before the next and compares each container's rights
   with a short list. `--check` only looks.
 - `chain-gate/`: Emercoin's login is in one place. Everything above reads public chain data through the gate; only the
