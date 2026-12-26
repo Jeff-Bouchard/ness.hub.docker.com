@@ -371,7 +371,7 @@ def _detect_entropy():
     Reads the status file the entropy feeder writes each cycle
     (ENTROPY_STATUS_FILE; the hub shares it read-only). Live only when it is
     fresh, Emercoin Core answered, the seed verified "seed-bound" and reached
-    the sink. The file holds the receipt, never the seed or the witness.
+    the sink (Windows has none: there it says so). The file holds the receipt, never the seed or the witness.
     """
     path = _env("ENTROPY_STATUS_FILE") or "/run/nessentropy/status.json"
     try:
@@ -395,6 +395,8 @@ def _detect_entropy():
     v = d.get("verdict") or {}
     if not (v.get("ok") and v.get("suite_used") and v.get("level") == "seed-bound"):
         return {"state": "down", "via": f"verdict {v.get('level') or 'none'}"}
+    if d.get("no_sink"):        # only the feeder on Windows says so
+        return {"state": "live", "via": f"seed-bound · checked every {interval}s · Windows takes no seed from outside · height {emc.get('blockcount')}"}
     if not d.get("fed"):
         return {"state": "down", "via": d.get("sink_error") or "seed not fed"}
     return {"state": "live", "via": f"seed-bound · {d.get('seed_bytes')} B every {interval}s · height {emc.get('blockcount')}"}

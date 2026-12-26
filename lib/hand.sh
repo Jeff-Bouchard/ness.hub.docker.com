@@ -42,6 +42,7 @@ hand_hello() {
   hand_tell ""; hand_tell "  $(hand_word hello)"; hand_tell "  $(hand_word hello.more)"
 }
 hand_password() {
+  ness_windows && return 0                     # nothing there needs it, and Windows 11 has a "sudo" of its own
   [ "$(id -u)" != 0 ] && command -v sudo >/dev/null 2>&1 && ! sudo -n true 2>/dev/null || return 0
   hand_tell ""; hand_tell "  $(hand_word pw)"
   sudo -p "  > " -v </dev/tty 2>/dev/tty && return 0

@@ -24,7 +24,7 @@ P="${ASSEMBLE_PREFIX:-}"      # container name prefix, for the cut test
 
 R="${ENGINE:-}"
 if [ -n "$R" ]; then :
-elif [ "$(docker info -f '{{.OSType}}' 2>/dev/null)" = linux ]; then R=docker; elif sudo -n docker info >/dev/null 2>&1; then R="sudo -n docker"; elif podman info >/dev/null 2>&1; then R=podman; fi
+elif [ "$(docker info -f '{{.OSType}}' 2>/dev/null)" = linux ]; then R=docker; elif ! ness_windows && sudo -n docker info >/dev/null 2>&1; then R="sudo -n docker"; elif podman info >/dev/null 2>&1; then R=podman; fi
 [ -n "$R" ] && { [ "$START" = 1 ] && [ "${ASSEMBLE_NATIVE:-0}" != 1 ] || $R inspect "${P}lbrtynet" >/dev/null 2>&1; } || R=""
 [ "${ASSEMBLE_NATIVE:-0}" = 1 ] && R=""
 if [ -n "$R" ]; then . "$HUB/lib/secrets.sh"; ness_secrets_load "$HUB" || exit 1; fi

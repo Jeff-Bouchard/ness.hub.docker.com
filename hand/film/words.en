@@ -1,0 +1,17 @@
+black=Black window
+where.win=Windows: Git Bash
+where.lin=Linux, Raspberry Pi: Terminal
+paste=Paste
+right=right button
+enter=Enter
+1=This puts NESS on your computer. You paste one line, and you answer one question.
+2=First, open the black window. On Windows it is called Git Bash. On Linux and on a Raspberry Pi it is called Terminal.
+3=Copy this line. In the black window, click the right button, and choose Paste. Then press Enter.
+4=If it asks for your password, type the one you log in with. Nothing shows while you type. That is normal.
+5=It lists what it wants to set up. Press Enter to say yes.
+6=Now a page with a piano opens. Each key is one layer of NESS. A key turns yellow once it was checked.
+7=Press Read aloud, and the page speaks to you. It never asks for a password. Only the black window may do that.
+8=The first time takes hours, because your computer reads the whole public record itself. Leave the black window open.
+9=If the computer goes off, paste the same line again. It goes on where it was.
+10=At the end, the button Open NESS appears. Press it. Your NESS is ready.
+11=If a key turns red, it stopped to keep you safe. Copy the line on the page, paste it in the black window, and press Enter. It repairs, and goes on.

@@ -15,6 +15,7 @@ _r_warn() { printf '  \033[33m!\033[0m %s\n' "$*"; }
 
 # root, or passwordless sudo, or sudo that may prompt on a terminal; otherwise refuse.
 ness_sudo() {
+  case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) return 1 ;; esac      # the "sudo" of Windows 11 is another program
   if [ "$(id -u 2>/dev/null)" = 0 ]; then "$@"
   elif command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then sudo -n "$@"
   elif command -v sudo >/dev/null 2>&1 && [ -t 0 ]; then sudo "$@"
@@ -165,7 +166,7 @@ ness_port_resolve() {
   # 2. a process: who is it, under which systemd unit
   if [ "$acted" = 0 ]; then
     if [ "$(id -u)" = 0 ]; then owners="$(python3 "$hub/lib/portowner.py" "$p" 2>/dev/null)"
-    else owners="$(ness_sudo python3 "$hub/lib/portowner.py" "$p" 2>/dev/null || python3 "$hub/lib/portowner.py" "$p" 2>/dev/null)"; fi
+    else owners="$(ness_sudo python3 "$hub/lib/portowner.py" "$p" 2>/dev/null || "${NESS_PY:-python3}" "$hub/lib/portowner.py" "$p" 2>/dev/null)"; fi
     while IFS=$'\t' read -r pid comm unit scope cmd; do
       [ -n "$pid" ] || continue
       # our own native stack (./ness-native.sh) — containers replace it

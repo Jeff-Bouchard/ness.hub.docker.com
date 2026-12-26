@@ -95,6 +95,12 @@ def page(url, lang="en-US", w=1280, h=800, dark=False):
     g.on("request", lambda r: g.asked.append(r.url)); g.goto(url); g.wait_for_selector(".key")
     return g
 
+def hears(g):
+    for _ in range(40):
+        if g.evaluate("voice.currentTime > .4 && !voice.paused"): return
+        g.wait_for_timeout(200)
+    raise SystemExit("  FAIL nothing is read aloud")
+
 def shot(g, name):
     if SHOTS: g.wait_for_timeout(500); g.screenshot(path="%s/%s.png" % (SHOTS, name))
 
@@ -115,7 +121,7 @@ if PART == "well":
     ck("ends with the way in", g.get_attribute("#open", "href") == "http://127.0.0.1:46601/console" and g.text_content("h1") == "Your NESS is ready")
     ck("six keys lit, tunnel and mesh said to be missing", g.eval_on_selector_all(".key", "k => k.map(x => x.dataset.is).join()") == "ok,ok,skip,skip,ok,ok,ok,ok")
     quiet = not [x for x in g.asked if x.endswith(".mp3")]; g.click("#sound"); g.click(".key >> nth=0"); ck("silent until asked, then it reads aloud", quiet and g.get_attribute("#sound", "aria-pressed") == "true")
-    g.wait_for_function("voice.currentTime > 1 && !voice.paused", timeout=8000); heard = [x.rsplit("/", 1)[1] for x in g.asked if x.endswith(".mp3")]
+    hears(g); heard = [x.rsplit("/", 1)[1] for x in g.asked if x.endswith(".mp3")]
     ck("the key pressed is what it reads", heard[-1].startswith("en-0")); shot(g, "done")
     ck("nothing loaded from anywhere else, no errors", all(x.startswith(u) for x in g.asked) and not g.errs)
     ck("ends well, fixed what was agreed", r.finish() == 0 and (r.t / "fixed").exists())
@@ -130,7 +136,7 @@ if PART == "stop":
     r = Run("stop", b"o\n", "fr_FR.UTF-8", FAKE_BAD="coin"); r.go(); u = r.url(); g = page(u, "fr-CA", 390, 844, True)
     g.wait_for_selector("#lineBox:not([hidden])", timeout=60000)
     ck("stops at trust, nothing above starts", g.eval_on_selector_all(".key", "k => k.map(x => x.dataset.is).join()").endswith("ok,ok,stop,wait"))
-    g.click("#sound"); g.wait_for_function("voice.currentTime > .5", timeout=8000)
+    g.click("#sound"); hears(g)
     ck("reads the stop aloud, in French", [x.rsplit("/", 1)[1] for x in g.asked if x.endswith(".mp3")][0] == "fr-stop.mp3")
     g.click("#copy"); line = g.evaluate("navigator.clipboard.readText()")
     ck("gives the line that repairs", subprocess.run(["bash", "-n", "-c", line]).returncode == 0 and subprocess.run(["bash", "-c", "set -- %s; [ -f \"$2\" ]" % line]).returncode == 0)

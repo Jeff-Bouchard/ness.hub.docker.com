@@ -136,7 +136,7 @@ class Gate(BaseHTTPRequestHandler):
             self.answer(502, None, {"code": -1, "message": "chain-gate: Emercoin Core does not answer (%s)" % type(e).__name__}, id)
 
     def writer(self):
-        if self.server.address_family == socket.AF_UNIX:
+        if self.server.address_family != socket.AF_INET:         # through the file: reading only
             return False
         given = self.headers.get("Authorization") or ""
         return bool(TOKEN) and hmac.compare_digest(given.encode(), b"Basic " + base64.b64encode(b"writer:" + TOKEN.encode()))
@@ -145,8 +145,17 @@ class Gate(BaseHTTPRequestHandler):
         pass
 
 
+class PortGate(ThreadingHTTPServer):
+    allow_reuse_address = os.name != "nt"       # on Windows it would let another program take the port over
+
+    def server_bind(self):
+        if os.name == "nt":
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
+
+
 class SocketGate(ThreadingHTTPServer):
-    address_family = socket.AF_UNIX
+    address_family = getattr(socket, "AF_UNIX", None)       # Windows has none, and nothing there needs it
 
     def server_bind(self):
         if os.path.exists(self.server_address):
@@ -158,6 +167,8 @@ class SocketGate(ThreadingHTTPServer):
 
 if __name__ == "__main__":
     if SOCKET:
+        if SocketGate.address_family is None:
+            sys.exit("[chain-gate] CHAIN_GATE_SOCKET: this system has no such files")
         threading.Thread(target=SocketGate(SOCKET, Gate).serve_forever, daemon=True).start()
     print("[chain-gate] 127.0.0.1:%d, reading for all, writing %s names for the token" % (PORT, PREFIX), flush=True)
-    ThreadingHTTPServer(("127.0.0.1", PORT), Gate).serve_forever()
+    PortGate(("127.0.0.1", PORT), Gate).serve_forever()

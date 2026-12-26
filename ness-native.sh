@@ -182,7 +182,7 @@ start_gate() {
   fi
   local cookie="$dd/.cookie"; [ -n "$ru" ] && [ -n "$rp" ] && cookie=""
   mkdir -p "$NESS_HOME/run" "$NESS_HOME/log"
-  [ -s "$GATE_TOKEN_FILE" ] || ( umask 077; "$PY" -c 'import secrets; print(secrets.token_urlsafe(32))' > "$GATE_TOKEN_FILE" )
+  [ -s "$GATE_TOKEN_FILE" ] || ( umask 077; "$PY" -c 'import secrets; print(secrets.token_urlsafe(32))' | tr -d '\r' > "$GATE_TOKEN_FILE" )
   EMERCOIN_PORT_RPC="$RPC_PORT" EMERCOIN_COOKIE_FILE="$cookie" EMERCOIN_RPC_USER="$ru" EMERCOIN_RPC_PASS="$rp" \
   CHAIN_GATE_PORT="$CHAIN_GATE_PORT" CHAIN_GATE_TOKEN="$(cat "$GATE_TOKEN_FILE")" \
     nohup "$PY" -I "$HUB/chain-gate/gate.py" > "$NESS_HOME/log/chain-gate.log" 2>&1 &
@@ -250,7 +250,7 @@ start_entropy() {
   [ -f "$ENT/entropy-feed.py" ] || { bad "entropy not installed — run: $0 install"; return 1; }
   local VPY; VPY="$(venv_py "$ENT/venv")"
   mkdir -p "$ENT_STATUS_DIR" "$NESS_HOME/log"
-  local sink="/dev/random"; [ "$OS" = windows ] && sink="${ENTROPY_SINK:-/dev/random}"
+  local sink="/dev/random"; [ "$OS" = windows ] && sink=none      # Windows takes no seed from outside
   PRIVATENESSTOOLS_DIR="$ENT/privatenesstools" ENTROPY_STATUS_DIR="$ENT_STATUS_DIR" \
   EMERCOIN_HOST=127.0.0.1 EMERCOIN_PORT="$CHAIN_GATE_PORT" ENTROPY_SINK="$sink" \
   EMERCOIN_RPC_USER=reader EMERCOIN_RPC_PASS=none \

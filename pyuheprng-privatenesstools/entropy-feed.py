@@ -33,6 +33,7 @@ INTERVAL = int(os.environ.get("ENTROPY_INTERVAL", "10"))
 SEED_BYTES = int(os.environ.get("ENTROPY_SEED_BYTES", "64"))
 ROUNDS = int(os.environ.get("ENTROPY_ROUNDS", "8"))
 SINK = os.environ.get("ENTROPY_SINK", "/dev/random")
+NO_SINK = os.name == "nt" and SINK == "none"    # Windows takes no seed from outside: made and checked, not fed
 STATUS_DIR = os.environ.get("ENTROPY_STATUS_DIR", "/tmp/nessentropy")
 EMC_HOST = os.environ.get("EMERCOIN_HOST", "127.0.0.1")
 EMC_PORT = os.environ.get("EMERCOIN_PORT") or sys.exit("[entropy] EMERCOIN_PORT not set (lib/ports.sh sets it; no stock-port fallback)")
@@ -83,7 +84,13 @@ def write_status(doc):
     tmp = os.path.join(STATUS_DIR, ".status.json")
     with open(tmp, "w") as fh:
         json.dump(doc, fh, indent=1, sort_keys=True)
-    os.replace(tmp, os.path.join(STATUS_DIR, "status.json"))
+    for last in range(20):                      # Windows refuses while somebody is reading it
+        try:
+            return os.replace(tmp, os.path.join(STATUS_DIR, "status.json"))
+        except PermissionError:
+            if os.name != "nt" or last == 19:
+                raise
+            time.sleep(0.05)
 
 
 def cycle(n):
@@ -101,7 +108,7 @@ def cycle(n):
     verdict = result["verdict"]
     fed = False
     sink_error = None
-    if verdict["ok"] and verdict["suite_used"] and verdict["level"] == "seed-bound":
+    if verdict["ok"] and verdict["suite_used"] and verdict["level"] == "seed-bound" and not NO_SINK:
         try:
             with open(SINK, "wb", buffering=0) as fh:
                 fh.write(seed)
@@ -109,7 +116,7 @@ def cycle(n):
         except OSError as exc:
             sink_error = "{}: {}".format(SINK, exc.strerror or exc)
 
-    write_status({"time": now, "cycle": n, "fed": fed, "sink": SINK,
+    write_status({"time": now, "cycle": n, "fed": fed, "sink": SINK, "no_sink": NO_SINK,
                   "sink_error": sink_error, "seed_bytes": len(seed),
                   "emercoin": {"ok": True, "blockcount": height},
                   "verdict": verdict, "receipt": receipt})

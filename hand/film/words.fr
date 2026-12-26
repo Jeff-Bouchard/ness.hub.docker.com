@@ -1,0 +1,17 @@
+black=Fenêtre noire
+where.win=Windows : Git Bash
+where.lin=Linux, Raspberry Pi : Terminal
+paste=Coller
+right=bouton droit
+enter=Entrée
+1=Ceci installe NESS sur votre ordinateur. Vous collez une ligne, et vous répondez à une question.
+2=D'abord, ouvrez la fenêtre noire. Sous Windows, elle s'appelle Git Bash. Sous Linux et sur un Raspberry Pi, elle s'appelle Terminal.
+3=Copiez cette ligne. Dans la fenêtre noire, cliquez avec le bouton droit, et choisissez Coller. Puis appuyez sur Entrée.
+4=Si elle demande votre mot de passe, tapez celui de votre session. Rien ne s'affiche pendant que vous tapez. C'est normal.
+5=Elle montre ce qu'elle veut installer. Appuyez sur Entrée pour dire oui.
+6=Une page avec un piano s'ouvre. Chaque touche est une couche de NESS. Une touche devient jaune une fois vérifiée.
+7=Appuyez sur Lire à voix haute, et la page vous parle. Elle ne demande jamais de mot de passe. Seule la fenêtre noire peut le faire.
+8=La première fois prend des heures, car votre ordinateur lit lui-même tout le registre public. Laissez la fenêtre noire ouverte.
+9=Si l'ordinateur s'éteint, collez la même ligne à nouveau. Elle reprend là où elle en était.
+10=À la fin, le bouton Ouvrir NESS apparaît. Appuyez dessus. Votre NESS est prêt.
+11=Si une touche devient rouge, l'installation s'est arrêtée pour vous protéger. Copiez la ligne de la page, collez-la dans la fenêtre noire, et appuyez sur Entrée. Elle répare, et continue.
