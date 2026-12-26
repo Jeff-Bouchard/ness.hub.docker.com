@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-# get.sh — the whole NESS hub on a fresh box, in one line (Raspberry Pi OS, Debian, Ubuntu; Git Bash):
+# get.sh — the whole NESS hub on a fresh box, in one line (Debian, Raspberry Pi OS and their relatives; Git Bash):
 #
-#   curl -fsSL https://raw.githubusercontent.com/Jeff-Bouchard/ness.hub.docker.com/master/get.sh | bash
+#   u=https://raw.githubusercontent.com/Jeff-Bouchard/ness.hub.docker.com/master/get.sh; (wget -qO- $u 2>/dev/null || curl -fsSL $u) | bash
+#
+# (a fresh Debian has wget and no curl, Git Bash has curl and no wget)
 #
 # It installs git if missing, clones the hub's master branch into ~/ness.hub.docker.com (or reuses
 # that clone), then runs ./deploy-ness.sh, which does the rest: update, fix this machine (one
@@ -14,18 +16,54 @@
 #
 # All of it sits in main(), run on the last line: a download cut halfway runs nothing.
 
+say2() { case "${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}" in fr*) printf '%s\n' "$2" ;; *) printf '%s\n' "$1" ;; esac > /dev/tty; }
+
+# Installing programs takes this user's password, once. Debian set up with a separate root password has no
+# "sudo" for its first user: then root's password is asked, once, and gives this user that right.
+may_install() {
+  { : </dev/tty; } 2>/dev/null || return 0                      # nobody at the keyboard: nothing to ask
+  local me; me="$(id -un)"
+  ! command -v sudo >/dev/null 2>&1 || ! sudo -n true 2>/dev/null || return 0
+  if command -v sudo >/dev/null 2>&1 && { id -nG | grep -qwE 'sudo|wheel|admin' || [ -e "/etc/sudoers.d/ness-$me" ]; }; then
+    say2 "" ""
+    say2 "  Hello. To install NESS, this computer asks for the password you log in with." "  Bonjour. Pour installer NESS, cet ordinateur demande le mot de passe de votre session."
+    say2 "  Nothing shows while you type. That is normal. Press Enter when done." "  Rien ne s'affiche pendant que vous tapez. C'est normal. Appuyez sur Entrée à la fin."
+    sudo -p "  > " -v < /dev/tty && return 0
+    say2 "  The password was not accepted. Nothing was changed. Run the same line again." "  Le mot de passe n'a pas été accepté. Rien n'a été changé. Relancez la même ligne."; exit 1
+  fi
+  case "$me" in *[!a-z0-9_-]*|-*) say2 "  Your user cannot install programs here. Ask who looks after this computer for sudo." "  Votre utilisateur ne peut pas installer de programmes ici. Demandez sudo à la personne qui gère cet ordinateur."; exit 1 ;; esac
+  say2 "" ""
+  say2 "  Hello. On this computer, only the administrator (root) can install programs." "  Bonjour. Sur cet ordinateur, seul l'administrateur (root) peut installer des programmes."
+  say2 "  Type the administrator password chosen when Debian was installed. From then on, $me can install programs with their own password." "  Tapez le mot de passe administrateur choisi à l'installation de Debian. Ensuite, $me pourra installer des programmes avec son propre mot de passe."
+  say2 "  Nothing shows while you type. That is normal. To stop here, press Ctrl and C." "  Rien ne s'affiche pendant que vous tapez. C'est normal. Pour arrêter ici, appuyez sur Ctrl et C."
+  local f="/etc/sudoers.d/ness-$me"
+  local wait="  Good. One moment ..."; case "${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}" in fr*) wait="  Bien. Un instant ..." ;; esac
+  # not "su -": root's own profile runs "mesg n", which on Debian 12 would shut /dev/tty for everybody
+  if ! su root -s /bin/sh -c "PATH=/usr/sbin:/usr/bin:/sbin:/bin; export PATH; cd /; printf '\n%s\n' '$wait'
+      { command -v sudo || { apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends sudo; }; } >/dev/null 2>&1 </dev/null \
+      && umask 227 && echo '$me ALL=(ALL:ALL) ALL' > $f.new && visudo -cqf $f.new && mv $f.new $f" < /dev/tty > /dev/tty 2>&1; then
+    say2 "  That did not work: a wrong password, or this computer is not online. Run the same line again." "  Cela n'a pas marché : mauvais mot de passe, ou pas d'internet. Relancez la même ligne."; exit 1
+  fi
+  say2 "" ""
+  say2 "  Good. Now your own password, the one you log in with." "  Bien. Maintenant votre propre mot de passe, celui de votre session."
+  sudo -p "  > " -v < /dev/tty && return 0
+  say2 "  The password was not accepted. Run the same line again." "  Le mot de passe n'a pas été accepté. Relancez la même ligne."; exit 1
+}
+
 main() {
   set -euo pipefail
   local repo="https://github.com/Jeff-Bouchard/ness.hub.docker.com.git"
   local dir="${NESS_HUB_DIR:-$HOME/ness.hub.docker.com}"
   local br="${NESS_HUB_BRANCH:-master}"
   local sudo=""; [ "$(id -u)" = 0 ] || sudo="sudo"
+  case "$(uname -s)" in Linux) [ -z "$sudo" ] || ! command -v apt-get >/dev/null 2>&1 || may_install ;; esac
 
   if ! command -v git >/dev/null 2>&1; then
     if command -v apt-get >/dev/null 2>&1; then
-      echo "[ness] installing git"
-      $sudo env DEBIAN_FRONTEND=noninteractive apt-get update -q
-      $sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends git ca-certificates
+      echo "[ness] installing git"; local out; out="$(mktemp)"
+      { $sudo env DEBIAN_FRONTEND=noninteractive apt-get update -q &&
+        $sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends git ca-certificates; } > "$out" 2>&1 < /dev/null \
+        || { tail -n 15 "$out"; echo "[ness] git could not be installed (above). Is this computer online? Run the same line again"; exit 1; }
     else
       echo "[ness] git is missing: install it (Windows: Git for Windows), then run this line again"; exit 1
     fi

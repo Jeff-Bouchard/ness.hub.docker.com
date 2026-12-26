@@ -110,11 +110,14 @@ def names():
     zones = re.findall(r"-route \.([a-z0-9-]+)=", conf["value"]) if code == 200 else []
     if not zones:
         end(1, "ness:dns-reverse-proxy-config names no zone")
-    code, found = ask("name_filter", r"^dns:[a-z0-9-]+\.(%s)$" % "|".join(zones), 0, 0, 200, "", "")
-    for f in found or []:
+    zones.sort(key=lambda z: z != "ness")               # ours first; most names elsewhere carry no address
+    plain = r"A=(\d+\.\d+\.\d+\.\d+)(\|(TXT|TTL)=[^|]*)*"       # one address, nothing that changes the answer
+    for f in (f for z in zones for f in ask("name_filter", r"^dns:[a-z0-9-]+\.%s$" % z, 0, 0, 0, "", "")[1] or []):
+        if not re.fullmatch(plain, f.get("value", "").strip()) or f.get("expired"):
+            continue
         name = f["name"][4:]
-        code, r = ask("name_show", f["name"])
-        m = re.fullmatch(r"A=(\d+\.\d+\.\d+\.\d+)", r["value"].strip()) if code == 200 else None
+        code, r = ask("name_show", f["name"])           # the list may shorten a value: this one is whole
+        m = re.fullmatch(plain, r["value"].strip()) if code == 200 and not r.get("expired") and not r.get("deleted") else None
         if not m:
             continue
         got = lookup(name)

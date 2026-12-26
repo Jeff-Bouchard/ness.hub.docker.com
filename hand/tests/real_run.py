@@ -9,11 +9,11 @@ import argparse, json, os, re, shutil, subprocess, sys, threading, time, urllib.
 WIN = os.name == "nt"
 a = argparse.ArgumentParser()
 a.add_argument("--branch", default="master"); a.add_argument("--minutes", type=float, default=330)
-a.add_argument("--password", default=""); a.add_argument("--cast", default="run.cast")
+a.add_argument("--password", default=""); a.add_argument("--root-password", default=""); a.add_argument("--cast", default="run.cast")
 a.add_argument("--stop-at", default="", help="good enough: this layer is being worked on (0 = the chain is being read)")
 a.add_argument("rest", nargs="*")
 A = a.parse_args()
-LINE = "curl -fsSL https://raw.githubusercontent.com/Jeff-Bouchard/ness.hub.docker.com/%s/get.sh | " % A.branch
+LINE = "u=https://raw.githubusercontent.com/Jeff-Bouchard/ness.hub.docker.com/%s/get.sh; (wget -qO- $u 2>/dev/null || curl -fsSL $u) | " % A.branch
 if A.branch != "master": LINE += "NESS_HUB_BRANCH=%s " % A.branch
 LINE += "bash" + (" -s -- " + " ".join(A.rest) if A.rest else "")
 HOME = os.path.expanduser("~")
@@ -47,8 +47,14 @@ class Terminal:
             self.cast.write(json.dumps([round(time.time() - self.t0, 3), "o", s]) + "\n"); self.cast.flush()
         self.code = self.p.wait() if WIN else os.waitstatus_to_exitcode(os.waitpid(self.pid, 0)[1])
 
+    def close(self, why):
+        print(re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", self.text)[-3000:]); sys.stdout.flush(); print("STUCK: " + why, flush=True); os._exit(1)
+
     def write(self, s):
         self.p.write(s) if WIN else os.write(self.fd, s.encode())
+
+
+def ev_any(): return bool(events())
 
 
 def events():
@@ -60,11 +66,17 @@ def events():
 
 def run(minutes):
     print("$ " + LINE, flush=True)
-    t, end, typed, asked, seen = Terminal(LINE), time.time() + minutes * 60, False, False, 0
+    t, end, typed, rooted, asked, seen = Terminal(LINE), time.time() + minutes * 60, 0, False, False, 0
     while t.code is None and time.time() < end:
         time.sleep(1)
-        if A.password and not typed and re.search(r"(?m)^\s*> ", t.text):
-            t.write(A.password + "\n"); typed = True
+        # like a person: types only at a prompt that came with an explanation, and not into one that did not
+        if A.root_password and not rooted and re.search(r"administrator password.*\n.*Nothing shows[^\n]*\n[^\n]*: *$", t.text, re.S):
+            t.write(A.root_password + "\n"); rooted = True
+        prompts = len(re.findall(r"(?m)^  > ", t.text))
+        if A.password and prompts > typed and "password you log in with" in re.sub(r"\s+", " ", t.text).replace("the one you log in with", "password you log in with"):
+            t.write(A.password + "\n"); typed = prompts
+        if re.search(r"\[sudo\] [^\n]*: *$", t.text): t.close("a bare sudo prompt, with no word of explanation")
+        if not ev_any() and time.time() - t.t0 > 900: t.close("nothing at all for 15 minutes")
         if not asked and re.search(r"n (for no|pour non),[^\n]*:", t.text):
             time.sleep(1); t.write("\r" if WIN else "\n"); asked = True
         ev = events()

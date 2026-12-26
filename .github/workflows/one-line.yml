@@ -1,7 +1,7 @@
 name: The one line
 
 # The install line from the README on real machines, with a person's keystrokes (hand/tests/real_run.py):
-# Ubuntu with Docker, Ubuntu and Debian without it, 64-bit ARM, and Windows with Git Bash. It reads the
+# Debian 12 and 13 (with sudo, and with a root password instead), Debian on 64-bit ARM, Windows with Git Bash; Ubuntu besides. It reads the
 # real Emercoin chain, so it takes hours. No secrets, nothing is written anywhere outside the machine.
 on:
   push:
@@ -14,14 +14,12 @@ permissions:
 
 jobs:
   ubuntu:
-    if: ${{ !contains(github.event.head_commit.message, '[windows only]') }}
+    if: ${{ !contains(github.event.head_commit.message, '[windows only]') && !contains(github.event.head_commit.message, '[parts only]') }}
     strategy:
       fail-fast: false
       matrix:
         include:
           - { os: ubuntu-24.04, how: '' }
-          - { os: ubuntu-22.04, how: '--hand --native' }
-          - { os: ubuntu-24.04-arm, how: '--hand --native' }
     runs-on: ${{ matrix.os }}
     name: ${{ matrix.os }} ${{ matrix.how }}
     timeout-minutes: 358
@@ -33,13 +31,18 @@ jobs:
         with: { name: 'cast ${{ matrix.os }}', path: run.cast }
 
   debian:
-    if: ${{ !contains(github.event.head_commit.message, '[windows only]') }}
+    if: ${{ !contains(github.event.head_commit.message, '[windows only]') && !contains(github.event.head_commit.message, '[parts only]') }}
     strategy:
       fail-fast: false
       matrix:
-        release: [bookworm, trixie]
-    runs-on: ubuntu-24.04
-    name: debian ${{ matrix.release }}, a user with a password
+        include:
+          - { release: bookworm, on: ubuntu-24.04, who: 'sudo', how: '' }
+          - { release: trixie, on: ubuntu-24.04, who: 'sudo', how: '' }
+          - { release: trixie, on: ubuntu-24.04, who: 'root password', how: '' }
+          - { release: bookworm, on: ubuntu-24.04, who: 'root password', how: '--hand --native' }
+          - { release: trixie, on: ubuntu-24.04-arm, who: 'sudo', how: '--hand --native' }
+    runs-on: ${{ matrix.on }}      # the machine underneath; everything happens in the Debian below
+    name: debian ${{ matrix.release }}, ${{ matrix.on == 'ubuntu-24.04-arm' && 'ARM, ' || '' }}${{ matrix.who }} ${{ matrix.how }}
     timeout-minutes: 358
     steps:
       - uses: actions/checkout@v4
@@ -47,21 +50,46 @@ jobs:
         run: |
           docker build -t deb - <<'D'
           FROM debian:${{ matrix.release }}
-          RUN apt-get update -q && apt-get install -y -q --no-install-recommends systemd systemd-sysv dbus sudo curl ca-certificates python3 procps \
-           && useradd -m -s /bin/bash -G sudo ann && echo 'ann:correct horse' | chpasswd
+          RUN apt-get update -q && apt-get install -y -q --no-install-recommends systemd systemd-sysv dbus wget ca-certificates python3 procps ${{ matrix.who == 'sudo' && 'sudo' || '' }} \
+           && useradd -m -s /bin/bash ${{ matrix.who == 'sudo' && '-G sudo' || '' }} ann && printf 'ann:correct horse\nroot:battery staple\n' | chpasswd
           RUN printf '#!/bin/sh\necho "$1" >> /tmp/opened\n' > /usr/local/bin/xdg-open && chmod +x /usr/local/bin/xdg-open
           CMD ["/sbin/init"]
           D
           docker run -d --name deb --privileged --cgroupns=host -v /sys/fs/cgroup:/sys/fs/cgroup:rw --tmpfs /run -v "$PWD/hand/tests:/t:ro" deb
           sleep 5; docker exec deb systemctl is-system-running || true
-      - run: docker exec -u ann -w /home/ann -e HOME=/home/ann -e DISPLAY=:0 -e LANG=C.UTF-8 deb python3 /t/real_run.py --branch "$GITHUB_REF_NAME" --minutes 345 --password 'correct horse'
+      - run: docker exec -u ann -w /home/ann -e HOME=/home/ann -e DISPLAY=:0 -e LANG=C.UTF-8 deb python3 /t/real_run.py --branch "$GITHUB_REF_NAME" --minutes 345 --password 'correct horse' ${{ matrix.who != 'sudo' && '--root-password "battery staple"' || '' }} -- ${{ matrix.how }}
       - if: always()
         run: docker cp deb:/home/ann/run.cast . && docker exec deb cat /tmp/opened
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: 'cast debian ${{ matrix.release }}', path: run.cast }
+        with: { name: 'cast debian ${{ matrix.release }} ${{ matrix.who }} ${{ matrix.on }} ${{ matrix.how }}', path: run.cast }
+
+  windows-parts:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
+    name: ${{ matrix.os }}, the parts
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: The entropy feeder, many cycles
+        shell: bash
+        run: |
+          . lib/ports.sh; ness_py; P=pyuheprng-privatenesstools
+          git clone -q -c core.autocrlf=false https://github.com/NESS-Network/PrivatenessTools.git ../pt
+          git -C ../pt checkout -q "$(sed -n 's/^PRIVATENESSTOOLS_REF="\(.*\)"/\1/p' ness-native.sh)"
+          tr -d '\r' < $P/privatenesstools-entropy.patch | git -C ../pt apply -; cp -r $P/nessentropy ../pt/nessentropy
+          "$NESS_PY" -m venv ../v; ../v/Scripts/python.exe -m pip install -q -r ../pt/requirements.txt
+          ../v/Scripts/python.exe hand/tests/feeder.py ../pt 60
+      - name: What Windows does differently
+        if: always()
+        shell: bash
+        run: bash hand/tests/windows.sh
 
   windows:
+    if: ${{ !contains(github.event.head_commit.message, '[parts only]') }}
     strategy:
       fail-fast: false
       matrix:
@@ -71,9 +99,6 @@ jobs:
     timeout-minutes: 358
     steps:
       - uses: actions/checkout@v4
-      - name: What Windows does differently
-        shell: bash
-        run: bash hand/tests/windows.sh
       - run: python -m pip install -q pywinpty
       - run: python -X utf8 -u hand/tests/real_run.py --branch "$GITHUB_REF_NAME" --minutes 345
         shell: bash

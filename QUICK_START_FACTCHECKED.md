@@ -14,7 +14,7 @@ French (Quebec) version: [QUICK_START_QUEBEC.md](QUICK_START_QUEBEC.md).
 ## 1-Minute TL;DR
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Jeff-Bouchard/ness.hub.docker.com/master/get.sh | bash
+u=https://raw.githubusercontent.com/Jeff-Bouchard/ness.hub.docker.com/master/get.sh; (wget -qO- $u 2>/dev/null || curl -fsSL $u) | bash
 ```
 
 One line, one question (Enter = fix everything this machine is missing). It ends by printing the

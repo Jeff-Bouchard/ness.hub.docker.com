@@ -38,6 +38,12 @@
         DETERMINISTIC seed -> key expansion. It is deterministic again; the
         mixing variant is generate_live().
 
+      * three things of GRC's own arithmetic were lost: the final (n >>> 0)
+        in mash and the (x * 0x200000 | 0) in random, without which about one
+        draw in 60000 left its range; and init_state hashes the character ' ',
+        not its code. tests/uheprng_test.py holds output of GRC's uheprng.js:
+        generate() now gives exactly that.
+
     These corrections change output. That is the point: previously the entropy
     arguments had no effect on it. Anything that must reproduce pre-fix output
     (existing backup seeds) uses legacy_prng.LegacyUhePrng, not this class.
@@ -104,9 +110,9 @@ class UhePrng:
     def random(self, rng: int):
         # 2^-53
         if rng == 0:
-            return self.raw_prng() + (self.raw_prng() * 0x200000) * 1.1102230246251565e-16
+            return self.raw_prng() + int(self.raw_prng() * 0x200000) * 1.1102230246251565e-16
         else:
-            return math.floor(rng * (self.raw_prng() + (self.raw_prng() * 0x200000) * 1.1102230246251565e-16))
+            return math.floor(rng * (self.raw_prng() + int(self.raw_prng() * 0x200000) * 1.1102230246251565e-16))
 
     def string(self, count: int):
         s = ''
@@ -150,7 +156,7 @@ class UhePrng:
     def init_state(self):
         self.mash(0)                                  # force mash hash to init
         for i in range(0, self.o):                    # was self.o - 1
-            self.s[i] = self.mash(ord(' '))
+            self.s[i] = self.mash(' ')            # the character, as GRC does, not its code
         self.c = 1                                    # multiply-with-carry carry
         self.p = self.o                               # phase
 
@@ -248,7 +254,7 @@ class UhePrng:
                 h -= self.n
                 self.n += h * 0x100000000             # 2^32
 
-        return int(self.n) * 2.3283064365386963e-10   # 2^-32
+        return (int(self.n) & 0xFFFFFFFF) * 2.3283064365386963e-10   # (n >>> 0) * 2^-32: never 1 or more
 
     # -------------------------------------------------------------- witness
     def state_digest(self) -> str:

@@ -23,6 +23,7 @@ import os
 import signal
 import sys
 import time
+import traceback
 import urllib.request
 
 # [hub] PRIVATENESSTOOLS_DIR lets the native runner (ness-native.sh) use its own checkout.
@@ -130,7 +131,15 @@ def main():
     n = 0
     while not halt:
         n += 1
-        cycle(n)
+        try:
+            cycle(n)
+        except Exception as exc:                  # noqa: BLE001 - said in the log and the status, then the next cycle
+            print("cycle {} failed\n{}".format(n, traceback.format_exc()), flush=True)
+            try:
+                write_status({"time": int(time.time()), "cycle": n, "fed": False, "sink": SINK, "error": type(exc).__name__,
+                              "emercoin": {"ok": False, "detail": "cycle failed: " + type(exc).__name__}})
+            except OSError as why:
+                print("no status either: {}".format(why), flush=True)
         for _ in range(INTERVAL * 10):
             if halt:
                 break

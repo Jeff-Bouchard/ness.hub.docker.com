@@ -13,7 +13,7 @@ HERE = pathlib.Path(__file__).resolve().parent; HUB = HERE.parents[1]
 W = pathlib.Path(sys.argv[4] if len(sys.argv) > 4 else tempfile.mkdtemp(prefix="film-")); W.mkdir(parents=True, exist_ok=True)
 say = dict(l.split("=", 1) for l in (HERE / ("words." + LANG)).read_text("utf-8").splitlines() if "=" in l)
 page_words = dict(l.split("=", 1) for l in (HUB / "hand" / ("words." + LANG)).read_text("utf-8").splitlines() if "=" in l)
-LINE = re.search(r"curl -fsSL \S+/master/get\.sh \| bash", (HUB / "README.md").read_text("utf-8"))[0]
+LINE = re.search(r"u=https://\S+/master/get\.sh; .* \| bash", (HUB / "README.md").read_text("utf-8"))[0]
 FPS, SIZE = 25, (1280, 800)
 
 # ── the voice ──

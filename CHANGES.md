@@ -167,7 +167,7 @@ NESS-Node-lite-wizard.html moved into onboarding/ (its only link).
 
 ## 2026-12-09 — one command does it all
 
-- Fresh box, one line: `curl -fsSL https://raw.githubusercontent.com/Jeff-Bouchard/ness.hub.docker.com/master/get.sh | bash`
+- Fresh box, one line: `u=https://raw.githubusercontent.com/Jeff-Bouchard/ness.hub.docker.com/master/get.sh; (wget -qO- $u 2>/dev/null || curl -fsSL $u) | bash`
   (get.sh: installs git if missing, clones master into ~/ness.hub.docker.com or reuses it, runs deploy-ness.sh).
 - `./deploy-ness.sh` with no options does everything, in 5 shown steps: update the clone to GitHub master
   (fast-forward, only when safe, then restarts on the new scripts), check the machine (one question,

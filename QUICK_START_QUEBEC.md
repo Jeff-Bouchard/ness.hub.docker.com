@@ -12,7 +12,7 @@ Mettez en place un nœud maille axé sur la confidentialité en quelques minutes
 ## TL;DR (Résumé en 1 minute)
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Jeff-Bouchard/ness.hub.docker.com/master/get.sh | bash
+u=https://raw.githubusercontent.com/Jeff-Bouchard/ness.hub.docker.com/master/get.sh; (wget -qO- $u 2>/dev/null || curl -fsSL $u) | bash
 ```
 
 Une ligne, une question (Entrée = réparer tout ce qui manque à la machine). Elle finit par l'adresse de
