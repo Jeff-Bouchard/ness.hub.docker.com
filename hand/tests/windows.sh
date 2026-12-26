@@ -30,4 +30,20 @@ if [ -n "$W" ]; then
   ck "no Python: it offers one, and that one runs" "install Python 3.12 for this user (winget, from python.org)|runs" "$(tr -d '\r' <<< "$out" | tr '\n' '|' | sed 's/|$//')"
   [ "$bad" = 0 ] || tail -n 15 "$T/scan" "$T/fix"
 else echo "  --   no winget on this Windows: installing Python is not tried"; fi
+
+# the test for a computer with Docker (this-pc.sh), with stand-ins for docker and for the install
+mkdir -p "$T/pc/bin" "$T/pc/home"; printf '%s\n' '#!/bin/sh' 'case "$1 $2" in "info -f") case "$3" in *OSType*) echo "${PC_OS:-linux}" ;; *) echo "4 CPUs" ;; esac ;; "ps -aq") case "$4" in *"${PC_HAS:-none}"*) echo abc ;; esac ;; "ps -a") echo "chain-gate: Up 2 hours" ;; esac' > "$T/pc/bin/docker"; chmod +x "$T/pc/bin/docker"
+cat > "$T/pc/get.sh" <<'G'
+echo ran >> "$HOME/ran"; mkdir -p "$HOME/.ness/hand"; printf '0\tok\t\n7\tstop\tthe suite\n' > "$HOME/.ness/hand/events"
+printf 'in %s for %s at 203.0.113.9 and 127.0.0.1\nrpcpassword=hunter22 token: abcdef\nC:\\Users\\somebody\\x me@example.org\nEZPK72zGzbAdzBGuHjx2kyw9oZm8f7us3Mxyz\n' "$HOME" "${USERNAME:-$USER}" > "$HOME/.ness/hand/log"; exit "${PC_RC:-0}"
+G
+pc() { rm -rf "${T:?}/pc/home"; mkdir -p "$T/pc/home"; [ -z "${PC_DIR:-}" ] || mkdir "$T/pc/home/$PC_DIR"; ( export HOME="$T/pc/home" PATH="$T/pc/bin:$PATH" NESS_PC_YES=1 NESS_PC_ROOM=1 NESS_GET="file://$(cygpath -m "$T/pc/get.sh" 2>/dev/null || echo "$T/pc/get.sh")"; bash "$HUB/hand/tests/this-pc.sh" ) > "$T/pc/out" 2>&1; }
+ran() { wc -l < "$T/pc/home/ran" 2>/dev/null || echo 0; }
+pc; ck "a free computer: the line runs, then once more" 2 "$(ran | tr -d ' ')"
+PC_RC=1 pc; ck "it stops: no second run, and the log is in the report" "1 1" "$(ran | tr -d ' ') $(grep -c 'last lines of the log' "$T/pc/home/ness-report.txt")"
+ck "the report holds no name, address, password or key" "" "$(grep -iE "hunter22|abcdef|203\.0|somebody|example\.org|EZPK72|$T|${USERNAME:-${USER:-nobody-here}}" "$T/pc/home/ness-report.txt")"
+PC_HAS=emercoin-core pc; ck "a container of yours: nothing is started" "0 1" "$(ran | tr -d ' ') $(grep -c 'STOPPED BEFORE STARTING: There is already a container named emercoin-core' "$T/pc/home/ness-report.txt")"
+PC_DIR=.ness pc; ck "a folder of yours: nothing is started" "0 1" "$(ran | tr -d ' ') $(grep -c 'STOPPED BEFORE STARTING.*\.ness' "$T/pc/home/ness-report.txt")"
+PC_OS=windows pc; ck "Docker not ready: it says so" "0 1" "$(ran | tr -d ' ') $(grep -c 'STOPPED BEFORE STARTING: Docker' "$T/pc/home/ness-report.txt")"
+[ "$bad" = 0 ] || cat "$T/pc/out" "$T/pc/home/ness-report.txt"
 exit "$bad"

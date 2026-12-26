@@ -51,8 +51,8 @@ doctor_scan() {
     fi
   done
 
-  # 3. your emercoin.conf on stock ports (native)
-  if [ "$MODE" != --docker ]; then
+  # 3. your emercoin.conf on stock ports (native). With containers the hub has an Emercoin of its own: yours is left alone
+  if [ "$MODE" != --docker ] && ! { [ "$MODE" = auto ] && declare -F engine >/dev/null && engine >/dev/null 2>&1; }; then
     local dd conf rp
     dd="$HOME/.emercoin"; [ -n "${APPDATA:-}" ] && dd="$APPDATA/Emercoin"
     conf="$dd/emercoin.conf"

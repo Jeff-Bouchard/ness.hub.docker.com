@@ -11,6 +11,8 @@
   runs, or offers one. The line itself is tested on real machines (`.github/workflows/one-line.yml`, `hand/tests/real_run.py`).
 - Debian first: the same line needs no `curl` (a fresh Debian has `wget`), says in plain words which password is wanted, and works
   on a Debian set up with a root password and no `sudo`: root's password is asked once and gives your user the right to install.
+- With Docker the install leaves an Emercoin of your own, and its settings, alone: the hub has its own in a container.
+- `hand/tests/this-pc.sh` tests the install on your own computer with Docker. It stops if anything of yours is in the way and leaves a report without personal data.
 - DOOM runs on Debian 12. The game files come from Debian's own archive and are the same to the byte, so the CIDs in your records stay right.
 - UHE-PRNG gives exactly what GRC's own program gives (`pyuheprng-privatenesstools/tests/uheprng_test.py`). Backups are read as before.
 - `./assemble.sh`: starts the hub from layer 0 to 7, proves each layer before the next and compares each container's rights
