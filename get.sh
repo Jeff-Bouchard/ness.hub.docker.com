@@ -45,7 +45,7 @@ main() {
     echo "[ness] $dir exists but is not a git clone of the hub: rename it, or choose another folder with NESS_HUB_DIR=..."; exit 1
   else
     echo "[ness] cloning the hub ($br) into $dir"
-    git clone -q --branch "$br" "$repo" "$dir"
+    git clone -q -c core.autocrlf=false --branch "$br" "$repo" "$dir"      # Git for Windows would change the line ends
   fi
 
   # under "curl | bash" this script's stdin is the download: give deploy-ness.sh the keyboard back

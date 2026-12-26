@@ -206,7 +206,8 @@ install_entropy() {
   local PY; PY="$(pick_python)" || { bad "Python 3.10+ not found"; return 1; }
   mkdir -p "$ENT"
   clone_at() {  # dir url ref
-    if [ ! -d "$1/.git" ]; then git clone -q "$2" "$1" || return 1; fi
+    if [ ! -d "$1/.git" ]; then git clone -q -c core.autocrlf=false "$2" "$1" || return 1
+    elif [ "$OS" = windows ] && [ "$(git -C "$1" config --local core.autocrlf)" != false ]; then rm -rf "$1"; git clone -q -c core.autocrlf=false "$2" "$1" || return 1; fi
     if [ "$(git -C "$1" rev-parse HEAD)" != "$3" ]; then
       git -C "$1" fetch -q origin && git -C "$1" checkout -q --detach "$3" || return 1
     fi
@@ -220,8 +221,8 @@ install_entropy() {
   local P="$HUB/pyuheprng-privatenesstools"
   rm -f "$ENT/entropy-feed.py"   # only (re)installed once every check below passes
   git -C "$ENT/privatenesstools" checkout -q -- . && git -C "$ENT/privatenesstools" clean -qfd
-  git -C "$ENT/privatenesstools" apply "$P/privatenesstools-entropy.patch" || { bad "hub entropy patch did not apply"; return 1; }
-  git -C "$ENT/privatenesstools" apply "$P/privatenesstools-files.patch" || { bad "hub file commands patch did not apply"; return 1; }
+  tr -d '\r' < "$P/privatenesstools-entropy.patch" | git -C "$ENT/privatenesstools" apply - || { bad "hub entropy patch did not apply"; return 1; }
+  tr -d '\r' < "$P/privatenesstools-files.patch" | git -C "$ENT/privatenesstools" apply - || { bad "hub file commands patch did not apply"; return 1; }
   rm -rf "$ENT/privatenesstools/nessentropy" "$ENT/pyuheprng/nessentropy"
   cp -r "$P/nessentropy" "$ENT/privatenesstools/nessentropy"
   cp -r "$P/nessentropy" "$ENT/pyuheprng/nessentropy"
