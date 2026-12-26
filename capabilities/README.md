@@ -25,6 +25,7 @@ signatures count. A stop counts as soon as it is announced, a new permission onl
 |---|---|
 | `benji-worm.template.xml` | all 27 objects: stop list, node list, 24 keys, one grant |
 | `benji-worm.sh` | the Git Bash script that signs and publishes them |
+| `serials.py`, `root-record.py` | numbered objects, and the check of the root record |
 | `lists.example.txt` | what the agent may reach. Your copy stays on your machine |
 | `benji.py`, `ness_proof.py` | the checker and the proofs |
 
@@ -55,10 +56,40 @@ record yourself. The script never writes that record. Back up `~/.privateness-ke
 ```
 
 `publish` alone is a dry run. A wallet with a single coin fits about 9 objects in each block: run
-it again after the next block, it goes on where it stopped. All 27 together cost less than 1 EMC.
+it again after the next block, it goes on where it stopped.
+
+**What it costs.** Records are priced in thousandths of an EMC. A DNS name for five years is 0.0007 EMC today, a typical
+SSH key 0.001. All 27 objects here come to about 0.25 EMC, because each carries a post-quantum signature of 8 KB. The price
+follows what the last proof-of-work block paid (7.17 EMC in December 2026): when that is 2 EMC, one EMC buys 2,500 DNS
+names or about 1,500 SSH keys for five years. `serials.py` asks your node and works it out before anything is written.
 
 `./benji-worm.sh stop-all` withdraws everything. `./benji-worm.sh watch` reports every name that
 appears in our namespace or is sent to our address, and whether we signed it.
+
+## Numbered objects, with EMC and QR codes
+
+`serials.py` makes a run the way Emercoin Key Keeper does: serial numbers, one key for each object, some EMC along, a QR
+code for the open side of a label and one for the hidden side.
+
+```bash
+python3 serials.py make 1 100 --brand MyBrand --out run1
+```
+```bash
+python3 serials.py publish run1
+```
+
+`publish` is a dry run until you add `--really`. Whoever gets a label runs `python3 serials.py take` and enters the hidden
+code: object and EMC move to an address of their own, and the label opens nothing any more. Until then, whoever made or
+printed the labels can take the object too.
+
+## Is the root record up to date?
+
+```bash
+python3 root-record.py --draft new-record.txt
+```
+
+asks every address in `dpo:PrivateNESS.Network`, says what no longer answers, and writes a corrected text for you to
+publish. It never writes to the chain.
 
 ## Speed
 
@@ -78,4 +109,5 @@ measured over the internet.
 - Tested on private chains under Linux. Not yet on Windows, nor on the live chain, nor by an
   outside reviewer. Have that review done before a person's safety depends on it.
 
-Tests: `NESS_OPENSSL=... EMERCOIND=... EMERCOIN_CLI=... python3 tests/test_benji.py`
+Tests: `NESS_OPENSSL=... EMERCOIND=... EMERCOIN_CLI=... python3 tests/test_benji.py`, and
+`tests/test_serials.py` the same way
