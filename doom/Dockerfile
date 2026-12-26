@@ -6,12 +6,12 @@
 #             record advertises.
 #   tcp/8787  Browser lobby + WebSocket relay (Chocolate Doom in WebAssembly).
 #
-# Game data is Freedoom (BSD-3-Clause) from Ubuntu 24.04's `freedoom`
-# 0.13.0-1 package, whose freedoom1/2.wad match the CIDs anchored in
+# Game data is Freedoom (BSD-3-Clause) from Debian's own `freedoom`
+# 0.13.0-1 package (kept at snapshot.debian.org), whose freedoom1/2.wad match the CIDs anchored in
 # doom-emernvs-records.txt byte for byte. The build checks their SHA-256 and
-# fails if the package ever changes: native clients and browser clients must
+# fails if one byte differs: native clients and browser clients must
 # play the exact same IWAD, and that IWAD must be the one on-chain.
-# (Debian trixie's 0.13.0-2 has the same sizes but different bytes.)
+# (Debian trixie installs 0.13.0-2: the same sizes but different bytes.)
 # No id Software WAD is shipped.
 
 # ------------------------------------------------------------------ relay
@@ -25,26 +25,37 @@ RUN go vet ./... \
  && go test -count=1 ./... \
  && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/doom-relay .
 
-# ---------------------------------------------------------------- runtime
-FROM ubuntu:24.04
-
-ARG DOOM_UID=6666
-ARG DOOM_GID=6666
+# ------------------------------------------------------------------- wads
+FROM golang:1.24-bookworm AS wads
 # Canonical Freedoom 0.13.0-1 bytes (CIDv1 in doom-emernvs-records.txt):
 #   freedoom1.wad bafybeigo53ye7ugvhmzsb6pfiezjtsjrrr7z33x4ck2deulhefrdi2rq6q
 #   freedoom2.wad bafybeibrm7nyj62gbsshbxgvdgd263w5f5g4cmq66ja5e5kfcruhftf5ry
+ARG FREEDOOM_DEB=https://snapshot.debian.org/file/72ad5f69c65f7013bfb82d7850e5e17539e1b0dd
+ARG FREEDOOM_DEB_SHA256=130a110318a9136b0c4f8e681a347862feadaa620cf7380545220031ed4921d6
 ARG FREEDOOM1_SHA256=5920dd3f11264075dd1488e57b2617c89da71a425491306718c181de3ecdc8cd
 ARG FREEDOOM2_SHA256=5a9315fb7dedac6d11b42034d15b7f6828826b94c84c14078087fa4c97d88474
+RUN curl -fsSL --retry 5 --retry-all-errors -o /tmp/freedoom.deb "$FREEDOOM_DEB" \
+ && echo "$FREEDOOM_DEB_SHA256  /tmp/freedoom.deb" | sha256sum -c - \
+ && dpkg-deb -x /tmp/freedoom.deb /tmp/x \
+ && mkdir -p /out/games/doom /out/doc/freedoom \
+ && cp /tmp/x/usr/share/games/doom/freedoom1.wad /tmp/x/usr/share/games/doom/freedoom2.wad /out/games/doom/ \
+ && cp /tmp/x/usr/share/doc/freedoom/copyright /out/doc/freedoom/ \
+ && printf '%s  %s\n' "$FREEDOOM1_SHA256" /out/games/doom/freedoom1.wad \
+                       "$FREEDOOM2_SHA256" /out/games/doom/freedoom2.wad | sha256sum -c -
 
+# ---------------------------------------------------------------- runtime
+FROM debian:bookworm-slim
+
+ARG DOOM_UID=6666
+ARG DOOM_GID=6666
 RUN apt-get update \
- && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends chocolate-doom freedoom \
+ && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends chocolate-doom \
  && rm -rf /var/lib/apt/lists/* \
- && printf '%s  %s\n' "$FREEDOOM1_SHA256" /usr/share/games/doom/freedoom1.wad \
-                       "$FREEDOOM2_SHA256" /usr/share/games/doom/freedoom2.wad | sha256sum -c - \
  && test -x /usr/games/chocolate-server \
  && groupadd -g ${DOOM_GID} doom \
  && useradd -u ${DOOM_UID} -g doom -d /home/doom -m -s /usr/sbin/nologin doom
 
+COPY --from=wads /out/ /usr/share/
 COPY --from=relay /out/doom-relay /usr/local/bin/doom-relay
 COPY public/ /srv/doom/public/
 COPY entrypoint.sh /usr/local/bin/doom-entrypoint

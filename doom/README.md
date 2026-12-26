@@ -7,14 +7,14 @@ One arena host, two doors, one game data set. Everything is free software or fre
 | Chocolate Doom dedicated server | native clients: `ness.sh doom join <arena>`, or `chocolate-doom -connect host:666` | udp 2342 → **666** (the port in the `_doom._skywire` SRV record) |
 | Browser lobby + WebSocket relay | anyone with a browser: open the site, HOST DEATHMATCH, share the link | tcp 8787 → 127.0.0.1:8787, behind your HTTPS/Skywire edge |
 
-The game data is **Freedoom** from Ubuntu 24.04's `freedoom 0.13.0-1` package. The image build checks both WADs' SHA-256 and fails if they ever change, because every player of a lockstep game must run the identical IWAD. These are the exact bytes your on-chain records name (CIDv1 recomputed here and matched):
+The game data is **Freedoom** from Debian's own [`freedoom 0.13.0-1`](https://snapshot.debian.org/package/freedoom/0.13.0-1/) package, and the image is built on Debian 12. The image build checks both WADs' SHA-256 and fails if one byte differs, because every player of a lockstep game must run the identical IWAD. These are the exact bytes your on-chain records name (CIDv1 recomputed here and matched):
 
 | IWAD | CIDv1 | Size |
 |---|---|---|
 | `freedoom1.wad` | `bafybeigo53ye7ugvhmzsb6pfiezjtsjrrr7z33x4ck2deulhefrdi2rq6q` | 28,795,080 |
 | `freedoom2.wad` | `bafybeibrm7nyj62gbsshbxgvdgd263w5f5g4cmq66ja5e5kfcruhftf5ry` | 28,787,752 |
 
-Two other builds have **different bytes**: the GitHub release zip (4 bytes smaller) and Debian trixie's `0.13.0-2` (same size). Native players should install Freedoom from the same Ubuntu package, or fetch the WAD by its CID.
+Two other builds have **different bytes**: the GitHub release zip (4 bytes smaller) and Debian trixie's `0.13.0-2` (same size). Native players should install Freedoom from that Debian package, or fetch the WAD by its CID.
 
 ## Run
 
