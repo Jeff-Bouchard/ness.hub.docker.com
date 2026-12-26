@@ -123,6 +123,7 @@ def cleanup_invoices_expired():
     conn = None
     try:
         conn = sqlite3.connect(DB_PATH)
+        conn.execute("PRAGMA secure_delete=ON;")
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA busy_timeout=5000;")
         now = datetime.now(timezone.utc).isoformat()

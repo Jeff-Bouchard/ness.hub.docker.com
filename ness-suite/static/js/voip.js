@@ -1573,7 +1573,7 @@
     $("my-fingerprint").textContent = await calcFingerprint(identity.publicJwk);
     $("identity-status").textContent = "Active in this profile";
     $("service-state").textContent = "Cryptographic identity ready";
-    $("service-detail").textContent = config.turn_configured ? "Identity ready · TURN relay available" : "Identity ready · direct ICE may reveal network IP";
+    $("service-detail").textContent = callsShowAddress() ? "Identity ready · calls show internet addresses" : config.calls_available === false ? "Identity ready · calls are off until this service has a relay" : "Identity ready · calls go through a relay";
     $("service-orb").classList.add("ready");
     $("identity-code").value = buildPublicIdentityCode();
     $("start-call").disabled = true;
@@ -3151,8 +3151,17 @@
       if (currentCall && !/Call not active|Authentication failed/.test(err.message)) console.warn("NESS Voice signaling:", err.message);
     } finally { signalPolling = false; }
   }
+  function callsShowAddress() { return !!config && config.ice_transport_policy === "all"; }
+  // Asked before every call this device makes or answers. With a relay there is nothing to ask.
+  function callRouteAccepted(name) {
+    if (!config || config.calls_available === false) {
+      toast("Calls are off: this service has no relay, and a direct call would show your internet address to the other side.", "error");
+      return false;
+    }
+    return !callsShowAddress() || window.confirm(`This call can show your internet address to ${name}, and theirs to you. An internet address can lead to a place. Continue?`);
+  }
   function rtcConfig() {
-    return { iceServers: (config && config.ice_servers) || [], iceTransportPolicy: (config && config.ice_transport_policy) || "all", bundlePolicy: "max-bundle", rtcpMuxPolicy: "require" };
+    return { iceServers: (config && config.ice_servers) || [], iceTransportPolicy: callsShowAddress() ? "all" : "relay", bundlePolicy: "max-bundle", rtcpMuxPolicy: "require" };
   }
   async function prepareMedia() {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error("Microphone access requires HTTPS and a supported browser.");
@@ -3522,6 +3531,7 @@
     const peerId = $("call-contact").value;
     if (!peerId || !contacts[peerId] || blockedIds.has(peerId)) { toast("Choose a saved, unblocked contact first.", "error"); return; }
     if (!(Number(contacts[peerId].fingerprintConfirmedAt) > 0)) { toast("Compare and confirm this contact's full fingerprint before calling.", "error"); openContactDetails(peerId); return; }
+    if (!callRouteAccepted(contacts[peerId].name || "this contact")) return;
     const btn = $("start-call"); btn.disabled = true;
     try {
       if (!config || config.prepaid_required !== false) await refreshWallet();
@@ -3597,6 +3607,7 @@
     if (callAcceptanceInFlight) return;
     if (currentCall || tabActiveCall) { toast("Another voice call is already active for this identity.", "error"); return; }
     if (!contact || blockedIds.has(callerId) || !(Number(contact.fingerprintConfirmedAt) > 0)) { toast("This caller is not a saved contact with a confirmed fingerprint. Verify the identity before accepting.", "error"); if (contact) openContactDetails(callerId); return; }
+    if (!callRouteAccepted(contact.name || "this contact")) return;
     callAcceptanceInFlight = true;
     try {
       await stopIncomingRingtone(callId, { notifyServer: true, reason: "accepted" });

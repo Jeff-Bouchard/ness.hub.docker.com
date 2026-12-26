@@ -353,6 +353,7 @@ def register(app, deps: dict):
     # Schema on register
     try:
         conn = sqlite3.connect(DB_PATH)
+        conn.execute("PRAGMA secure_delete=ON;")
         conn.row_factory = sqlite3.Row
         ensure_schema(conn)
         conn.close()

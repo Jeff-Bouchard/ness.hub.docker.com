@@ -270,6 +270,7 @@ def cleanup_expired_storage():
         except Exception:
             pass
         conn = sqlite3.connect(DB_PATH)
+        conn.execute("PRAGMA secure_delete=ON;")
         conn.row_factory = sqlite3.Row
         now = datetime.now(timezone.utc).isoformat()
         rows = conn.execute(

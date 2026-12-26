@@ -65,10 +65,41 @@ function burnB64Dec(str) {
   return out.buffer;
 }
 
+var BURN_KDF_ITERS = 600000;
+var BURN_MIN_PASSPHRASE = 12;
+
+/**
+ * What the server gets instead of the passphrase: a one-way value with its own salt
+ * label, so it says nothing about the key that opens the files. Drops made before this
+ * format have no wrap.access; their server check was made over the passphrase itself.
+ */
+async function burnAccessValue(encMeta, passphrase) {
+  var wrap = (encMeta && encMeta.wrap) || {};
+  if (!passphrase || wrap.access !== "na1") return passphrase || "";
+  var base = await crypto.subtle.importKey("raw", new TextEncoder().encode(passphrase), "PBKDF2", false, ["deriveBits"]);
+  var bits = await crypto.subtle.deriveBits({
+    name: "PBKDF2", hash: "SHA-256", iterations: BURN_KDF_ITERS,
+    salt: new TextEncoder().encode("ness-burn-access-v1|" + wrap.salt),
+  }, base, 256);
+  return "na1." + burnB64urlEnc(bits);
+}
+
+/** Fill a drop's blank owner with this device, so it shows in "My drops". */
+function claimBurnDevice(token, encMeta, passphrase) {
+  burnAccessValue(encMeta, passphrase).then(function (access) {
+    $.ajax({
+      url: "/api/burn/" + encodeURIComponent(token) + "/claim-device",
+      method: "POST",
+      data: { password: access },
+      headers: typeof ajaxHeaders === "function" ? ajaxHeaders() : {},
+    });
+  }).catch(function () {});
+}
+
 async function burnE2E_wrapDek(rawDek, passphrase) {
   if (passphrase) {
     var salt = crypto.getRandomValues(new Uint8Array(16));
-    var iters = 120000;
+    var iters = BURN_KDF_ITERS;
     var base = await crypto.subtle.importKey("raw", new TextEncoder().encode(passphrase), "PBKDF2", false, ["deriveKey"]);
     var wrapKey = await crypto.subtle.deriveKey(
       { name: "PBKDF2", salt: salt, iterations: iters, hash: "SHA-256" },
@@ -81,6 +112,7 @@ async function burnE2E_wrapDek(rawDek, passphrase) {
     var ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv: iv }, wrapKey, rawDek);
     return {
       mode: "passphrase",
+      access: "na1",
       salt: burnB64Enc(salt),
       iters: iters,
       iv: burnB64Enc(iv),
@@ -166,9 +198,11 @@ async function burnE2E_buildEnvelope(fileList, passphrase) {
     wrap = packed.wrap;
     linkKeyB64 = packed.linkKeyB64;
   }
+  var encMeta = { v: 1, alg: "AES-GCM-256", wrap: wrap };
   return {
     files: outFiles,
-    encMeta: { v: 1, alg: "AES-GCM-256", wrap: wrap },
+    encMeta: encMeta,
+    access: await burnAccessValue(encMeta, passphrase),
     linkKeyB64: linkKeyB64,
   };
 }
@@ -1682,6 +1716,10 @@ function createFree() {
     toast("This plan does not support a passphrase", "warn");
     return;
   }
+  if (pw && pw.length < BURN_MIN_PASSPHRASE) {
+    toast("Use a passphrase of at least " + BURN_MIN_PASSPHRASE + " characters", "warn");
+    return;
+  }
   const $btn = $("#btn-burn-go").prop("disabled", true).text("Encrypting…");
   const plainFiles = filesForUpload();
   burnE2E_buildEnvelope(plainFiles, pw || null)
@@ -1693,7 +1731,7 @@ function createFree() {
       if ($("#opt-burn-after").is(":checked")) fd.append("burn_after", "1");
       fd.append("allow_view", $("#opt-allow-view").is(":checked") ? "1" : "0");
       fd.append("allow_download", $("#opt-allow-download").is(":checked") ? "1" : "0");
-      if (pw) fd.append("password", pw);
+      if (pw) fd.append("password", env.access);
       fd.append("enc_meta", JSON.stringify(env.encMeta));
       $btn.text("Publishing…");
       return $.ajax({
@@ -1796,6 +1834,10 @@ function payAndUpload() {
     toast("This plan does not support a passphrase", "warn");
     return;
   }
+  if (pw && pw.length < BURN_MIN_PASSPHRASE) {
+    toast("Use a passphrase of at least " + BURN_MIN_PASSPHRASE + " characters", "warn");
+    return;
+  }
   const $btn = $("#btn-pay-confirm").each(function(){ setPayBtnBusy($(this), true); });
   $btn.each(function(){ $(this).text("Encrypting…"); });
   const plainFiles = filesForUpload();
@@ -1810,7 +1852,7 @@ function payAndUpload() {
       if ($("#opt-burn-after").is(":checked")) fd.append("burn_after", "1");
       fd.append("allow_view", $("#opt-allow-view").is(":checked") ? "1" : "0");
       fd.append("allow_download", $("#opt-allow-download").is(":checked") ? "1" : "0");
-      if (pw) fd.append("password", pw);
+      if (pw) fd.append("password", env.access);
       fd.append("enc_meta", JSON.stringify(env.encMeta));
       $btn.each(function(){ $(this).text("Verifying…"); });
       return $.ajax({
@@ -2062,13 +2104,17 @@ async function finishRecording() {
   let blob = new Blob(recChunks, { type: rawType });
   recChunks = [];
   if ($("#opt-voice-anon").is(":checked")) {
-    try {
-      blob = await anonymizeVoiceBlob(blob);
-      toast("Voice anonymized on-device", "ok");
-    } catch (e) {
-      console.warn(e);
-      toast("Anonymize failed — using cleaned capture", "warn");
+    // No mask, no voice note: the real voice is never attached in its place.
+    let masked = null;
+    try { masked = await anonymizeVoiceBlob(blob); } catch (e) { console.warn(e); }
+    if (!masked || masked.type !== "audio/wav" || masked.size <= 44) {
+      blob = null;
+      discardPendingAudio();
+      toast("The voice mask failed, so the recording was deleted and nothing was attached. Please record again.", "err");
+      return;
     }
+    blob = masked;
+    toast("Voice anonymized on-device", "ok");
   }
   if (pendingAudioUrl) {
     try { URL.revokeObjectURL(pendingAudioUrl); } catch (e) {}
@@ -2496,14 +2542,7 @@ function showE2EPassphraseGate(token, data, viewToken) {
         if (typeof loadMineDrops === "function") loadMineDrops();
       } catch (e) {}
       // Soft server claim when drop has no owner yet (legacy)
-      try {
-        $.ajax({
-          url: "/api/burn/" + encodeURIComponent(token) + "/claim-device",
-          method: "POST",
-          data: { password: pw },
-          headers: typeof ajaxHeaders === "function" ? ajaxHeaders() : {},
-        });
-      } catch (e2) {}
+      claimBurnDevice(token, data && data.enc_meta, pw);
       renderDropAccess(token, data, viewTok || viewToken || "");
       toast("Unlocked", "ok");
       $btn.prop("disabled", false).text("Unlock");
@@ -2513,7 +2552,7 @@ function showE2EPassphraseGate(token, data, viewToken) {
       finish(viewToken);
       return;
     }
-    unlockBurnView(token, pw)
+    unlockBurnView(token, pw, data && data.enc_meta)
       .done(function (vt) {
         if (!vt) {
           toast("Unlock failed", "err");
@@ -2730,7 +2769,7 @@ function loadDownload(token) {
           const pw = ($("#dl-password").val() || "").trim();
           if (!pw) { toast("Enter the passphrase", "warn"); return; }
           const $btn = $(this).prop("disabled", true).text("Unlocking…");
-          unlockBurnView(token, pw)
+          unlockBurnView(token, pw, data && data.enc_meta)
             .done(function (viewToken) {
               if (!viewToken) {
                 toast("Unlock failed", "err");
@@ -2753,14 +2792,7 @@ function loadDownload(token) {
                 });
                 if (typeof loadMineDrops === "function") loadMineDrops();
               } catch (e) {}
-              try {
-                $.ajax({
-                  url: "/api/burn/" + encodeURIComponent(token) + "/claim-device",
-                  method: "POST",
-                  data: { password: pw },
-                  headers: typeof ajaxHeaders === "function" ? ajaxHeaders() : {},
-                });
-              } catch (e2) {}
+              claimBurnDevice(token, data.enc_meta, pw);
               renderDropAccess(token, data, viewToken);
               toast("Unlocked", "ok");
             })
@@ -2809,12 +2841,16 @@ function fileUrl(token, idx, viewToken, inline) {
   return url + q.join("&");
 }
 
-function unlockBurnView(token, password) {
-  return $.ajax({
-    url: "/api/burn/" + encodeURIComponent(token) + "/unlock",
-    method: "POST",
-    data: { password: password || "" },
-    headers: ajaxHeaders(),
+function unlockBurnView(token, password, encMeta) {
+  var ready = $.Deferred();
+  burnAccessValue(encMeta, password).then(ready.resolve, ready.reject);
+  return ready.promise().then(function (access) {
+    return $.ajax({
+      url: "/api/burn/" + encodeURIComponent(token) + "/unlock",
+      method: "POST",
+      data: { password: access },
+      headers: ajaxHeaders(),
+    });
   }).then(function (data) {
     if (data && data.success && data.view_token) return data.view_token;
     return $.Deferred().reject({ responseJSON: data }).promise();

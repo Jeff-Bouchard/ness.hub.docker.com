@@ -58,7 +58,9 @@ Media uses browser WebRTC with standard DTLS-SRTP endpoint-to-endpoint protectio
 
 **This build is not post-quantum.** Identity signatures use classical P-256 ECDSA. Standard browser WebRTC DTLS-SRTP is used for media. No ML-KEM, ML-DSA, or post-quantum media-key agreement is implemented. Do not market this build as quantum-resistant. PQC requires a reviewed, interoperable, authenticated key-establishment and media-encryption design, implementation review, and browser compatibility testing.
 
-Direct P2P ICE can disclose a participant's public network address to the other peer. For privacy-sensitive deployments, configure TURN and set `NESS_VOIP_ICE_TRANSPORT_POLICY=relay`. TURN adds bandwidth cost and must be monitored. The example STUN server is a convenience default, not a production availability guarantee.
+Calls go through the operator's TURN relay only (`NESS_VOIP_ICE_TRANSPORT_POLICY=relay`, the default), so neither side learns the other's network address. The relay itself sees both addresses, never the audio. Without a relay, calls stay off. `all` permits direct calls: each side can then learn the other's address, and both are asked before every call they make or answer. No STUN server is preset; `NESS_VOIP_STUN_URLS` names the operator's own and is only used by direct calls. The native Android engine uses the relay only.
+
+A finished call is erased from the server an hour after it ended, a missed one after `NESS_VOIP_MISSED_CALL_HOURS` (24). In prepaid mode the caller's time ledger keeps its entries, without the callee.
 
 The caller and callee both send signed, short-lived heartbeats. The server clock—not the browser clock—accumulates funded connected milliseconds. This prevents a modified browser clock from changing a bill. However, because the server deliberately cannot inspect encrypted media, it cannot independently prove that intelligible sound reached a human. Billing depends on both endpoint clients truthfully attesting that their WebRTC connection is connected. A malicious client controlling both endpoints can lie about its own session; this is a known trust boundary of P2P E2EE without a trusted media observer.
 
@@ -88,10 +90,10 @@ NESS_VOIP_PACKAGE_PRICES_NCH={"5m":1,"15m":2,"30m":4,"60m":7,"120m":13,"300m":30
 # Keep 0 until intent-specific NCH payment binding is implemented and audited.
 NESS_VOIP_ENABLE_SALES=0
 
-# STUN is included as a development/convenience default.
-NESS_VOIP_STUN_URLS=stun:stun.l.google.com:19302
+# Only for direct calls (policy "all"). Name your own server, or leave it empty.
+NESS_VOIP_STUN_URLS=
 
-# Production: deploy coturn and use a strong random shared secret.
+# Needed for calls: deploy coturn and use a strong random shared secret.
 NESS_VOIP_TURN_URLS=turn:turn.example.net:3478?transport=udp,turns:turn.example.net:5349?transport=tcp
 NESS_VOIP_TURN_SECRET=replace-with-a-long-random-secret
 NESS_VOIP_ICE_TRANSPORT_POLICY=relay

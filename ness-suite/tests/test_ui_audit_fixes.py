@@ -130,7 +130,7 @@ class UiAuditFixes(unittest.TestCase):
             self.assertIn("/static/js/ness-suite-runtime.js?v=10", text, template.name)
         voip = (ROOT / "templates/voip.html").read_text(encoding="utf-8")
         self.assertIn("/static/css/voip.css?v=27", voip)
-        self.assertIn("/static/js/voip.js?v=44", voip)
+        self.assertIn("/static/js/voip.js?v=45", voip)
         for name in ("wormhole.html", "wormhole_dpo.html", "wormhole_offline.html"):
             html = (ROOT / "templates" / name).read_text(encoding="utf-8")
             self.assertIn("/static/js/wormhole-pay.js?v=2", html, name)

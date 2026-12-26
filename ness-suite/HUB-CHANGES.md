@@ -64,3 +64,20 @@ Red team, aggressive, real-browser probe, scratch copy: **6.9/10 → 10.0/10**
 
 `start.bat` and `stop.bat` are gone (the hub's scripts are bash, Git Bash on Windows): `./start.sh` and
 `./stop.sh` do the same everywhere. Messages in `scripts/launch.py` and `redteam_console.py` say so.
+
+## Less leaves the device, less stays on the server (2026-12-26)
+- TempMail: an expired mailbox takes its messages with it. Deleted rows are overwritten
+  (`secure_delete`), the write-ahead log is emptied every clean-up round, and a database from
+  an earlier version is compacted once at the first start. Payment records stay, so a
+  transaction still counts only once.
+- Burn: the voice mask attaches a masked recording or nothing.
+- Burn: a passphrase stays in the browser. The server gets a separate one-way value
+  (`burnAccessValue`), and new drops need at least 12 characters and 600,000 PBKDF2 rounds.
+  Drops made before this version open as before.
+- Voice: calls use the operator's TURN relay (`NESS_VOIP_TURN_URLS`, `NESS_VOIP_TURN_SECRET`).
+  **Without a relay, calls are off.** `NESS_VOIP_ICE_TRANSPORT_POLICY=all` allows direct calls;
+  both sides are then asked before each one. No STUN server is preset. The Android call engine
+  uses the relay only.
+- Voice: an answered call is erased an hour after it ends, a missed one after
+  `NESS_VOIP_MISSED_CALL_HOURS` (24), with its events, signals, push rows and device receipts.
+- `tests/test_exposure_and_retention.py` checks all of this against the real app in Chromium.

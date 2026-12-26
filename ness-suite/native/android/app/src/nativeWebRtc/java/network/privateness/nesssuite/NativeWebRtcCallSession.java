@@ -368,7 +368,7 @@ final class NativeWebRtcCallSession implements PeerConnection.Observer {
             rtcConfig.sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN;
             rtcConfig.bundlePolicy = PeerConnection.BundlePolicy.MAXBUNDLE;
             rtcConfig.rtcpMuxPolicy = PeerConnection.RtcpMuxPolicy.REQUIRE;
-            rtcConfig.iceTransportsType = PeerConnection.IceTransportsType.ALL;
+            rtcConfig.iceTransportsType = PeerConnection.IceTransportsType.RELAY;   // a direct path would show this device's address to the other caller
             rtcConfig.continualGatheringPolicy = PeerConnection.ContinualGatheringPolicy.GATHER_CONTINUALLY;
             rtcConfig.iceCandidatePoolSize = 0;
             rtcConfig.keyType = PeerConnection.KeyType.ECDSA;

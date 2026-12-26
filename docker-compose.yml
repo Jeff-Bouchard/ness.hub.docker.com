@@ -115,6 +115,12 @@ services:
       - CONSOLE_TRUST_LAN=${CONSOLE_TRUST_LAN:-}     # [hub] SUITE_BIND=lan: the private LAN subnet the console answers (lib/ports.sh)
       - CONSOLE_LAN_HOSTS=${CONSOLE_LAN_HOSTS:-}     # [hub] SUITE_BIND=lan: Host names a LAN browser may use (LAN IP, hostname, hostname.local)
       - ENTROPY_INTERVAL=${ENTROPY_INTERVAL:-10}
+      # Voice calls: your own TURN relay. Without one, calls stay off (ness-suite/docs/NESS_VOICE.md).
+      - NESS_VOIP_TURN_URLS=${NESS_VOIP_TURN_URLS:-}
+      - NESS_VOIP_TURN_SECRET=${NESS_VOIP_TURN_SECRET:-}
+      - NESS_VOIP_STUN_URLS=${NESS_VOIP_STUN_URLS:-}
+      - NESS_VOIP_ICE_TRANSPORT_POLICY=${NESS_VOIP_ICE_TRANSPORT_POLICY:-relay}
+      - NESS_VOIP_MISSED_CALL_HOURS=${NESS_VOIP_MISSED_CALL_HOURS:-24}
     volumes:
       - suite-data:/data
       - nessentropy-status:/run/nessentropy:ro

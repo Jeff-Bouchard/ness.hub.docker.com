@@ -400,6 +400,16 @@ PBKDF2_ITERATIONS = 100_000
 PBKDF2_LEGACY_ITERATIONS = 600_000  # hashes created before versioned format
 
 
+# New drops send a one-way value the browser derives (burnAccessValue in burn.js),
+# never the passphrase. Drops from before keep opening with what they were made with.
+_ACCESS_VALUE = re.compile(r"na1\.[A-Za-z0-9_-]{43}")
+
+
+def _wrap_is_current(enc_meta: str) -> bool:
+    wrap = json.loads(enc_meta)["wrap"]
+    return wrap.get("access") == "na1" and str(wrap.get("iters")).isdigit() and int(wrap["iters"]) >= 600_000
+
+
 def _parse_enc_meta(raw):
     """Validate client E2E envelope. Server never receives DEK in plaintext."""
     if not raw or not str(raw).strip():
@@ -537,6 +547,7 @@ def cleanup_burn_expired():
     conn = None
     try:
         conn = sqlite3.connect(DB_PATH)
+        conn.execute("PRAGMA secure_delete=ON;")
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA busy_timeout=5000;")
         now = datetime.now(timezone.utc).isoformat()
@@ -900,9 +911,9 @@ def _mount_routes(app, deps):
                     "success": False,
                     "error": "This plan does not support a passphrase.",
                 }), 400
-            if len(password) < 4 or len(password) > 128:
+            if not _ACCESS_VALUE.fullmatch(password):
                 shutil.rmtree(ddir, ignore_errors=True)
-                return jsonify({"success": False, "error": "Passphrase must be 4–128 characters."}), 400
+                return jsonify({"success": False, "error": "This page is out of date. Reload it, then publish again."}), 400
             pw_hash = _hash_password(password)
 
         if HAS_FLASK:
@@ -922,7 +933,7 @@ def _mount_routes(app, deps):
                 mode = json.loads(enc_meta).get("wrap", {}).get("mode")
             except Exception:
                 mode = None
-            if password and mode != "passphrase":
+            if password and (mode != "passphrase" or not _wrap_is_current(enc_meta)):
                 shutil.rmtree(ddir, ignore_errors=True)
                 return jsonify({"success": False, "error": "Encryption envelope mismatch"}), 400
             if (not password) and mode != "link":
@@ -1109,8 +1120,9 @@ def _mount_routes(app, deps):
                     "success": False,
                     "error": "This plan does not support a passphrase.",
                 }), 400
-            if len(password) < 4 or len(password) > 128:
-                return jsonify({"success": False, "error": "Passphrase must be 4–128 characters."}), 400
+            if not _ACCESS_VALUE.fullmatch(password):
+                shutil.rmtree(ddir, ignore_errors=True)
+                return jsonify({"success": False, "error": "This page is out of date. Reload it, then publish again."}), 400
             pw_hash = _hash_password(password)
         burn_after = 1 if (request.form.get("burn_after") or "") == "1" else 0
 
@@ -1136,7 +1148,7 @@ def _mount_routes(app, deps):
                 mode = json.loads(enc_meta).get("wrap", {}).get("mode")
             except Exception:
                 mode = None
-            if password and mode != "passphrase":
+            if password and (mode != "passphrase" or not _wrap_is_current(enc_meta)):
                 shutil.rmtree(ddir, ignore_errors=True)
                 return jsonify({"success": False, "error": "Encryption envelope mismatch"}), 400
             if (not password) and mode != "link":

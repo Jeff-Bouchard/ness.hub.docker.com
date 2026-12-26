@@ -120,7 +120,39 @@ def _open_db():
     conn.execute("PRAGMA synchronous=FULL;")
     conn.execute("PRAGMA busy_timeout=5000;")
     conn.execute("PRAGMA foreign_keys=ON;")
+    conn.execute("PRAGMA secure_delete=ON;")      # deleted text is overwritten, not just unlinked
     return conn
+
+
+def _wipe_old_free_pages():
+    """Once per database: drop what was deleted before secure_delete was on."""
+    # A container's /tmp can be smaller than the database, so then use the data folder.
+    for tmp in (None, str(Path(DB_PATH).expanduser().resolve().parent)):
+        conn = sqlite3.connect(DB_PATH, isolation_level=None)
+        try:
+            if tmp:
+                os.environ.setdefault("SQLITE_TMPDIR", tmp)
+            conn.execute("PRAGMA busy_timeout=5000;")
+            if conn.execute("PRAGMA user_version").fetchone()[0] == 0:
+                conn.execute("VACUUM")
+                conn.execute("PRAGMA user_version=1")
+            return
+        except sqlite3.Error as exc:              # the next start tries again
+            print(f"[CLEANUP] old pages not wiped yet: {exc}")
+        finally:
+            conn.close()
+
+
+def _empty_wal():
+    """Deleted text also sits in the write-ahead log until that is emptied."""
+    conn = sqlite3.connect(DB_PATH)
+    try:
+        conn.execute("PRAGMA busy_timeout=5000;")
+        conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    except sqlite3.Error as exc:                  # in use: the next round tries again
+        print(f"[CLEANUP] log not emptied yet: {exc}")
+    finally:
+        conn.close()
 
 # Thread-local storage used only in fallback (non-Flask) mode
 _local = threading.local()
@@ -278,6 +310,7 @@ def init_db():
 if str(DB_PATH) not in (":memory:", ""):
     Path(DB_PATH).expanduser().resolve().parent.mkdir(parents=True, exist_ok=True)
 init_db()
+_wipe_old_free_pages()
 
 # ==========================================================================
 # 4. REQUEST / RESPONSE SHIMS (only used when Flask is absent)
@@ -832,8 +865,16 @@ def cleanup_expired():
         try:
             conn = sqlite3.connect(DB_PATH)
             conn.execute("PRAGMA busy_timeout=5000;")
+            conn.execute("PRAGMA secure_delete=ON;")
             now = datetime.now(timezone.utc)
             now_iso = now.isoformat()
+            # A mailbox takes its messages with it. By name, not with foreign_keys=ON:
+            # that would cascade into subscriptions, whose hashes stop a transaction
+            # from being used twice.
+            conn.execute(
+                "DELETE FROM messages WHERE mailbox_id NOT IN "
+                "(SELECT id FROM mailboxes WHERE expires_at >= ?)", (now_iso,)
+            )
             conn.execute("DELETE FROM mailboxes WHERE expires_at < ?", (now_iso,))
             # Retain payment audit 90 days, then purge
             cutoff = (now - timedelta(days=90)).isoformat()
@@ -875,6 +916,7 @@ def cleanup_expired():
         except Exception as exc:
             print(f"[VOIP] cleanup error: {exc}")
 
+        _empty_wal()
         time.sleep(CLEANUP_INTERVAL)
 
 # ==========================================================================

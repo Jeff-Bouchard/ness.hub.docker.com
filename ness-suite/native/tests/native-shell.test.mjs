@@ -225,7 +225,7 @@ test('Voice loads native adapter before the platform bridge and identity initial
   const js = fs.readFileSync(path.join(repoRoot, 'static/js/voip.js'), 'utf8');
   assert.ok(html.indexOf('ness-native-host-adapter.js?v=6') < html.indexOf('ness-platform-bridge.js?v=8'));
   assert.ok(html.indexOf('ness-platform-bridge.js?v=8') < html.indexOf('ness-media-engine-authority.js?v=1'));
-  assert.ok(html.indexOf('ness-media-engine-authority.js?v=1') < html.indexOf('voip.js?v=44'));
+  assert.ok(html.indexOf('ness-media-engine-authority.js?v=1') < html.indexOf('voip.js?v=45'));
   assert.match(js, /window\.NessNativeShellContext === true/);
   assert.match(js, /window\.NessSuiteNativeHost/);
   assert.match(js, /messageHandlers\.nessSuiteNativeHost/);

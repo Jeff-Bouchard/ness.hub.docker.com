@@ -52,6 +52,11 @@ _HEARTBEAT_FRESH_SEC = 5
 _HEARTBEAT_MAX_DELTA_SEC = 2
 _RECONNECT_GRACE_SEC = 25
 _RING_TIMEOUT_SEC = 45
+# Hours a missed call stays listed. An answered one goes after an hour at most.
+try:
+    _MISSED_CALL_KEEP_SEC = int(max(0.25, min(24.0 * 90, float(os.environ.get("NESS_VOIP_MISSED_CALL_HOURS", "24")))) * 3600)
+except ValueError:
+    _MISSED_CALL_KEEP_SEC = 24 * 3600
 _RESERVE_TARGET_SECONDS = 60
 _PUSH_WORKER_STARTED = False
 _PUSH_WORKER_LOCK = threading.Lock()
@@ -593,8 +598,11 @@ def _schema(conn: sqlite3.Connection) -> None:
     CREATE INDEX IF NOT EXISTS idx_voip_native_receipts_wallet ON voip_native_receipts(wallet_id,received_at);
     CREATE TRIGGER IF NOT EXISTS voip_native_receipts_no_update
     BEFORE UPDATE ON voip_native_receipts BEGIN SELECT RAISE(ABORT, 'voip_native_receipts is append-only'); END;
-    CREATE TRIGGER IF NOT EXISTS voip_native_receipts_no_delete
-    BEFORE DELETE ON voip_native_receipts BEGIN SELECT RAISE(ABORT, 'voip_native_receipts is append-only'); END;
+    -- A receipt cannot be removed while its call exists. It goes with the call.
+    DROP TRIGGER IF EXISTS voip_native_receipts_no_delete;
+    CREATE TRIGGER voip_native_receipts_no_delete
+    BEFORE DELETE ON voip_native_receipts
+    WHEN EXISTS (SELECT 1 FROM voip_push_outbox WHERE event_id=OLD.object_id) BEGIN SELECT RAISE(ABORT, 'voip_native_receipts is append-only'); END;
     CREATE TABLE IF NOT EXISTS voip_blocks (
         owner_id TEXT NOT NULL,
         blocked_id TEXT NOT NULL,
@@ -1065,9 +1073,20 @@ def _package_catalog() -> list[dict]:
     return out
 
 
+def _turn_configured() -> bool:
+    return bool(os.environ.get("NESS_VOIP_TURN_URLS", "").strip() and os.environ.get("NESS_VOIP_TURN_SECRET", ""))
+
+
+def _ice_policy() -> str:
+    """'relay' unless the operator writes 'all': a direct call shows each side the
+    other's internet address."""
+    return "all" if os.environ.get("NESS_VOIP_ICE_TRANSPORT_POLICY", "").strip().lower() == "all" else "relay"
+
+
 def _ice_servers(wallet_id: str) -> list[dict]:
     servers: list[dict] = []
-    stun = [x.strip() for x in os.environ.get("NESS_VOIP_STUN_URLS", "stun:stun.l.google.com:19302").split(",") if x.strip()]
+    # No default: a stranger's STUN server would learn who is calling, and when.
+    stun = [x.strip() for x in os.environ.get("NESS_VOIP_STUN_URLS", "").split(",") if x.strip()]
     if stun:
         servers.append({"urls": stun})
     turn_urls = [x.strip() for x in os.environ.get("NESS_VOIP_TURN_URLS", "").split(",") if x.strip()]
@@ -1969,16 +1988,14 @@ def _mount_routes(app) -> None:
 
     @app.route("/api/voip/config", methods=["GET"])
     def voip_config():
-        turn_configured = bool(os.environ.get("NESS_VOIP_TURN_URLS", "").strip() and os.environ.get("NESS_VOIP_TURN_SECRET", ""))
+        turn_configured, transport_policy = _turn_configured(), _ice_policy()
         sales_enabled = _voip_sales_enabled()
         prepaid_required = _voip_prepaid_required()
-        transport_policy = os.environ.get("NESS_VOIP_ICE_TRANSPORT_POLICY", "relay" if turn_configured else "all").strip().lower()
-        if transport_policy not in ("all", "relay"):
-            transport_policy = "all"
         return jsonify({"success": True, "packages": _package_catalog(), "sales_enabled": sales_enabled,
                         "prepaid_required": prepaid_required,
                         "ice_transport_policy": transport_policy,
                         "turn_configured": turn_configured,
+                        "calls_available": turn_configured or transport_policy == "all",
                         "security": {"media": "WebRTC DTLS-SRTP", "signaling": "signed identity-bound SDP",
                                      "post_quantum": False,
                                      "note": "Classical P-256 identity signatures; post-quantum key establishment is not enabled."}})
@@ -3022,14 +3039,24 @@ def _cleanup_one_call(db, call, now_epoch: float | None = None) -> None:
 
 def _cleanup_db(db) -> None:
     now = time.time()
+    # Who called whom is kept only as long as somebody needs it: an answered call for
+    # an hour, a missed one until the callee had a day to see it. Events, signals and
+    # push rows go with the call; the devices' receipts for it go right after.
+    db.execute(
+        "DELETE FROM voip_calls WHERE state NOT IN ('ringing','accepted','connected') "
+        "AND COALESCE(ended_at,created_at) < CASE WHEN connected_at IS NULL THEN ? ELSE ? END",
+        ((_now() - timedelta(seconds=_MISSED_CALL_KEEP_SEC)).isoformat(),
+         (_now() - timedelta(seconds=min(3600, _MISSED_CALL_KEEP_SEC))).isoformat()))
+    orphan = "object_id NOT IN (SELECT event_id FROM voip_push_outbox)"
+    db.execute(f"DELETE FROM voip_native_receipts WHERE {orphan}")
+    db.execute(f"DELETE FROM voip_native_proof_challenges WHERE purpose='receipt' AND {orphan}")
+    db.commit()
     db.execute("DELETE FROM voip_signals WHERE expires_at < ?", (now,))
     db.execute("DELETE FROM voip_presence WHERE expires_at < ?", (now,))
     db.execute("DELETE FROM voip_presence_devices WHERE expires_at < ?", (now,))
     rows = db.execute("SELECT * FROM voip_calls WHERE state IN ('ringing','accepted','connected')").fetchall()
     for call in rows:
         _cleanup_one_call(db, call, now)
-    db.execute("DELETE FROM voip_calls WHERE state NOT IN ('ringing','accepted','connected') AND ended_at < ?",
-               ((_now() - timedelta(days=90)).isoformat(),))
     db.commit()
 
 
@@ -3039,6 +3066,7 @@ def cleanup_voip_expired() -> None:
         conn = sqlite3.connect(DB_PATH, timeout=5)
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA foreign_keys=ON")
+        conn.execute("PRAGMA secure_delete=ON")
         conn.execute("PRAGMA busy_timeout=5000")
         _cleanup_db(conn)
     except Exception as exc:
