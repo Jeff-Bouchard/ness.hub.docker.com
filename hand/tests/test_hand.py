@@ -26,7 +26,7 @@ class Run:
         shutil.copytree(HUB, self.hub, ignore=shutil.ignore_patterns(".git", ".env*"))
         a = self.hub / "assemble.sh"                                      # the chain is asked every 30 s
         a.write_text(a.read_text().replace("sleep 30", "sleep 2").replace("prove panel 90", "prove panel 3"))
-        (self.hub / "lib/doctor.sh").write_text('DOC_DESC=(); doctor_scan(){ echo "deep words"; DOC_DESC=("Emercoin" "2 GB of swap"); }\n'
+        (self.hub / "lib/doctor.sh").write_text('DOC_DESC=(); doctor_scan(){ echo "deep words"; DOC_DESC=("install packages: libxml2-dev" "raise swap to 1 GB" "a new thing without words"); }\n'
                                                 'doctor_fix(){ [ "$DOCTOR_YES" = 1 ] && echo fixed > "%s/fixed"; sleep 1; }\n' % self.t)
         (self.hub / "e2e-test.sh").write_text("exit 0\n")
         b.mkdir()
@@ -59,7 +59,7 @@ class Run:
         return False
 
     def go(self):
-        ok = self.until(r"(or n for no|ou n pour non)[^\n]*:")
+        ok = self.until(r"(n for no|n pour non)[^\n]*:")
         os.write(self.fd, self.answer)
         return ok
 
@@ -101,7 +101,7 @@ def shot(g, name):
 if PART == "well":
     print("all goes well")
     r = Run("well", FAKE_SLEEP="1")
-    ck("asks one question and lists what it would set up", r.go() and "2 GB of swap" in r.out and "deep words" not in r.out)
+    ck("asks one question and lists what it would set up", r.go() and "Small helper" in r.out and "More room" in r.out and "a new thing without words" in r.out and "libxml2" not in r.out and "deep words" not in r.out)
     u = r.url(); g = page(u)
     ck("the browser is sent to the page", (r.t / "opened").read_text().strip() == u)
     ck("wrong name, wrong key, wrong file and every order are refused",
@@ -145,7 +145,12 @@ if PART == "gone":
 
 if PART == "no":
     print("no, and no desktop")
-    r = Run("no", b"n\n"); r.go()
+    r = Run("no", b"?\n"); r.go()
+    ck("? shows the exact list and asks again", r.until(r"libxml2-dev[\s\S]*n for no") and not (r.t / "fixed").exists()); os.write(r.fd, b"n\n")
+    said = subprocess.run(["bash", "-c", 'HUB="%s"; . "$HUB/lib/hand.sh"; grep "_d_add " "$HUB/lib/doctor.sh" | sed "s/.*_d_add \\"//; s/\\" .*//" | while read -r l; do hand_plain "$l"; done' % HUB],
+                          capture_output=True, text=True, env={**os.environ, "LC_ALL": "C"}).stdout.splitlines()
+    known = {l.split("=", 1)[1] for l in (HUB / "hand/words.en").read_text().splitlines() if l.startswith("fix.")}
+    ck("everything the machine check can propose has plain words", len(said) >= 25 and all(x in known for x in said))
     ck("n changes nothing and leaves nothing", r.finish() == 1 and not (r.t / "fixed").exists() and not (r.t / ".ness/hand").exists() and "Nothing was changed" in r.out); r.clean()
     r = Run("ssh", desktop=False); r.go(); rc = r.finish()
     ck("without a desktop the terminal says it all", rc == 0 and not (r.t / "opened").exists() and r.out.count("♪") == 6 and "/console" in r.out)

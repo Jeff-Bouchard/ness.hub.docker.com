@@ -46,11 +46,28 @@ hand_password() {
   sudo -p "  > " -v </dev/tty 2>/dev/tty && return 0
   hand_tell "  $(hand_word pw.no)"; rm -rf "${NESS_HAND:?}"; return 1
 }
-hand_ask() {   # the one question: 0 yes, 1 no
-  local x; [ "$#" -gt 0 ] || return 0
+hand_plain() {   # what the machine check wants to do, in plain words; what has none is shown as it is
+  local k=""
+  case "$1" in
+    "install packages"*|*venv*) k=small ;;      emercoin.conf*) k=emercoin ;;
+    *"on Skynet"*) k=phone ;;                   *wallets:*) k=wallets ;;
+    *[Dd]ocker*) k=docker ;;                    *Yggdrasil*) k=yggdrasil ;;
+    *Skywire*) k=skywire ;;                     "take the NESS link off"*) k=unlink ;;
+    *"NESS link"*) k=link ;;                    *"NESS node"*|*ness-node*) k=node ;;
+    *LBRTYnet*) k=radio ;;                      kernel:*) k=kernel ;;
+    *swap*) k=swap ;;
+  esac
+  [ -n "$k" ] && hand_word "fix.$k" || printf '%s\n' "$1"
+}
+hand_ask() {   # the one question: 0 yes, 1 no. "?" shows the exact list and asks again
+  local x l; [ "$#" -gt 0 ] || return 0
   hand_tell ""; hand_tell "  $(hand_word ask)"
-  for x in "$@"; do hand_tell "    - $x"; done
-  printf '\n  %s ' "$(hand_word ask.q)" > /dev/tty; read -r x < /dev/tty || x=n
+  for x in "$@"; do hand_plain "$x"; done | awk '!seen[$0]++' | while IFS= read -r l; do hand_tell "    - $l"; done
+  while :; do
+    printf '\n  %s ' "$(hand_word ask.q)" > /dev/tty; read -r x < /dev/tty || x=n
+    [ "$x" = "?" ] || break
+    hand_tell ""; for x in "$@"; do hand_tell "    - $x"; done
+  done
   case "$x" in ''|y|Y|yes|o|O|oui) return 0 ;; esac
   hand_tell "  $(hand_word ask.no)"; rm -rf "${NESS_HAND:?}"; return 1
 }

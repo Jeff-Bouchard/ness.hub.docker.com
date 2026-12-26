@@ -17,7 +17,7 @@ curl -fsSL https://raw.githubusercontent.com/Jeff-Bouchard/ness.hub.docker.com/m
 ```
 
 C'est tout. Elle demande votre mot de passe une fois, montre ce qu'elle veut installer et pose **une** question
-(Entrée = oui). Ensuite une page s'ouvre avec un piano : huit touches, une par couche. Une touche devient jaune quand
+(Entrée = oui, `?` = la liste technique). Ensuite une page s'ouvre avec un piano : huit touches, une par couche. Une touche devient jaune quand
 sa couche est prouvée, et la dernière apporte le bouton **Ouvrir NESS**. Si quelque chose n'est pas comme il faut,
 tout s'arrête là, la page le dit et donne la ligne qui répare. En français ou en anglais, selon votre ordinateur.
 
