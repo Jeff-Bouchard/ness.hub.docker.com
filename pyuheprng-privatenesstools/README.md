@@ -74,7 +74,7 @@ had none, height 0).
 sealed before they leave this machine (ChaCha20-Poly1305, a key per file). Nothing is sent over plain http, and readable
 data at the sending step stops everything until a person has looked.
 
-`nessnode.patch` is for whoever runs a [NessNode](https://github.com/NESS-Network/nessnode), commit `b60e43c`: apply it
+`nessnode.patch` is for whoever runs a [NessNode](https://github.com/Jeff-Bouchard/NessNode), commit `b60e43c`: apply it
 with `git apply` before `composer install`.
 
 `tests/files-test.sh` checks every file command against a real node and a private Emercoin chain, in about a minute.

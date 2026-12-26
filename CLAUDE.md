@@ -7,3 +7,8 @@
 - List names by prefix: `https://explorer.emercoin.com/names?prefix=dpo:PrivateNESS`
   (the parameter is `prefix`; any other parameter is ignored and lists everything).
 - `dpo:PrivateNESS.Network` is the only authority on who PrivateNess is.
+
+## GitHub
+
+- Work goes to github.com/Jeff-Bouchard only. Never ask for write access to, or push to,
+  github.com/NESS-Network or any other owner, even when a repository there has the same name.

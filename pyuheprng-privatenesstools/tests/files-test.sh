@@ -14,9 +14,9 @@ export HOME="$W/home" PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$HERE" no_proxy=127.
 mkdir -p "$HOME" "$W/chain" "$W/nh/storage" "$W/nh/data" "$W/nh/log"
 get() { git init -q "$W/$1"; git -C "$W/$1" fetch -q --depth 1 "https://github.com/$2" "$3"; git -C "$W/$1" checkout -q FETCH_HEAD; }
 CORE=47811 WALLET=47812 NODE=47813 GATE=47814
-get tools NESS-Network/PrivatenessTools 66ded9e3069fdeb7824ecfe27ae97b68b177aa64
+get tools Jeff-Bouchard/PrivatenessTools 66ded9e3069fdeb7824ecfe27ae97b68b177aa64
 git -C "$W/tools" apply "$HERE/privatenesstools-entropy.patch" && git -C "$W/tools" apply "$HERE/privatenesstools-files.patch"
-get node NESS-Network/nessnode b60e43cfca4e29c637c4b366e5fc53da2c49db74
+get node Jeff-Bouchard/NessNode b60e43cfca4e29c637c4b366e5fc53da2c49db74
 git -C "$W/node" apply "$HERE/nessnode.patch"
 for s in node files prng; do composer install -q --no-interaction --no-dev -d "$W/node/services/$s" & done; wait
 
