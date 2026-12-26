@@ -12,12 +12,9 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: one-line-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
   ubuntu:
+    if: ${{ !contains(github.event.head_commit.message, '[windows only]') }}
     strategy:
       fail-fast: false
       matrix:
@@ -36,6 +33,7 @@ jobs:
         with: { name: 'cast ${{ matrix.os }}', path: run.cast }
 
   debian:
+    if: ${{ !contains(github.event.head_commit.message, '[windows only]') }}
     strategy:
       fail-fast: false
       matrix:

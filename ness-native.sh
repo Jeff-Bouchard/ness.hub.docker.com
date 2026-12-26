@@ -135,8 +135,8 @@ install_emercoin() {
   rm -rf "$NESS_HOME/emercoin.new"; mkdir -p "$NESS_HOME/emercoin.new"
   case "$file" in
     *.tar.gz) tar xzf "$tmp/$file" -C "$NESS_HOME/emercoin.new" --strip-components=1 || { bad "could not unpack $file"; return 1; } ;;
-    *.zip)    need unzip "Git for Windows includes unzip"
-              unzip -q "$tmp/$file" -d "$NESS_HOME/emercoin.new" || { bad "could not unpack $file"; return 1; }
+    *.zip)    ness_py || { bad "Python 3.10+ not found"; return 1; }      # Git Bash has no unzip
+              "$NESS_PY" -I -m zipfile -e "$tmp/$file" "$NESS_HOME/emercoin.new" || { bad "could not unpack $file"; return 1; }
               local top; top="$(find "$NESS_HOME/emercoin.new" -mindepth 1 -maxdepth 1 -type d | head -1)"
               [ -d "$top/bin" ] && { mv "$top"/* "$NESS_HOME/emercoin.new/"; rmdir "$top"; } ;;
   esac
