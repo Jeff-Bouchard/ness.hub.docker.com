@@ -1,0 +1,6 @@
+# lists.txt: what the agent may reach. STAYS ON THIS MACHINE.
+# One value per line: list name, then the value. 1 to 8 values per list.
+# The chain only ever shows sealed entries made with your private salt.
+names      ness.cx
+endpoints  ness.cx:443
+records    worm:user:ness:ness

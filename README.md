@@ -92,7 +92,7 @@ If any factor fails, the node can still run whatever it wants, but higher-level 
 *   Components: [ness-suite](ness-suite/README.md), [pyuheprng-privatenesstools](pyuheprng-privatenesstools/README.md),
     [lbrtynet](lbrtynet/README.md), [i2p-yggdrasil](i2p-yggdrasil/README.md), [doom](doom/README.md),
     [skywire/testnet](skywire/testnet/README.md), [observationary](observationary/README.md),
-    [onboarding](onboarding/README.md), [ageless](ageless/README.md), [Skywire wallet change](upstream/skywire/README.md)
+    [onboarding](onboarding/README.md), [ageless](ageless/README.md), [agent capabilities](capabilities/README.md), [Skywire wallet change](upstream/skywire/README.md)
 
 ## Perception → Reality Concept
 

@@ -1,0 +1,173 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  benji-worm.template.xml: every WORM object of the closed capability set.
+
+  Edit this file, then:   ./benji-worm.sh build   and   ./benji-worm.sh publish
+
+  You write what is allowed. The build adds nonce, until (last block), sig and
+  the closed lists, checks everything, and writes the finished objects.
+
+  EVERYTHING HERE BECOMES PUBLIC AND STAYS FOREVER. So:
+    no names of people, no phone numbers, no places, no IP addresses.
+    Who an agent may talk to goes in lists.txt, which stays on your machine.
+    The chain only shows 8 sealed entries per list, used or not.
+
+  days = how long the signature and the record hold. Short is safer.
+-->
+<objects>
+
+  <!-- 1. THE STOP LIST. all="yes" stops every agent as soon as it is announced.
+          <agent id="..."/> inside stops one. No valid stop list means no agent
+          may do anything, so renew it before its days run out. -->
+  <object name="worm:stop:ness" days="90">
+    <stop all="no"/>
+  </object>
+
+  <!-- 2. THE ns74 FLEET. The closed list of nodes. Empty means: no node belongs.
+          One line per node:
+          <node url="https://node1.ns74.com" verify="its key pair" owner="its EMC address"/> -->
+  <object name="worm:fleet:ness:ns74" days="365">
+    <fleet name="ns74"/>
+  </object>
+
+  <!-- 3. THE KEYBED. 24 keys, C4 to B5. There is no twenty-fifth.
+          cost = coin hours per press. The ranges are the widest any grant may use. -->
+
+  <!-- C4: Layer 0 identity anchor -->
+  <object name="worm:key:ness:C4" days="3650">
+    <key note="C4" action="identity.show" cost="1"><pick name="who"/></key>
+  </object>
+
+  <!-- C#4: RC4OK entropy mixing -->
+  <object name="worm:key:ness:C#4" days="3650">
+    <key note="C#4" action="entropy.mix" cost="1"><uint name="bytes" min="16" max="4096"/></key>
+  </object>
+
+  <!-- D4: Layer 1 LBRTY radio -->
+  <object name="worm:key:ness:D4" days="3650">
+    <key note="D4" action="radio.link" cost="1"><pick name="peer"/></key>
+  </object>
+
+  <!-- D#4: TLSA / DANE endpoint check -->
+  <object name="worm:key:ness:D#4" days="3650">
+    <key note="D#4" action="tlsa.check" cost="1"><pick name="endpoint"/></key>
+  </object>
+
+  <!-- E4: Layer 2 SoftEther with WireGuard -->
+  <object name="worm:key:ness:E4" days="3650">
+    <key note="E4" action="vpn.link" cost="1"><pick name="peer"/></key>
+  </object>
+
+  <!-- F4: Layer 2.5 Skywire route -->
+  <object name="worm:key:ness:F4" days="3650">
+    <key note="F4" action="skywire.route" cost="1"><pick name="peer"/></key>
+  </object>
+
+  <!-- F#4: EmerSSH binding check. Checks only, opens no shell -->
+  <object name="worm:key:ness:F#4" days="3650">
+    <key note="F#4" action="emerssh.check" cost="1"><pick name="host"/></key>
+  </object>
+
+  <!-- G4: Layer 3 EmerDNS lookup -->
+  <object name="worm:key:ness:G4" days="3650">
+    <key note="G4" action="emerdns.resolve" cost="1"><pick name="name"/></key>
+  </object>
+
+  <!-- G#4: ENUMER alias lookup -->
+  <object name="worm:key:ness:G#4" days="3650">
+    <key note="G#4" action="enumer.lookup" cost="1"><pick name="alias"/></key>
+  </object>
+
+  <!-- A4: WORM trust chain record -->
+  <object name="worm:key:ness:A4" days="3650">
+    <key note="A4" action="worm.read" cost="1"><pick name="record"/></key>
+  </object>
+
+  <!-- A#4: EmerDPO: is the root record ours -->
+  <object name="worm:key:ness:A#4" days="3650">
+    <key note="A#4" action="dpo.check" cost="1"/>
+  </object>
+
+  <!-- B4: EmerSSL certificate binding check -->
+  <object name="worm:key:ness:B4" days="3650">
+    <key note="B4" action="emerssl.check" cost="1"><pick name="cert"/></key>
+  </object>
+
+  <!-- C5: UHEPRNG draw -->
+  <object name="worm:key:ness:C5" days="3650">
+    <key note="C5" action="uheprng.draw" cost="1"><uint name="bytes" min="16" max="4096"/></key>
+  </object>
+
+  <!-- C#5: Skywire route announcement. Visible to others -->
+  <object name="worm:key:ness:C#5" days="3650">
+    <key note="C#5" action="skywire.announce" cost="1"><pick name="route"/></key>
+  </object>
+
+  <!-- D5: PBAT token check. Never put anything about a body on chain -->
+  <object name="worm:key:ness:D5" days="3650">
+    <key note="D5" action="pbat.check" cost="1"><pick name="token"/></key>
+  </object>
+
+  <!-- D#5: RFC 9497 blind tokens -->
+  <object name="worm:key:ness:D#5" days="3650">
+    <key note="D#5" action="voprf.token" cost="1"><uint name="count" min="1" max="16"/></key>
+  </object>
+
+  <!-- E5: IPFS / emerMAGNET fetch -->
+  <object name="worm:key:ness:E5" days="3650">
+    <key note="E5" action="content.fetch" cost="1"><pick name="content"/></key>
+  </object>
+
+  <!-- F5: RandPay. Spends -->
+  <object name="worm:key:ness:F5" days="3650">
+    <key note="F5" action="randpay.pay" cost="1"><pick name="payee"/><uint name="hours" min="1" max="1000"/></key>
+  </object>
+
+  <!-- F#5: VRF reveal -->
+  <object name="worm:key:ness:F#5" days="3650">
+    <key note="F#5" action="vrf.reveal" cost="1"><uint name="round" min="0" max="9007199254740992"/></key>
+  </object>
+
+  <!-- G5: x402. Spends -->
+  <object name="worm:key:ness:G5" days="3650">
+    <key note="G5" action="x402.pay" cost="1"><pick name="endpoint"/><uint name="hours" min="1" max="1000"/></key>
+  </object>
+
+  <!-- G#5: Emercoin NVS: show only. Writing is not on the keybed -->
+  <object name="worm:key:ness:G#5" days="3650">
+    <key note="G#5" action="nvs.show" cost="1"><pick name="name"/></key>
+  </object>
+
+  <!-- A5: NCH Energy. Spends -->
+  <object name="worm:key:ness:A5" days="3650">
+    <key note="A5" action="nch.spend" cost="1"><uint name="hours" min="1" max="1000"/></key>
+  </object>
+
+  <!-- A#5: Skywire exit edge. Leaves the mesh -->
+  <object name="worm:key:ness:A#5" days="3650">
+    <key note="A#5" action="exit.use" cost="1"><pick name="edge"/></key>
+  </object>
+
+  <!-- B5: Persona Engine: number of the persona -->
+  <object name="worm:key:ness:B5" days="3650">
+    <key note="B5" action="persona.use" cost="1"><uint name="persona" min="0" max="7"/></key>
+  </object>
+
+  <!-- 4. ONE AGENT'S GRANT. Only the keys listed here exist for this agent.
+          budget = coin hours in all, uses = presses in all and per key.
+          from="names" takes the values of list "names" in lists.txt.
+          To let it pay, add for example:
+            <key note="F5" uses="20"><pick name="payee" from="payees"/><uint name="hours" min="1" max="10"/></key>
+          and put only that much in its wallet: the wallet is the last limit. -->
+  <object name="worm:cap:ness:{agent}" days="30">
+    <cap budget="500" uses="400">
+      <key note="A#4" uses="100"/>
+      <key note="G4" uses="100"><pick name="name" from="names"/></key>
+      <key note="D#4" uses="100"><pick name="endpoint" from="endpoints"/></key>
+      <key note="A4" uses="50"><pick name="record" from="records"/></key>
+      <key note="C5" uses="50"><uint name="bytes" min="16" max="64"/></key>
+      <key note="A5" uses="50"><uint name="hours" min="1" max="5"/></key>
+    </cap>
+  </object>
+
+</objects>
