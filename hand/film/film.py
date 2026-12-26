@@ -1,4 +1,4 @@
-"""Makes the film that shows and says how to install NESS: hand/film/install-<language>.mp4 and a still.
+"""Makes the film that shows and says how to install NESS: hand/film/install-<language>.mp4 and, for the README, .gif
 The black window's text comes from lib/hand.sh in a real terminal, the page is the real one (hand/hand.py,
 hand/page.html) fed with the steps of an install; the waits are cut. Offline voice, see hand/voice/make.py.
 Needs ffmpeg, playwright and pyte here, and the voice's own Python.
@@ -15,13 +15,6 @@ say = dict(l.split("=", 1) for l in (HERE / ("words." + LANG)).read_text("utf-8"
 page_words = dict(l.split("=", 1) for l in (HUB / "hand" / ("words." + LANG)).read_text("utf-8").splitlines() if "=" in l)
 LINE = re.search(r"curl -fsSL \S+/master/get\.sh \| bash", (HUB / "README.md").read_text("utf-8"))[0]
 FPS, SIZE = 25, (1280, 800)
-STILL = """import sys, base64, os
-from playwright.sync_api import sync_playwright
-with sync_playwright() as p:
-    b = p.chromium.launch(executable_path=os.environ.get("CHROMIUM") or None); g = b.new_page(viewport={"width": 960, "height": 600})
-    g.set_content('<body style="margin:0"><img style="width:960px" src="data:image/png;base64,%s"><svg style="position:absolute;left:400px;top:318px;width:160px" viewBox="0 0 100 100"><circle cx="50" cy="50" r="46" fill="#ffc933" stroke="#0d2747" stroke-width="5"/><path d="M38 28v44l36-22z" fill="#0d2747"/></svg>' % base64.b64encode(open(sys.argv[1], "rb").read()).decode())
-    g.screenshot(path=sys.argv[2]); b.close()
-"""
 
 # ── the voice ──
 (W / "say.py").write_text("""import sys, json, pathlib
@@ -171,7 +164,8 @@ flt = ";".join(mix) + ";" + "".join("[a%d]" % i for i in range(1, n)) + "amix=in
 out = HERE / ("install-%s.mp4" % LANG)
 subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "concat", "-safe", "0", "-i", str(W / "list"), *ins, "-filter_complex", flt, "-map", "0:v", "-map", "[out]", "-t", "%.2f" % clock,
                 "-r", str(FPS), "-c:v", "libx264", "-preset", "slow", "-tune", "stillimage", "-crf", "24", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "80k", "-ac", "1", "-movflags", "+faststart", "-map_metadata", "-1", str(out)], check=True)
-subprocess.run([sys.executable, "-c", STILL, str(W / "0000.png"), str(HERE / ("install-%s.png" % LANG))], check=True)
+# GitHub plays no film inside a README: a moving picture there, without sound, leads to it
+subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", str(out), "-vf", "fps=4,scale=800:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=64[p];[b][p]paletteuse=dither=none:diff_mode=rectangle", str(HERE / ("install-%s.gif" % LANG))], check=True)
 # subtitles, for players that show their own
 stamp = lambda s: "%02d:%02d:%06.3f" % (s // 3600, s % 3600 // 60, s % 60)
 (HERE / ("install-%s.vtt" % LANG)).write_text("WEBVTT\n" + "".join("\n%s --> %s\n%s\n" % (stamp(t), stamp(t + length[k] + .3), say[k]) for k, t in starts.items()), encoding="utf-8")

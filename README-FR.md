@@ -12,9 +12,9 @@ console : votre téléphone joint ce nœud de partout par Skywire, sans rien ins
 
 ### Installer : une ligne
 
-[![Regardez et écoutez : installer NESS](hand/film/install-fr.png)](hand/film/install-fr.mp4)
+[![Installer NESS, étape par étape](hand/film/install-fr.gif)](https://github.com/Jeff-Bouchard/ness.hub.docker.com/raw/master/hand/film/install-fr.mp4)
 
-**Regardez et écoutez** (une minute et demie, avec son et sous-titres) : [français](hand/film/install-fr.mp4), [English](hand/film/install-en.mp4)
+**Avec une voix qui vous le lit :** téléchargez le film et ouvrez-le, [en français](https://github.com/Jeff-Bouchard/ness.hub.docker.com/raw/master/hand/film/install-fr.mp4) ou [in English](https://github.com/Jeff-Bouchard/ness.hub.docker.com/raw/master/hand/film/install-en.mp4).
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Jeff-Bouchard/ness.hub.docker.com/master/get.sh | bash

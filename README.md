@@ -14,9 +14,9 @@ this node from anywhere over Skywire, nothing to install. See [doc/PI-IMAGE.md](
 
 ### Install: one line
 
-[![Watch and listen: how to install NESS](hand/film/install-en.png)](hand/film/install-en.mp4)
+[![How to install NESS, step by step](hand/film/install-en.gif)](https://github.com/Jeff-Bouchard/ness.hub.docker.com/raw/master/hand/film/install-en.mp4)
 
-**Watch and listen** (one minute, with sound and subtitles): [English](hand/film/install-en.mp4), [français](hand/film/install-fr.mp4)
+**With a voice that reads it to you:** download the film and open it, [in English](https://github.com/Jeff-Bouchard/ness.hub.docker.com/raw/master/hand/film/install-en.mp4) or [en français](https://github.com/Jeff-Bouchard/ness.hub.docker.com/raw/master/hand/film/install-fr.mp4).
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Jeff-Bouchard/ness.hub.docker.com/master/get.sh | bash
