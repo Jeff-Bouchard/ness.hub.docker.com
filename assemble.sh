@@ -49,7 +49,8 @@ in_hub() {   # python in the hub's own network, with no rights and no secret
       --entrypoint python nessnetwork/chain-gate -I - "$@" < "$HUB/lib/assemble.py"
   else MSYS2_ENV_CONV_EXCL=NESS_TOML EMERCOIN_PORT_RPC="$RPC" "$NESS_PY" -I - "$@" < "$HUB/lib/assemble.py"; fi
 }
-RPC=""; [ -n "$R" ] || RPC="$(bash "$HUB/ness-native.sh" rpc-port)"
+RPC=""; [ -n "$R" ] || RPC="$(bash "$HUB/ness-native.sh" rpc-port | tail -1 | tr -d '\r')"
+[ -n "$R" ] || case "$RPC" in ''|*[!0-9]*) echo "[ness] cannot tell Emercoin's port" >&2; exit 1 ;; esac
 export NESS_TOML; NESS_TOML="$(cat "$HUB/privateness/ness.toml")"
 OPEN=""
 prove() {   # proof, seconds to wait while it says "not yet" (0: as long as it takes)

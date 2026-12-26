@@ -112,6 +112,7 @@ ness_fix_files() {
                           -o -name vendor -o -name __pycache__ -o -name build \) -prune \
              -o -type f \( -name '*.sh' -o -name menu -o -name 'Dockerfile*' -o -name '*.py' -o ! -name '*.*' \) \
              -size -1024k -print0 2>/dev/null)
+  case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) nx=0 ;; esac         # Windows keeps no such mark: nothing to say
   [ "$nx" -gt 0 ] && _r_say "made $nx script(s) executable"
   [ "$ncr" -gt 0 ] && _r_say "stripped Windows line endings (CRLF) from $ncr file(s)"
   return 0
