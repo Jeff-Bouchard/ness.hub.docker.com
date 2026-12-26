@@ -30,6 +30,7 @@ while [ $((SECONDS - t0)) -lt $((min * 60)) ]; do
   rc=3; sleep 5
 done
 echo "after $((SECONDS - t0)) s: $said"
+sleep 60        # time enough for Skywire to fetch settings of its own
 conf | python3 -I "$HUB/hand/tests/mesh_rules.py" "$HUB/skywire/stun-emercoin.txt" || rc=1
 [ "$rc" = 0 ] && exit 0
 echo "-- settings"; conf | python3 -I -c '
