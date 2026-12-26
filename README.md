@@ -14,6 +14,10 @@ this node from anywhere over Skywire, nothing to install. See [doc/PI-IMAGE.md](
 
 ### Install: one line
 
+[![Watch and listen: how to install NESS](hand/film/install-en.png)](hand/film/install-en.mp4)
+
+**Watch and listen** (one minute, with sound and subtitles): [English](hand/film/install-en.mp4), [français](hand/film/install-fr.mp4)
+
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Jeff-Bouchard/ness.hub.docker.com/master/get.sh | bash
 ```
@@ -21,11 +25,15 @@ curl -fsSL https://raw.githubusercontent.com/Jeff-Bouchard/ness.hub.docker.com/m
 That is all. It asks for your password once, shows what it wants to set up and asks **one** question (Enter = yes, `?` = the technical list).
 Then a page opens with a piano: eight keys, one for each layer. A key turns yellow once its layer is proven, and
 the last one brings the button **Open NESS**. If something is not as it should be, it stops there, says so, and gives
-the one line that repairs. English or French, after your computer's language.
+the one line that repairs. English or French, after your computer's language. Press **Read aloud** and the page speaks.
 
 The page only shows how far it is. It takes no orders, never asks for a password, loads nothing from outside and is
 there for this computer alone. Without a desktop (a Pi over SSH) the terminal says the same, with a QR code at the end.
 The first time takes hours, because your own Emercoin node reads the whole chain before anything is built on it.
+
+**Windows:** install [Git for Windows](https://git-scm.com/download/win) and paste the line into Git Bash. Without Docker,
+Emercoin, the entropy suite and the NESS Suite run; the radio, the mesh, DNS, the SSH gateway and your own NESS node need Docker, and the
+page says so. If Python is missing, it offers to install it.
 
 It clones the hub (master) into `~/ness.hub.docker.com` and runs `./deploy-ness.sh --hand`: Docker or Podman if one
 runs, otherwise native. In a hurry, without waiting for the proofs: the same line with `| bash -s -- --all`.

@@ -18,7 +18,7 @@ def sentences(lang):
 
 
 def stamp(lang):
-    return {k: hashlib.sha256((VOICE[lang][0] + v).encode()).hexdigest()[:16] for k, v in sentences(lang)}
+    return {k: hashlib.sha256(("2" + VOICE[lang][0] + v).encode()).hexdigest()[:16] for k, v in sentences(lang)}
 
 
 if "--check" in sys.argv:
@@ -31,7 +31,8 @@ M = pathlib.Path(sys.argv[1]); K = Kokoro(str(M / "kokoro-v1.0.onnx"), str(M / "
 
 
 def speak(lang, text, out, speed=0.95):
-    a, r = K.create(text, voice=VOICE[lang][0], speed=speed, lang=VOICE[lang][1])
+    sounds = re.sub(r"\([a-z-]+\)", "", K.tokenizer.phonemize(text.replace("Git ", "Guite ") if lang == "fr" else text, VOICE[lang][1]))     # "(en)", "(fr)": marks around foreign words, not to be said
+    a, r = K.create(sounds, voice=VOICE[lang][0], speed=speed, lang=VOICE[lang][1], is_phonemes=True)
     with tempfile.NamedTemporaryFile(suffix=".wav") as w:
         soundfile.write(w.name, a, r)
         subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", w.name, "-af", "loudnorm=I=-18:TP=-2", "-ar", "24000", "-ac", "1", "-b:a", "40k",

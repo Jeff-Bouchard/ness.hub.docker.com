@@ -5,6 +5,10 @@
 - The one-line install now goes layer by layer, in plain words, English or French: one password, one question, and a page
   with a piano whose keys turn yellow as each layer is proven (`hand/`, `lib/hand.sh`, `./deploy-ness.sh --hand`). The page
   only shows; port 46605, this machine only, gone ten minutes after the end. `| bash -s -- --all` installs as before.
+- See and hear it: `hand/film/` (English, French), and **Read aloud** on the page. The voice was made offline and is in the hub:
+  no text leaves the computer. Silent until asked.
+- Windows with Git Bash and no Docker: the install now runs to the end and says what has no Windows version. Finds a Python that
+  runs, or offers one. The line itself is tested on real machines (`.github/workflows/one-line.yml`, `hand/tests/real_run.py`).
 - `./assemble.sh`: starts the hub from layer 0 to 7, proves each layer before the next and compares each container's rights
   with a short list. `--check` only looks.
 - `chain-gate/`: Emercoin's login is in one place. Everything above reads public chain data through the gate; only the

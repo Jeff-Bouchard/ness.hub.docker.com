@@ -23,8 +23,9 @@ the node's cookie, or with `rpcuser`/`rpcpassword` read from that `emercoin.conf
 call. Installed this way all parts run as your own user, so a program that is broken into could still read your
 files. The containers keep them apart, this does not.
 
-**Windows:** there is no `/dev/random` to feed; the feeder still runs its seed-bound cycles and its
-status says the sink is unavailable. macOS: Emercoin publishes no 0.8.6 binary — reported as not found.
+**Windows:** the system takes no seed from outside, so there is nothing to feed. The feeder still makes and checks a
+seed every ten seconds, and the console says that it goes nowhere. LBRTYnet, Skywire, DNS, the SSH gateway and the NESS node
+have no Windows version here: they run in Docker. macOS: Emercoin publishes no 0.8.6 binary — reported as not found.
 
 ## The rest of the floor, natively (their own installers)
 - **Skywire** — Skycoin's packages/installer: https://github.com/skycoin/skywire (`skywire-visor`).

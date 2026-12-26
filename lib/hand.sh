@@ -96,4 +96,5 @@ hand_page() {   # a desktop gets the page; over SSH the terminal says the same
     fi
   fi
   hand_tell "  $(hand_word keep)"
+  ! ness_windows || hand_tell "  $(hand_word wall)"
 }

@@ -12,6 +12,10 @@ console : votre téléphone joint ce nœud de partout par Skywire, sans rien ins
 
 ### Installer : une ligne
 
+[![Regardez et écoutez : installer NESS](hand/film/install-fr.png)](hand/film/install-fr.mp4)
+
+**Regardez et écoutez** (une minute et demie, avec son et sous-titres) : [français](hand/film/install-fr.mp4), [English](hand/film/install-en.mp4)
+
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Jeff-Bouchard/ness.hub.docker.com/master/get.sh | bash
 ```
@@ -19,11 +23,15 @@ curl -fsSL https://raw.githubusercontent.com/Jeff-Bouchard/ness.hub.docker.com/m
 C'est tout. Elle demande votre mot de passe une fois, montre ce qu'elle veut installer et pose **une** question
 (Entrée = oui, `?` = la liste technique). Ensuite une page s'ouvre avec un piano : huit touches, une par couche. Une touche devient jaune quand
 sa couche est prouvée, et la dernière apporte le bouton **Ouvrir NESS**. Si quelque chose n'est pas comme il faut,
-tout s'arrête là, la page le dit et donne la ligne qui répare. En français ou en anglais, selon votre ordinateur.
+tout s'arrête là, la page le dit et donne la ligne qui répare. En français ou en anglais, selon votre ordinateur. Appuyez sur **Lire à voix haute** et la page parle.
 
 La page montre seulement l'avancement. Elle ne reçoit aucun ordre, ne demande jamais de mot de passe, ne charge rien de
 l'extérieur et n'existe que pour cet ordinateur. Sans bureau (un Pi par SSH), le terminal dit la même chose, avec un code
 QR à la fin. La première fois prend des heures : votre propre nœud Emercoin lit toute la chaîne avant qu'on bâtisse dessus.
+
+**Windows :** installez [Git for Windows](https://git-scm.com/download/win) et collez la ligne dans Git Bash. Sans Docker,
+Emercoin, la suite d'entropie et la NESS Suite marchent ; la radio, le réseau maillé, le DNS, la passerelle SSH et votre propre nœud NESS demandent
+Docker, et la page le dit. Si Python manque, elle propose de l'installer.
 
 Elle clone le hub (master) dans `~/ness.hub.docker.com` et lance `./deploy-ness.sh --hand` : Docker ou Podman s'il
 tourne, sinon en natif. Pressé, sans attendre les preuves : la même ligne avec `| bash -s -- --all`.

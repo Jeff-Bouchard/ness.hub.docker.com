@@ -1,0 +1,34 @@
+WEBVTT
+
+00:00:00.000 --> 00:00:05.796
+Ceci installe NESS sur votre ordinateur. Vous collez une ligne, et vous répondez à une question.
+
+00:00:06.046 --> 00:00:14.410
+D'abord, ouvrez la fenêtre noire. Sous Windows, elle s'appelle Git Bash. Sous Linux et sur un Raspberry Pi, elle s'appelle Terminal.
+
+00:00:14.660 --> 00:00:21.728
+Copiez cette ligne. Dans la fenêtre noire, cliquez avec le bouton droit, et choisissez Coller. Puis appuyez sur Entrée.
+
+00:00:21.978 --> 00:00:29.094
+Si elle demande votre mot de passe, tapez celui de votre session. Rien ne s'affiche pendant que vous tapez. C'est normal.
+
+00:00:29.844 --> 00:00:33.960
+Elle montre ce qu'elle veut installer. Appuyez sur Entrée pour dire oui.
+
+00:00:34.310 --> 00:00:40.802
+Une page avec un piano s'ouvre. Chaque touche est une couche de NESS. Une touche devient jaune une fois vérifiée.
+
+00:00:41.052 --> 00:00:48.672
+Appuyez sur Lire à voix haute, et la page vous parle. Elle ne demande jamais de mot de passe. Seule la fenêtre noire peut le faire.
+
+00:00:48.922 --> 00:00:56.686
+La première fois prend des heures, car votre ordinateur lit lui-même tout le registre public. Laissez la fenêtre noire ouverte.
+
+00:00:56.936 --> 00:01:01.988
+Si l'ordinateur s'éteint, collez la même ligne à nouveau. Elle reprend là où elle en était.
+
+00:01:02.238 --> 00:01:07.002
+À la fin, le bouton Ouvrir NESS apparaît. Appuyez dessus. Votre NESS est prêt.
+
+00:01:07.602 --> 00:01:18.342
+Si une touche devient rouge, l'installation s'est arrêtée pour vous protéger. Copiez la ligne de la page, collez-la dans la fenêtre noire, et appuyez sur Entrée. Elle répare, et continue.

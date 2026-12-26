@@ -22,6 +22,7 @@ ask.no=All right. Nothing was changed.
 page=A page with a piano opens in your browser. Watch it light up.
 page.again=Closed the page? It is here:
 keep=Leave this window open.
+wall=If Windows asks whether a program may use the network, you can say no. NESS works either way.
 already=NESS is already being set up in another window.
 setup.now=Getting your computer ready
 setup.do=You have nothing to do. This can take a while the first time.

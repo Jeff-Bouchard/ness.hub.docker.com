@@ -1,0 +1,34 @@
+WEBVTT
+
+00:00:00.000 --> 00:00:05.004
+This puts NESS on your computer. You paste one line, and you answer one question.
+
+00:00:05.254 --> 00:00:13.042
+First, open the black window. On Windows it is called Git Bash. On Linux and on a Raspberry Pi it is called Terminal.
+
+00:00:13.292 --> 00:00:19.376
+Copy this line. In the black window, click the right button, and choose Paste. Then press Enter.
+
+00:00:19.626 --> 00:00:26.070
+If it asks for your password, type the one you log in with. Nothing shows while you type. That is normal.
+
+00:00:26.820 --> 00:00:30.504
+It lists what it wants to set up. Press Enter to say yes.
+
+00:00:30.854 --> 00:00:38.066
+Now a page with a piano opens. Each key is one layer of NESS. A key turns yellow once it was checked.
+
+00:00:38.316 --> 00:00:45.240
+Press Read aloud, and the page speaks to you. It never asks for a password. Only the black window may do that.
+
+00:00:45.490 --> 00:00:52.942
+The first time takes hours, because your computer reads the whole public record itself. Leave the black window open.
+
+00:00:53.192 --> 00:00:58.124
+If the computer goes off, paste the same line again. It goes on where it was.
+
+00:00:58.374 --> 00:01:02.946
+At the end, the button Open NESS appears. Press it. Your NESS is ready.
+
+00:01:03.546 --> 00:01:13.110
+If a key turns red, it stopped to keep you safe. Copy the line on the page, paste it in the black window, and press Enter. It repairs, and goes on.
