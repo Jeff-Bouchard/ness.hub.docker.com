@@ -1,8 +1,8 @@
 #!/bin/bash
 #
 # ============================================================================
-# https://explorer.emercoin.com/nvs/ness/ageless-linux
-# Modified by Privateness.Network (https://explorer.emercoin.com/dpo/PrivateNESS.Network)
+# https://explorer.emercoin.com/names?prefix=ness:ageless-linux
+# Modified by Privateness.Network (https://explorer.emercoin.com/names?prefix=dpo:PrivateNESS.Network)
 # to fit EmerNVS record limit of 20KB (this) 
 # All credits remains to original authors at Ageless Linux
 # Logic and Legalities are identical to original file
