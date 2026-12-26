@@ -290,7 +290,7 @@ suite_env() {
   # Skywire tab wallets: this box's NESS node over the mesh, read + inject only (nessnode.py);
   # NESS_WALLET_MESH in .env: paired (default), open or off
   export NESS_WALLET_MESH_PORT PRIVATENESS_PORT_RPC
-  NESS_WALLET_MESH="${NESS_WALLET_MESH:-$(grep -E '^NESS_WALLET_MESH=' "$HUB/.env" 2>/dev/null | tail -1 | cut -d= -f2- | tr -d "\"' \r")}"
+  NESS_WALLET_MESH="${NESS_WALLET_MESH:-$(grep -E '^NESS_WALLET_MESH=' "$HUB/.env" 2>/dev/null | tail -1 | cut -d= -f2- | tr -d "\"' \r" || true)}"
   export NESS_WALLET_MESH="${NESS_WALLET_MESH:-paired}"
   export CONSOLE_TRUST_LAN CONSOLE_LAN_HOSTS
   export SMTP_FALLBACK_PORT="$SUITE_SMTP_PORT"
@@ -410,8 +410,8 @@ case "${1:-}" in
   start)   cmd_start ;;
   stop)    cmd_stop ;;
   status)  cmd_status ;;
-  start-floor) start_floor ;;     # these two for ./assemble.sh, which proves what lies between
-  start-suite) start_suite ;;
+  start-floor) start_floor || exit 1 ;;     # these two for ./assemble.sh, which proves what lies between
+  start-suite) start_suite || exit 1 ;;
   rpc-port) echo "$RPC_PORT" ;;
   # up: start whatever installed fine even if something else did not (Emercoin first, always)
   up)      rc=0; cmd_install || rc=1; cmd_start || rc=1; exit $rc ;;
