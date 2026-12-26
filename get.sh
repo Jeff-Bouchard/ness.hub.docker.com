@@ -6,6 +6,8 @@
 # It installs git if missing, clones the hub's master branch into ~/ness.hub.docker.com (or reuses
 # that clone), then runs ./deploy-ness.sh, which does the rest: update, fix this machine (one
 # question, Enter = all), deploy, test, print the console address. Run it again any time: same thing.
+# A person at the keyboard gets it in plain words, with a page that shows each layer being proven.
+# The bare run without that:  ... | bash -s -- --all
 # Options go after "bash -s --", e.g.  ... | bash -s -- --yes      (fix everything without asking)
 # Another folder:  ... | NESS_HUB_DIR=/opt/ness bash
 # Another branch:  ... | NESS_HUB_BRANCH=<branch> bash      (remembered in .env until master has it all)
@@ -47,6 +49,8 @@ main() {
   fi
 
   # under "curl | bash" this script's stdin is the download: give deploy-ness.sh the keyboard back
+  # nothing asked for: the friendly way, one question and a page that shows how far it is
+  [ $# -gt 0 ] || ! grep -q -- '--hand)' "$dir/deploy-ness.sh" || set -- --hand
   if { : </dev/tty; } 2>/dev/null; then exec bash "$dir/deploy-ness.sh" "$@" </dev/tty
   else exec bash "$dir/deploy-ness.sh" "$@"; fi
 }

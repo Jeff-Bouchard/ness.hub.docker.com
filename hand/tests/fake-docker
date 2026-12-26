@@ -1,0 +1,25 @@
+#!/usr/bin/env python3
+"""Stands in for docker, so the whole install can run in a minute without starting anything."""
+import json, os, sys, time
+a, T = sys.argv[1:], os.environ["FAKE_DIR"]
+CAPS = {"emercoin-core": "DAC_OVERRIDE", "lbrtynet": "NET_ADMIN", "skywire": "DAC_OVERRIDE", "ssh-gateway": "SETUID SETGID SYS_CHROOT"}
+if a[0] == "inspect" and "-f" in a:
+    print("running|healthy") if "Labels" not in a[2] else sys.exit(1)
+elif a[0] == "inspect":
+    print(json.dumps([{"Name": "/" + n, "HostConfig": {"Privileged": False, "CapAdd": CAPS.get(n, "").split(), "CapDrop": ["ALL"],
+          "SecurityOpt": ["no-new-privileges:true"], "NetworkMode": "x"}, "Mounts": [], "Config": {"Env": []}} for n in a[1:]]))
+elif a[0] == "run":
+    what = a[-1]
+    time.sleep(float(os.environ.get("FAKE_SLEEP", ".4")))
+    if what == "chain":
+        n = int(open(T + "/n").read() or 0) if os.path.exists(T + "/n") else 0
+        open(T + "/n", "w").write(str(n + 1))
+        if n < 3:
+            print("Emercoin reads the chain: block %d of 900000" % (n * 300000 + 90000)); sys.exit(3)
+    if what == os.environ.get("FAKE_BAD"):
+        print("the record names <b>another</b> coin"); sys.exit(1)
+    if what == "panel":
+        print("Skywire has not joined its network yet"); sys.exit(3)
+    print(what + " is as it should be")
+elif a[0] == "exec" and "/usr/sbin/sshd" in " ".join(a):
+    print("permitrootlogin no\npasswordauthentication no\nkbdinteractiveauthentication no\nallowusers ness\nallowtcpforwarding no\nauthorizedkeyscommand /usr/sbin/emcssh %u")

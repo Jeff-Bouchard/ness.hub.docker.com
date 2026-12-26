@@ -38,6 +38,9 @@ NESS_RELAY_PORT=46670
 NESS_LINK_PORT=46671
 "
 
+# The page that shows the install (hand/). On this machine only, and only while installing.
+export HAND_PORT="${HAND_PORT:-46605}"
+
 # Stock ports of everything the hub runs or used to run. Any of these in .env is refused.
 NESS_STOCK_PORTS=" 22 25 53 80 443 666 1053 2222 2342 2525 3000 3435 4444 5000 5550 5555 5556 6006 6660 6661 6662 6668 7657 8000 8001 8002 8010 8025 8053 8080 8083 8775 8787 8888 9001 9002 "
 

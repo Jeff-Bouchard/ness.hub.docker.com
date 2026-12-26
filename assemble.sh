@@ -19,6 +19,7 @@ HUB="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; cd "$HUB"
 START=1
 case "${1:-}" in "") ;; --check) START=0 ;; *) sed -n '2,/^set /p' "$0" | sed '$d; s/^# \{0,1\}//'; exit 2 ;; esac
 . "$HUB/lib/ports.sh"; ness_ports_load "$HUB" || exit 1
+. "$HUB/lib/hand.sh"; [ "$START" = 1 ] || NESS_HAND=""
 P="${ASSEMBLE_PREFIX:-}"      # container name prefix, for the cut test
 
 R="${ENGINE:-}"
@@ -28,11 +29,12 @@ elif docker info >/dev/null 2>&1; then R=docker; elif sudo -n docker info >/dev/
 [ "${ASSEMBLE_NATIVE:-0}" = 1 ] && R=""
 if [ -n "$R" ]; then . "$HUB/lib/secrets.sh"; ness_secrets_load "$HUB" || exit 1; fi
 
-ok()   { printf '     \033[32mproven\033[0m      %s\n' "$*"; }
-note() { printf '     \033[33mnot here\033[0m    %s\n' "$*"; }
-stop() { printf '     \033[31mnot proven\033[0m  %s\n' "$*"; printf '\n[ness] Stopped at layer %s. Nothing above it was started.\n' "$L"; exit 1; }
+ok()   { printf '     \033[32mproven\033[0m      %s\n' "$*"; hand "$L" proof "$*"; }
+note() { printf '     \033[33mnot here\033[0m    %s\n' "$*"; IS=skip; }
+stop() { printf '     \033[31mnot proven\033[0m  %s\n' "$*"; printf '\n[ness] Stopped at layer %s. Nothing above it was started.\n' "$L"; hand "$L" stop "$*"; exit 1; }
 [ "$START" = 1 ] || stop() { printf '     \033[31mnot proven\033[0m  %s\n' "$*"; printf '\n[ness] Proven up to here. Layer %s is not.\n' "$L"; exit 1; }
-layer() { L="$1"; printf '\n \033[1m%-4s %s\033[0m\n' "$1" "$2"; }
+L=""; IS=ok
+layer() { [ -z "$L" ] || hand "$L" "$IS"; L="${1:-}"; IS=ok; [ -n "$L" ] || return 0; hand "$L" now; printf '\n \033[1m%-4s %s\033[0m\n' "$1" "$2"; }
 
 up() {   # services of this layer
   [ -n "$R" ] && [ "$START" = 1 ] || return 0
@@ -59,7 +61,7 @@ prove() {   # proof, seconds to wait while it says "not yet" (0: as long as it t
     if [ "$START" = 0 ] && [ "${2:-60}" = 0 ]; then stop "$out"; fi
     if [ "${3:-}" = optional ] && { [ "$START" = 0 ] || [ "$SECONDS" -ge "$end" ]; }; then note "$out. Nothing above stands on it"; OPEN="$OPEN layer $L,"; return 0; fi
     [ "${2:-60}" = 0 ] || [ "$SECONDS" -lt "$end" ] || stop "$out"
-    if [ "${2:-60}" = 0 ]; then [ "$out" = "$said" ] || printf '     waiting     %s\n' "$out"; said="$out"; sleep 30; else sleep 3; fi
+    if [ "${2:-60}" = 0 ]; then [ "$out" = "$said" ] || printf '     waiting     %s\n' "$out"; [ "$out" = "$said" ] || hand "$L" wait "$out"; said="$out"; sleep 30; else sleep 3; fi
   done
 }
 # what a container may hold: capabilities, networks and volumes. Anything beyond is a stop.
@@ -180,4 +182,5 @@ else
   prove node 120; prove suite 60
 fi
 ok "files: sealed here, never sent in clear (./files.sh)"
+layer
 printf '\n[ness] Every layer stands on the one beneath it%s. Console: %s\n' "${OPEN:+, except${OPEN%,} (above)}" "$(ness_suite_url)"

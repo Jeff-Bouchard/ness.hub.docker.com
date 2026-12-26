@@ -2,6 +2,9 @@
 
 ## 2026-12-26 — layer by layer
 
+- The one-line install now goes layer by layer, in plain words, English or French: one password, one question, and a page
+  with a piano whose keys turn yellow as each layer is proven (`hand/`, `lib/hand.sh`, `./deploy-ness.sh --hand`). The page
+  only shows; port 46605, this machine only, gone ten minutes after the end. `| bash -s -- --all` installs as before.
 - `./assemble.sh`: starts the hub from layer 0 to 7, proves each layer before the next and compares each container's rights
   with a short list. `--check` only looks.
 - `chain-gate/`: Emercoin's login is in one place. Everything above reads public chain data through the gate; only the

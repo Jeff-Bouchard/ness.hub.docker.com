@@ -16,10 +16,17 @@ console : votre téléphone joint ce nœud de partout par Skywire, sans rien ins
 curl -fsSL https://raw.githubusercontent.com/Jeff-Bouchard/ness.hub.docker.com/master/get.sh | bash
 ```
 
-C'est tout. Elle clone le hub (master) dans `~/ness.hub.docker.com` et lance `./deploy-ness.sh`, qui se met
-à jour, vérifie la machine et pose **une** question (Entrée = tout réparer), déploie (Docker ou Podman s'il
-tourne, sinon en natif : sans conteneurs, sans root), teste ce qui tourne et finit par l'adresse de la
-console. Sur un Pi sans écran, l'adresse vient avec un code QR : scannez-le avec votre téléphone.
+C'est tout. Elle demande votre mot de passe une fois, montre ce qu'elle veut installer et pose **une** question
+(Entrée = oui). Ensuite une page s'ouvre avec un piano : huit touches, une par couche. Une touche devient jaune quand
+sa couche est prouvée, et la dernière apporte le bouton **Ouvrir NESS**. Si quelque chose n'est pas comme il faut,
+tout s'arrête là, la page le dit et donne la ligne qui répare. En français ou en anglais, selon votre ordinateur.
+
+La page montre seulement l'avancement. Elle ne reçoit aucun ordre, ne demande jamais de mot de passe, ne charge rien de
+l'extérieur et n'existe que pour cet ordinateur. Sans bureau (un Pi par SSH), le terminal dit la même chose, avec un code
+QR à la fin. La première fois prend des heures : votre propre nœud Emercoin lit toute la chaîne avant qu'on bâtisse dessus.
+
+Elle clone le hub (master) dans `~/ness.hub.docker.com` et lance `./deploy-ness.sh --hand` : Docker ou Podman s'il
+tourne, sinon en natif. Pressé, sans attendre les preuves : la même ligne avec `| bash -s -- --all`.
 
 Hub décompressé à la main (sous Windows, ou avec un outil qui perd les permissions Unix) ? Lancez-le
 une fois avec `bash deploy-ness.sh` : il rend chaque script exécutable de nouveau, puis fait le reste.

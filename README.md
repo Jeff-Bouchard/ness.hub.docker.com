@@ -18,10 +18,17 @@ this node from anywhere over Skywire, nothing to install. See [doc/PI-IMAGE.md](
 curl -fsSL https://raw.githubusercontent.com/Jeff-Bouchard/ness.hub.docker.com/master/get.sh | bash
 ```
 
-That is all. It clones the hub (master) into `~/ness.hub.docker.com` and runs `./deploy-ness.sh`, which
-updates itself, checks the machine and asks **one** question (Enter = fix everything), deploys (Docker or
-Podman if one runs, otherwise native: no containers, no root), tests what runs, and ends with the console
-address. On a headless Pi that address comes with a QR code: scan it with your phone.
+That is all. It asks for your password once, shows what it wants to set up and asks **one** question (Enter = yes).
+Then a page opens with a piano: eight keys, one for each layer. A key turns yellow once its layer is proven, and
+the last one brings the button **Open NESS**. If something is not as it should be, it stops there, says so, and gives
+the one line that repairs. English or French, after your computer's language.
+
+The page only shows how far it is. It takes no orders, never asks for a password, loads nothing from outside and is
+there for this computer alone. Without a desktop (a Pi over SSH) the terminal says the same, with a QR code at the end.
+The first time takes hours, because your own Emercoin node reads the whole chain before anything is built on it.
+
+It clones the hub (master) into `~/ness.hub.docker.com` and runs `./deploy-ness.sh --hand`: Docker or Podman if one
+runs, otherwise native. In a hurry, without waiting for the proofs: the same line with `| bash -s -- --all`.
 
 Unzipped the hub by hand (on Windows, or with a tool that drops Unix permissions)? Start it once with
 `bash deploy-ness.sh`: it makes every script executable again, then does the rest.

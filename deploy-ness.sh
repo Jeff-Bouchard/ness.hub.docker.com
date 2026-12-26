@@ -14,6 +14,8 @@
 #   --yes                       fix everything without asking     --no-update   do not pull from GitHub
 #   --fix-only                  steps 1-2 only: update and fix this machine, deploy nothing
 #   --native / --docker         force native / containers (--docker with no Docker: installs it)
+#   --hand                      what the one-line install runs: layer by layer, in plain words, with a page
+#                               that shows how far it is. One question, one password, nothing else
 #   --assemble                  layer by layer: prove each one before the next starts (./assemble.sh)
 #   --lan / --loopback          console on the LAN / on this machine only (remembered in .env)
 #   (--doctor is still accepted: it is what every run does now)
@@ -26,7 +28,7 @@ set -uo pipefail
 HUB="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$HUB"
 
-MODE=auto BIND="" DOCTOR_YES=0 UPDATE=1 FIXONLY=0 ASSEMBLE=0
+MODE=auto BIND="" DOCTOR_YES=0 UPDATE=1 FIXONLY=0 ASSEMBLE=0 HAND=0
 for a in "$@"; do
   case "$a" in
     --lan) BIND=lan ;;
@@ -37,8 +39,9 @@ for a in "$@"; do
     --no-update) UPDATE=0 ;;
     --fix-only) FIXONLY=1 ;;
     --assemble) ASSEMBLE=1 ;;
-    -h|--help) sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
-    *) echo "usage: $0 [--yes] [--no-update] [--fix-only] [--assemble] [--native | --docker] [--lan | --loopback]"; exit 2 ;;
+    --hand) HAND=1 ;;
+    -h|--help) sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) echo "usage: $0 [--yes] [--no-update] [--fix-only] [--assemble] [--hand] [--native | --docker] [--lan | --loopback]"; exit 2 ;;
   esac
 done
 
@@ -51,6 +54,11 @@ step() { printf '\n\033[1;35m[%s/5]\033[0m \033[1m%s\033[0m\n' "$1" "$2"; }
 # The last screen: where the console is. On the LAN, a QR code to open it from your phone.
 finale() {
   local url; url="$(ness_suite_url)"
+  if [ "$HAND" = 1 ]; then
+    hand all done "$url"
+    [ "${SUITE_BIND:-loopback}" = loopback ] || ! command -v qrencode >/dev/null 2>&1 || qrencode -t ANSIUTF8 -m 2 "$url" > /dev/tty
+    return
+  fi
   step 5 "NESS is up"
   printf '\n  \033[1;32mConsole:\033[0m  \033[1m%s\033[0m\n' "$url"
   if [ "${SUITE_BIND:-loopback}" != loopback ]; then
@@ -74,6 +82,18 @@ finale() {
 . "$HUB/lib/repair.sh" || die "lib/repair.sh missing — is this the whole hub?"
 . "$HUB/lib/secrets.sh" || die "lib/secrets.sh missing — is this the whole hub?"
 . "$HUB/lib/doctor.sh" || die "lib/doctor.sh missing — is this the whole hub?"
+. "$HUB/lib/hand.sh" || die "lib/hand.sh missing — is this the whole hub?"
+
+# --hand talks to a person: without one it is a plain run
+if [ "$HAND" = 1 ] && ! { : </dev/tty; } 2>/dev/null; then HAND=0; fi
+if [ "$HAND" = 1 ]; then
+  ASSEMBLE=1
+  if [ -z "${NESS_HAND:-}" ] && kill -0 "$(cat "$HUB/.ness-deploy.lock/pid" 2>/dev/null || echo x)" 2>/dev/null; then hand_tell "  $(hand_word already)"; exit 1; fi
+  hand_hello || die "cannot write in ${NESS_HOME:-$HOME/.ness}"
+  trap hand_over EXIT
+  hand_password || exit 1
+  exec >> "$NESS_HAND/log" 2>&1
+fi
 
 if [ "$UPDATE" = 1 ] && [ -z "${NESS_HUB_UPDATED:-}" ]; then
   step 1 "updating the hub from GitHub"
@@ -81,6 +101,7 @@ if [ "$UPDATE" = 1 ] && [ -z "${NESS_HUB_UPDATED:-}" ]; then
   if [ $? = 10 ]; then ness_fix_files "$HUB"; export NESS_HUB_UPDATED=1; exec bash "$HUB/deploy-ness.sh" "$@"; fi
 fi
 ness_lock "$HUB" || exit 1
+[ "$HAND" = 0 ] || trap 'hand_over; rm -rf "$HUB/.ness-deploy.lock"' EXIT
 ness_fix_files "$HUB"
 [ -n "$BIND" ] && ness_env_set "$HUB" SUITE_BIND "$BIND"
 ness_bind_auto "$HUB"
@@ -177,6 +198,10 @@ containers() {
 ness_ports_load "$HUB" >/dev/null 2>&1 || true
 step 2 "checking this machine"
 doctor_scan
+if [ "$HAND" = 1 ]; then
+  hand_ask ${DOC_DESC[@]+"${DOC_DESC[@]}"} || exit 1
+  DOCTOR_YES=1; hand_page; hand setup now
+fi
 doctor_fix
 ness_fix_files "$HUB"
 if [ "$FIXONLY" = 1 ]; then ok "machine checked (--fix-only: nothing deployed)"; exit 0; fi
