@@ -10,11 +10,12 @@ ck "and it would not without our care" no "$([ "$(command docker version -f /usr
 R=docker; ck "also the way assemble.sh calls it" /app/x "$(COMPOSE_PROFILES=full $R version -f /app/x | head -1 | tr -d '\r')"
 
 git clone -q -c core.autocrlf=true "$HUB" "$T/hub" 2>/dev/null
+printf 'mine\r\n' >> "$T/hub/README.md"
 crlf() { git -C "$T/hub" ls-files --eol | grep -c "^i/lf *w/crlf"; }
 ck "a clone by Git for Windows has Windows line ends" yes "$([ "$(crlf)" -gt 0 ] && echo yes || echo no)"
 ness_fix_files "$T/hub" > /dev/null
 ck "after the repair none are left" 0 "$(crlf)"
-ck "and nothing counts as edited" "" "$(git -C "$T/hub" -c core.fileMode=false status --porcelain --untracked-files=no)"
+ck "and only what I edited counts as edited" " M README.md" "$(git -C "$T/hub" -c core.fileMode=false status --porcelain --untracked-files=no)"
 
 ck "sudo is never used here" 1 "$(ness_sudo true; echo $?)"
 W="$(command -v winget || true)"

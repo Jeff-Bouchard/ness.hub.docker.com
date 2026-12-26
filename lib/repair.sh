@@ -99,6 +99,8 @@ ness_fix_files() {
       while IFS= read -r f; do sed -i 's/\r$//' "$hub/$f" 2>/dev/null && ncr=$((ncr + 1))
       done < <(git -C "$hub" ls-files --eol | awk -F'\t' '$1 ~ /^i\/lf/ && $1 ~ /w\/(crlf|mixed)/ { print $2 }')
       git -C "$hub" config core.autocrlf false
+      # git goes by the old sizes and would call every one of them edited: let it look again (your own edits stay)
+      [ "$ncr" = 0 ] || { rm -f "$hub/.git/index"; git -C "$hub" reset -q; }
     fi ;;
   esac
   while IFS= read -r -d '' f; do
