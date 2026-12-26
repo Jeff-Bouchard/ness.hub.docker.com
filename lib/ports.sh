@@ -49,6 +49,10 @@ ness_py() {
 }
 ness_py || true
 ness_windows() { case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) return 0 ;; esac; return 1; }
+if ness_windows; then    # Git Bash turns /usr/... into C:/Program Files/Git/usr/...; what Docker is told is about the inside of a container
+  docker() { MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' MSYS2_ENV_CONV_EXCL=NESS_TOML command docker "$@"; }
+  podman() { MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' MSYS2_ENV_CONV_EXCL=NESS_TOML command podman "$@"; }
+fi
 
 # The page that shows the install (hand/). On this machine only, and only while installing.
 export HAND_PORT="${HAND_PORT:-46605}"

@@ -32,14 +32,15 @@ R=docker; docker info >/dev/null 2>&1 || R=podman
 $R inspect lbrtynet >/dev/null 2>&1 || { echo "[files] the hub does not run here: ./deploy-ness.sh first" >&2; exit 1; }
 ( umask 077; mkdir -p "$HOME/.privateness-keys/unfinished" )
 more=()
+here() { if ness_windows; then cygpath -m "$1"; else printf '%s\n' "$1"; fi; }     # a folder of this computer, as Docker wants to hear it
 case "$cmd" in
   upload) for i in "${!args[@]}"; do if [ -f "${args[$i]}" ]; then
-            f="$(cd "$(dirname "${args[$i]}")" && pwd)/$(basename "${args[$i]}")"; more+=(-v "$f:/up/$(basename "$f"):ro"); args[$i]="/up/$(basename "$f")"; fi; done ;;
+            f="$(cd "$(dirname "${args[$i]}")" && pwd)/$(basename "${args[$i]}")"; more+=(-v "$(here "$f"):/up/$(basename "$f"):ro"); args[$i]="/up/$(basename "$f")"; fi; done ;;
   download) to="${args[1]:-$PWD}"; to="$(cd "$to" 2>/dev/null && pwd)" || { echo "[files] no folder ${args[1]}" >&2; exit 1; }
-            more+=(-v "$to:/down"); args=("${args[0]:-}" /down) ;;
+            more+=(-v "$(here "$to"):/down"); args=("${args[0]:-}" /down) ;;
 esac
 tty=(-i); [ -t 0 ] && [ -t 1 ] && tty=(-it)
-exec $R run --rm "${tty[@]}" --network container:lbrtynet --user "$(id -u):$(id -g)" --read-only --tmpfs /tmp --cap-drop ALL \
+$R run --rm "${tty[@]}" --network container:lbrtynet --user "$(id -u):$(id -g)" --read-only --tmpfs /tmp --cap-drop ALL \
   --security-opt no-new-privileges -e HOME=/home/me -e "CHAIN_GATE_PORT=$CHAIN_GATE_PORT" -e PYTHONPATH=/app/privatenesstools \
-  -v "$HOME/.privateness-keys:/home/me/.privateness-keys" -w /home/me/.privateness-keys/unfinished ${more[@]+"${more[@]}"} \
+  -v "$(here "$HOME/.privateness-keys"):/home/me/.privateness-keys" -w /home/me/.privateness-keys/unfinished ${more[@]+"${more[@]}"} \
   --entrypoint python3 nessnetwork/pyuheprng-privatenesstools -W ignore "/app/privatenesstools/$cmd.py" ${args[@]+"${args[@]}"}

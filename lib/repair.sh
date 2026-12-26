@@ -93,6 +93,14 @@ ness_fix_files() {
   # An unzip on Windows, or by a tool that ignores Unix permissions, drops the exec bit:
   # every *.sh, the menu and every file that starts with #! (the root wrappers, Python tools) gets it back.
   local hub="$1" f nx=0 ncr=0
+  # a clone made by Git for Windows has Windows line ends: containers and patches need them as they are on GitHub
+  case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*)
+    if [ -d "$hub/.git" ] && [ "$(git -C "$hub" config --local core.autocrlf)" != false ]; then
+      while IFS= read -r f; do sed -i 's/\r$//' "$hub/$f" 2>/dev/null && ncr=$((ncr + 1))
+      done < <(git -C "$hub" ls-files --eol | awk -F'\t' '$1 ~ /^i\/lf/ && $1 ~ /w\/(crlf|mixed)/ { print $2 }')
+      git -C "$hub" config core.autocrlf false
+    fi ;;
+  esac
   while IFS= read -r -d '' f; do
     case "$f" in
       *.sh|*/menu|*/Dockerfile*) ;;
