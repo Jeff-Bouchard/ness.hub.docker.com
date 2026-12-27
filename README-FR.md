@@ -17,7 +17,7 @@ console : votre téléphone joint ce nœud de partout par Skywire, sans rien ins
 **Avec une voix qui vous le lit :** téléchargez le film et ouvrez-le, [en français](https://github.com/Jeff-Bouchard/ness.hub.docker.com/raw/master/hand/film/install-fr.mp4) ou [in English](https://github.com/Jeff-Bouchard/ness.hub.docker.com/raw/master/hand/film/install-en.mp4).
 
 ```bash
-u=https://raw.githubusercontent.com/Jeff-Bouchard/ness.hub.docker.com/master/get.sh; (wget -qO- $u 2>/dev/null || curl -fsSL $u) | bash
+u=https://raw.githubusercontent.com/Jeff-Bouchard/ness.hub.docker.com/master/get.sh; (for i in 1 2 3 4 5; do wget -T20 -t2 -qO- $u || curl -m60 -fsSL $u && exit; sleep 3; done; echo 'echo "GitHub ne répond pas. Vérifiez la connexion internet, puis collez la ligne à nouveau."') 2>/dev/null | bash
 ```
 
 C'est tout. Elle demande votre mot de passe une fois, montre ce qu'elle veut installer et pose **une** question

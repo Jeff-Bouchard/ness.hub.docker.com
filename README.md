@@ -19,7 +19,7 @@ this node from anywhere over Skywire, nothing to install. See [doc/PI-IMAGE.md](
 **With a voice that reads it to you:** download the film and open it, [in English](https://github.com/Jeff-Bouchard/ness.hub.docker.com/raw/master/hand/film/install-en.mp4) or [en français](https://github.com/Jeff-Bouchard/ness.hub.docker.com/raw/master/hand/film/install-fr.mp4).
 
 ```bash
-u=https://raw.githubusercontent.com/Jeff-Bouchard/ness.hub.docker.com/master/get.sh; (wget -qO- $u 2>/dev/null || curl -fsSL $u) | bash
+u=https://raw.githubusercontent.com/Jeff-Bouchard/ness.hub.docker.com/master/get.sh; (for i in 1 2 3 4 5; do wget -T20 -t2 -qO- $u || curl -m60 -fsSL $u && exit; sleep 3; done; echo 'echo "GitHub did not answer. Check the internet connection, then paste the line again."') 2>/dev/null | bash
 ```
 
 That is all. It asks for your password once, shows what it wants to set up and asks **one** question (Enter = yes, `?` = the technical list).

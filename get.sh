@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # get.sh — the whole NESS hub on a fresh box, in one line (Debian, Raspberry Pi OS and their relatives; Git Bash):
 #
-#   u=https://raw.githubusercontent.com/Jeff-Bouchard/ness.hub.docker.com/master/get.sh; (wget -qO- $u 2>/dev/null || curl -fsSL $u) | bash
+#   u=https://raw.githubusercontent.com/Jeff-Bouchard/ness.hub.docker.com/master/get.sh; (for i in 1 2 3 4 5; do wget -T20 -t2 -qO- $u || curl -m60 -fsSL $u && exit; sleep 3; done; echo 'echo "GitHub did not answer. Check the internet connection, then paste the line again."') 2>/dev/null | bash
 #
 # (a fresh Debian has wget and no curl, Git Bash has curl and no wget)
 #
@@ -61,8 +61,8 @@ main() {
   if ! command -v git >/dev/null 2>&1; then
     if command -v apt-get >/dev/null 2>&1; then
       echo "[ness] installing git"; local out; out="$(mktemp)"
-      { $sudo env DEBIAN_FRONTEND=noninteractive apt-get update -q &&
-        $sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends git ca-certificates; } > "$out" 2>&1 < /dev/null \
+      { $sudo env DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=3 update -q &&
+        $sudo env DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=3 install -y -q --no-install-recommends git ca-certificates; } > "$out" 2>&1 < /dev/null \
         || { tail -n 15 "$out"; echo "[ness] git could not be installed (above). Is this computer online? Run the same line again"; exit 1; }
     else
       echo "[ness] git is missing: install it (Windows: Git for Windows), then run this line again"; exit 1
@@ -83,7 +83,11 @@ main() {
     echo "[ness] $dir exists but is not a git clone of the hub: rename it, or choose another folder with NESS_HUB_DIR=..."; exit 1
   else
     echo "[ness] cloning the hub ($br) into $dir"
-    git clone -q -c core.autocrlf=false --branch "$br" "$repo" "$dir"      # Git for Windows would change the line ends
+    local i got=""; for i in 1 2 3 4 5; do                                # git takes a half-made clone away itself
+      git clone -q -c core.autocrlf=false --branch "$br" "$repo" "$dir" && { got=1; break; }      # Git for Windows would change the line ends
+      [ ! -e "$dir" ] || break; sleep 3
+    done
+    [ -n "$got" ] || { echo "[ness] the hub could not be fetched from GitHub (above). Nothing was installed. Check the internet connection, then run the same line again"; exit 1; }
   fi
 
   # under "curl | bash" this script's stdin is the download: give deploy-ness.sh the keyboard back

@@ -12,7 +12,7 @@ Mettez en place un nœud maille axé sur la confidentialité en quelques minutes
 ## TL;DR (Résumé en 1 minute)
 
 ```bash
-u=https://raw.githubusercontent.com/Jeff-Bouchard/ness.hub.docker.com/master/get.sh; (wget -qO- $u 2>/dev/null || curl -fsSL $u) | bash
+u=https://raw.githubusercontent.com/Jeff-Bouchard/ness.hub.docker.com/master/get.sh; (for i in 1 2 3 4 5; do wget -T20 -t2 -qO- $u || curl -m60 -fsSL $u && exit; sleep 3; done; echo 'echo "GitHub ne répond pas. Vérifiez la connexion internet, puis collez la ligne à nouveau."') 2>/dev/null | bash
 ```
 
 Une ligne, une question (Entrée = réparer tout ce qui manque à la machine). Elle finit par l'adresse de

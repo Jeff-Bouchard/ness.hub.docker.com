@@ -46,4 +46,5 @@ PC_HAS=emercoin-core pc; ck "a container of yours: nothing is started" "0 1" "$(
 PC_DIR=.ness pc; ck "a folder of yours: nothing is started" "0 1" "$(ran | tr -d ' ') $(grep -c 'STOPPED BEFORE STARTING.*\.ness' "$T/pc/home/ness-report.txt")"
 PC_OS=windows pc; ck "Docker not ready: it says so" "0 1" "$(ran | tr -d ' ') $(grep -c 'STOPPED BEFORE STARTING: Docker' "$T/pc/home/ness-report.txt")"
 [ "$bad" = 0 ] || cat "$T/pc/out" "$T/pc/home/ness-report.txt"
+bash "$HUB/hand/tests/line.sh" || bad=1
 exit "$bad"

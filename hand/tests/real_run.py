@@ -13,7 +13,7 @@ a.add_argument("--password", default=""); a.add_argument("--root-password", defa
 a.add_argument("--stop-at", default="", help="good enough: this layer is being worked on (0 = the chain is being read)")
 a.add_argument("--must", default="", help="layers that have to be proven, such as 0,1,2.5,5,7"); a.add_argument("rest", nargs="*")
 A = a.parse_args()
-LINE = "u=https://raw.githubusercontent.com/Jeff-Bouchard/ness.hub.docker.com/%s/get.sh; (wget -qO- $u 2>/dev/null || curl -fsSL $u) | " % A.branch
+LINE = """u=https://raw.githubusercontent.com/Jeff-Bouchard/ness.hub.docker.com/%s/get.sh; (for i in 1 2 3 4 5; do wget -T20 -t2 -qO- $u || curl -m60 -fsSL $u && exit; sleep 3; done; echo 'echo "GitHub did not answer. Check the internet connection, then paste the line again."') 2>/dev/null | """ % A.branch
 if A.branch != "master": LINE += "NESS_HUB_BRANCH=%s " % A.branch
 LINE += "bash" + (" -s -- " + " ".join(A.rest) if A.rest else "")
 HOME = os.path.expanduser("~")
