@@ -17,6 +17,7 @@ the Emercoin names in the app's settings). Other apps on the same Umbrel do not
 reach into it. The hub's usual 466xx ports are kept by umbrelOS for its virtual machines; if you make one there, leave it 42424/udp.
 
 **Not in the app:** Yggdrasil, I2P, DOOM, the NESS link and the agents' keybed. They come with the hub itself.
+Mail is off: it needs a domain of your own and mail reaching it from outside.
 
 **Backups.** The wallet, the keys and the Suite's data are in Umbrel's backup, the Emercoin chain is not: it is read again.
 
