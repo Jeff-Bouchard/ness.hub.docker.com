@@ -6,7 +6,7 @@ name: The one line
 on:
   push:
     branches: [master, 'claude/gallant-mayer-ffklms']
-    paths: ['get.sh', '.gitattributes', 'docker-compose.yml', 'chain-gate/**', 'pyuheprng-privatenesstools/**', 'deploy-ness.sh', 'assemble.sh', 'ness-native.sh', 'lib/**', 'hand/**', '!hand/film/**', '!hand/voice/**', '!hand/tests/test_hand.py', '.github/workflows/one-line.yml']
+    paths: ['get.sh', '.gitattributes', 'docker-compose.yml', 'chain-gate/**', 'pyuheprng-privatenesstools/**', 'ness-suite/**', 'deploy-ness.sh', 'assemble.sh', 'ness-native.sh', 'lib/**', 'hand/**', '!hand/film/**', '!hand/voice/**', '!hand/tests/test_hand.py', '.github/workflows/one-line.yml']
   workflow_dispatch:
 
 permissions:
