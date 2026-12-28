@@ -67,11 +67,7 @@ jobs:
       - run: docker exec -u ann -w /home/ann -e HOME=/home/ann ${{ matrix.headless && '-e "SSH_CONNECTION=203.0.113.9 50000 203.0.113.20 22"' || '-e DISPLAY=:0' }} -e LANG=C.UTF-8 deb python3 /t/real_run.py ${{ matrix.headless && '--headless' || '' }} --branch "$GITHUB_REF_NAME" --minutes 345 --password 'correct horse' ${{ matrix.who != 'sudo' && '--root-password "battery staple"' || '' }} --must '${{ matrix.must || '0,1,2.5,5,7' }}' -- ${{ matrix.how }}
       - name: A power cut, and nobody logs in
         if: ${{ matrix.headless }}
-        run: |
-          docker kill deb && sleep 3 && docker start deb
-          for i in $(seq 180); do sleep 10; s="$(docker exec deb systemctl is-active ness-start)"; [ "$s" = activating ] || [ -z "$s" ] || [ "$s" = inactive ] || break; done; echo "ness-start: $s after $((i * 10)) s"
-          [ "$s" = active ] || { docker exec deb systemctl status ness-start --no-pager -l | tail -60; docker exec deb journalctl -u ness-start --no-pager -o cat | tail -80; exit 1; }
-          docker exec -u ann -w /home/ann -e HOME=/home/ann -e "SSH_CONNECTION=203.0.113.9 50000 203.0.113.20 22" -e LANG=C.UTF-8 deb python3 /t/real_run.py --screen
+        run: bash hand/tests/power.sh deb
       - if: always()
         run: docker cp deb:/home/ann/run.cast . && docker exec deb sh -c 'cat /tmp/opened || true'
       - uses: actions/upload-artifact@v4
@@ -89,6 +85,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: bash hand/tests/mesh.sh ${{ matrix.how }}
+
+  power:     # a power cut, in a minute: the real start, the layers are stand-ins
+    runs-on: ubuntu-24.04
+    name: power cut on debian
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash hand/tests/power.sh
 
   windows-parts:
     strategy:
