@@ -16,7 +16,7 @@
 #                           hub's nessentropy patch, its self-check, then the feeder. On Windows
 #                           there is no /dev/random: the feeder runs and its status says so.
 #   3. NESS Suite           ness-suite/start.sh (its own .venv), console on 127.0.0.1:46601 (lib/ports.sh),
-#                           or this box's private LAN address with SUITE_BIND=lan in .env (headless Pi).
+#                           from another machine: ./ness, over SSH or Skywire, encrypted.
 # The NESS node (privateness/ness-node-setup.sh), Skywire, Yggdrasil and LBRTYnet
 # (lbrtynet/lbrtynet-setup.sh) install natively with their own installers (the doctor runs them);
 # `status` shows each as found or not found.
@@ -342,6 +342,18 @@ start_floor() {
   start_entropy  || rc=1
   return $rc
 }
+cmd_boot() {   # nothing of an earlier life runs any more, so its numbers and its lock mean nothing
+  . "$HUB/lib/repair.sh"; . "$HUB/lib/hand.sh"
+  local n=0; rm -f "$NESS_HOME"/run/*.pid "$HUB/.ness-deploy.lock/pid"; rmdir "$HUB/.ness-deploy.lock" 2>/dev/null
+  # layer by layer, as at the install. The internet may come back later than this machine: what runs stays, and it tries again
+  until ( boot_try ); do n=$((n + 1)); say "try $n did not get to the end; the next one follows"; sleep $((n < 10 ? 60 : 600)); done
+}
+boot_try() {
+  ness_lock "$HUB" || return 1
+  if [ -d "$NESS_HOME/hand" ]; then export NESS_HAND="$NESS_HOME/hand"; : > "$NESS_HAND/events"; fi
+  ASSEMBLE_NATIVE=1 bash "$HUB/assemble.sh" || return 1
+  hand all done "$(ness_suite_url)"
+}
 cmd_stop() {
   say "stopping what ness-native started"
   local PY; PY="$(pick_python || true)"
@@ -412,6 +424,7 @@ case "${1:-}" in
   status)  cmd_status ;;
   start-floor) start_floor || exit 1 ;;     # these two for ./assemble.sh, which proves what lies between
   start-suite) start_suite || exit 1 ;;
+  boot)    cmd_boot ;;                      # ness-start.service, after a power cut (lib/doctor.sh)
   rpc-port) echo "$RPC_PORT" ;;
   # up: start whatever installed fine even if something else did not (Emercoin first, always)
   up)      rc=0; cmd_install || rc=1; cmd_start || rc=1; exit $rc ;;

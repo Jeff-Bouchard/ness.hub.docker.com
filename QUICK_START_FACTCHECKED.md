@@ -18,9 +18,8 @@ u=https://raw.githubusercontent.com/Jeff-Bouchard/ness.hub.docker.com/master/get
 ```
 
 One line, one question (Enter = fix everything this machine is missing). It ends by printing the
-console address: **http://127.0.0.1:46601/console** on a desktop; on a headless Pi, its LAN address
-(**http://<the Pi's LAN IP>:46601/console**, or `http://rpi3b.local:46601/console`) with a QR code
-to scan from your phone. Already have the hub? `./deploy-ness.sh` does the same. See the README's Ports section.
+console address, **http://127.0.0.1:46601/console**. On a machine without a screen, type `ness`: it opens NESS on your
+phone or your own computer, encrypted. Already have the hub? `./deploy-ness.sh` does the same. See the README's Ports section.
 
 **What runs**: LBRTYnet (holds the shared network), Emercoin Core 0.8.6, UHE-PRNG + RC4OK entropy
 (pyuheprng-privatenesstools) and the NESS Suite (the trunk).

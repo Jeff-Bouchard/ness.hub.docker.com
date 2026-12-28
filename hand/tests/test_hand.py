@@ -163,7 +163,7 @@ if PART == "no":
     ck("everything the machine check can propose has plain words", len(said) >= 25 and all(x in known for x in said))
     ck("n changes nothing and leaves nothing", r.finish() == 1 and not (r.t / "fixed").exists() and not (r.t / ".ness/hand").exists() and "Nothing was changed" in r.out); r.clean()
     r = Run("ssh", desktop=False); r.go(); rc = r.finish()
-    ck("without a desktop the terminal says it all", rc == 0 and not (r.t / "opened").exists() and r.out.count("♪") == 6 and "/console" in r.out)
+    ck("without a desktop the terminal says it all", rc == 0 and not (r.t / "opened").exists() and r.out.count("♪") == 6 and "To see your NESS, type:" in r.out and "http" not in r.out)
     shutil.rmtree(r.t / ".ness", ignore_errors=True); r.clean()
 
 if PART == "pw":

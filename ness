@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# ness: your NESS in one screen, in any terminal: over SSH, or on a Raspberry Pi without a monitor.
+# It shows whether NESS runs and what this computer earns, and opens NESS on your phone or your own computer,
+# encrypted both times. Everything else is in ./menu.
+set -uo pipefail
+HUB="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"; cd "$HUB" || exit 1
+. lib/ports.sh; . lib/repair.sh; . lib/hand.sh; . lib/doctor.sh
+MODE=auto
+[ "$(uname -s)" = Linux ] || { echo "This screen is for Linux. Here: ./menu"; exit 1; }
+ness_ports_load "$HUB" >/dev/null 2>&1
+ness_py || { echo "Python is missing. This repairs it: bash $HUB/deploy-ness.sh"; exit 1; }
+case "${1:-}" in
+  "") { : </dev/tty; } 2>/dev/null || { echo "ness needs a terminal"; exit 1; }
+      ! ness_virtual || export NESS_VIRTUAL=1
+      [ -n "$(ness_skywire_bin)" ] || kill -0 "$(cat .ness-deploy.lock/pid 2>/dev/null || echo x)" 2>/dev/null || export NESS_ONLY_DOCKER=1
+      exec "$NESS_PY" -I hand/home.py "$HUB" screen ;;
+  earn) # from the screen: NESS_EARN_NEW is the public key the coins go to, or "no"
+      new="${NESS_EARN_NEW:-}"; ness_earn_ok "$new" || exit 1
+      hand_sudo || exit 1
+      old="$(ness_env_get "$HUB" NESS_EARN)"; ness_env_set "$HUB" NESS_EARN "$new"
+      ness_earn_apply >/dev/null 2>&1 && exit 0
+      [ "$new" != no ] || exit 3                   # the no stays
+      ness_env_set "$HUB" NESS_EARN "${old:-no}"; ness_earn_apply >/dev/null 2>&1; exit 1 ;;
+  *) echo "usage: ness"; exit 2 ;;
+esac

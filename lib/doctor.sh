@@ -76,6 +76,16 @@ doctor_scan() {
     else _d_ok "Docker"; fi
   fi
 
+  # a machine without a screen (not the Raspberry Pi image, which has its own start)
+  if ness_headless && [ "${NESS_IMAGE_BUILD:-0}" != 1 ]; then
+    if [ "$(readlink -f "$_D_CMD" 2>/dev/null)" = "$(readlink -f "$HUB/ness")" ]; then _d_ok "the command ness"
+    elif [ ! -e "$_D_CMD" ] || [ -L "$_D_CMD" ]; then _d_bad "no command ness yet"; _d_add "the command ness: $_D_CMD -> $HUB/ness" _dfix_cmd; fi
+    if [ -d /run/systemd/system ] && [ ! -e /etc/systemd/system/ness.service ] && [ "$MODE" != --docker ] && ! { [ "$MODE" = auto ] && declare -F engine >/dev/null && engine >/dev/null 2>&1; }; then
+      if _d_boot_unit | cmp -s - "$_D_BOOT"; then _d_ok "NESS starts again after a power cut"
+      else _d_bad "after a power cut NESS would stay off"; _d_add "start NESS again after a power cut (${_D_BOOT##*/}, as $(_d_user))" _dfix_boot; fi
+    fi
+  fi
+
   # 5. the mandatory floor around Emercoin: Yggdrasil, Skywire, LBRTYnet (native)
   if [ "$(uname -s)" = Linux ] && [ "$MODE" != --docker ]; then
     if command -v yggdrasil >/dev/null 2>&1; then
@@ -226,18 +236,65 @@ _dfix_ygg_install() { _d_apt yggdrasil && _dfix_ygg_conf && _dfix_ygg_start; }
 _SKY_DROP=/etc/systemd/system/skywire.service.d/ness.conf
 _d_sky_drop() { printf '%s\n' '# written by the NESS hub: without these rules Skywire does not start' '[Service]' 'ExecStartPre=+/bin/sh /usr/local/lib/ness/skywire/private.sh /opt/skywire/skywire.json'; }
 _d_sky_private_ok() {
-  local f; for f in private.sh private.jq stun-emercoin.txt; do cmp -s "$HUB/skywire/$f" "/usr/local/lib/ness/skywire/$f" || return 1; done
+  local f; for f in private.sh private.jq update.sh stun-emercoin.txt; do cmp -s "$HUB/skywire/$f" "/usr/local/lib/ness/skywire/$f" || return 1; done
   command -v jq >/dev/null 2>&1 && _d_sky_drop | cmp -s - "$_SKY_DROP"
 }
 _dfix_sky_private() {
   local f; command -v jq >/dev/null 2>&1 || _d_apt jq || return 1
   ness_sudo mkdir -p /usr/local/lib/ness/skywire "${_SKY_DROP%/*}" || return 1
-  for f in private.sh private.jq stun-emercoin.txt; do ness_sudo install -m 644 "$HUB/skywire/$f" "/usr/local/lib/ness/skywire/$f" || return 1; done
+  for f in private.sh private.jq update.sh stun-emercoin.txt; do ness_sudo install -m 644 "$HUB/skywire/$f" "/usr/local/lib/ness/skywire/$f" || return 1; done
   _d_sky_drop | ness_sudo tee "$_SKY_DROP" >/dev/null && ness_sudo chmod 644 "$_SKY_DROP" || return 1
   [ ! -d /run/systemd/system ] || ness_sudo systemctl daemon-reload || return 1
   if ness_skywire_running; then ness_sudo systemctl restart skywire || return 1; fi
   _d_sky_private_ok && _d_ok "Skywire: the hub's rules apply before every start"
 }
+# Earning with Skywire, only after the owner's yes (./ness): the public key the coins go to, or "no". It lies next
+# to Skywire's settings, where private.sh reads it before every start. While it is a key, a timer keeps Skywire new.
+_SKY_UPD=/etc/systemd/system/ness-skywire-update
+ness_earn_ok() { [[ "$1" = no || "$1" =~ ^[1-9A-HJ-NP-Za-km-z]{30,120}$ ]]; }
+ness_earn_kept() {   # a reward key this machine had before the hub came
+  ness_sudo sh -c 'jq -r ".reward_address // empty" /opt/skywire/skywire.json 2>/dev/null; cat /opt/skywire/local/reward.txt 2>/dev/null; true' 2>/dev/null \
+    | tr -d ' \r' | grep -m1 -E '^[1-9A-HJ-NP-Za-km-z]{30,120}$'
+}
+_d_earn_write() {    # the choice, for root alone; ".todo" lies there until Skywire has started with it
+  [ "$(ness_sudo cat /opt/skywire/ness-earn 2>/dev/null)" = "$1" ] && return 0
+  printf '%s\n' "$1" | ness_sudo sh -c 'umask 077; cd /opt/skywire && : > ness-earn.todo && cat > ness-earn.new && mv ness-earn.new ness-earn'
+}
+ness_earn_apply() {
+  local want; want="$(ness_env_get "$HUB" NESS_EARN)"
+  [ -n "$want" ] && [ "$MODE" != --docker ] && [ -n "$(ness_skywire_bin)" ] && ness_sudo test -f /opt/skywire/skywire.json || return 0
+  ness_earn_ok "$want" || return 1
+  if [ "$want" = no ]; then      # a no holds from the first moment, whatever fails after it
+    _d_earn_write no || return 1
+    [ ! -e "$_SKY_UPD.timer" ] || { ness_sudo systemctl disable --now "${_SKY_UPD##*/}.timer" >/dev/null 2>&1; ness_sudo rm -f "$_SKY_UPD.timer" "$_SKY_UPD.service"; ness_sudo systemctl daemon-reload; }
+    _d_sky_private_ok || _dfix_sky_private || { ness_sudo systemctl stop skywire; return 1; }
+  else
+    _d_sky_private_ok || _dfix_sky_private || return 1       # it starts Skywire anew, so only when needed
+    printf '%s\n' '# written by the NESS hub: Skywire pays only for its newest releases' '[Unit]' 'Description=Skywire kept new, because this machine earns with it' 'Wants=network-online.target' 'After=network-online.target' \
+      '[Service]' 'Type=oneshot' 'ExecStart=/bin/sh /usr/local/lib/ness/skywire/update.sh' | ness_sudo tee "$_SKY_UPD.service" >/dev/null || return 1
+    printf '%s\n' '[Unit]' 'Description=Skywire kept new, once a week' '[Timer]' 'OnCalendar=weekly' 'RandomizedDelaySec=2d' 'Persistent=true' '[Install]' 'WantedBy=timers.target' | ness_sudo tee "$_SKY_UPD.timer" >/dev/null || return 1
+    if [ -d /run/systemd/system ]; then ness_sudo systemctl daemon-reload && ness_sudo systemctl enable --now "${_SKY_UPD##*/}.timer" >/dev/null 2>&1 || return 1; fi
+  fi
+  _d_earn_write "$want" || return 1
+  ness_sudo test -e /opt/skywire/ness-earn.todo || return 0
+  if ness_skywire_running && ! ness_sudo systemctl restart skywire; then
+    [ "$want" != no ] || ness_sudo systemctl stop skywire       # better off than telling anyone anything
+    return 1
+  fi
+  ness_sudo rm -f /opt/skywire/ness-earn.todo
+  _d_ok "Skywire: $([ "$want" = no ] && echo "not earning, private rules" || echo "earning, as its owner chose")"
+}
+
+# A machine without a screen: the word "ness" opens its screen, and after a power cut everything starts again
+_D_CMD=/usr/local/bin/ness _D_BOOT=/etc/systemd/system/ness-start.service
+_d_boot_unit() {
+  printf '%s\n' '# written by the NESS hub' '[Unit]' 'Description=NESS starts again after a power cut' 'Wants=network-online.target' 'After=network-online.target' \
+    '[Service]' 'Type=oneshot' 'RemainAfterExit=yes' "User=$(_d_user)" "Environment=\"NESS_HOME=${NESS_HOME:-$HOME/.ness}\"" "ExecStart=/bin/bash \"$HUB/ness-native.sh\" boot" \
+    'TimeoutStartSec=infinity' 'TimeoutStopSec=300' '[Install]' 'WantedBy=multi-user.target'
+}
+_dfix_cmd()  { ness_sudo ln -sfn "$HUB/ness" "$_D_CMD"; }
+_dfix_boot() { _d_boot_unit | ness_sudo tee "$_D_BOOT" >/dev/null && ness_sudo systemctl daemon-reload && ness_sudo systemctl enable ness-start >/dev/null 2>&1; }
+
 _dfix_skywire() {
   _dfix_sky_private || return 1                 # first the rules: the package may start Skywire by itself
   # Skycoin's documented install (github.com/skycoin/skywire docs/guides/install.md -> deb.skywire.skycoin.com):

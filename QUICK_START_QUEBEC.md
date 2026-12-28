@@ -16,9 +16,8 @@ u=https://raw.githubusercontent.com/Jeff-Bouchard/ness.hub.docker.com/master/get
 ```
 
 Une ligne, une question (Entrée = réparer tout ce qui manque à la machine). Elle finit par l'adresse de
-la console : **http://127.0.0.1:46601/console** sur un poste avec écran ; sur un Pi sans écran, son
-adresse locale (**http://<IP locale du Pi>:46601/console**, ou `http://rpi3b.local:46601/console`) avec
-un code QR à scanner au téléphone. Vous avez déjà le hub ? `./deploy-ness.sh` fait la même chose. Voir la section Ports du README.
+la console, **http://127.0.0.1:46601/console**. Sur une machine sans écran, tapez `ness` : la console s'ouvre sur
+votre téléphone ou votre propre ordinateur, chiffrée. Vous avez déjà le hub ? `./deploy-ness.sh` fait la même chose. Voir la section Ports du README.
 
 **Ce qui s'exécute** : LBRTYnet (tient le réseau partagé), Emercoin Core 0.8.6, l'entropie
 UHE-PRNG + RC4OK (pyuheprng-privatenesstools) et la NESS Suite (le tronc).
@@ -58,7 +57,7 @@ endroit** : [`lib/ports.sh`](lib/ports.sh).
 | `EMERCOIN_PORT_RPC` | 46662 | intérieur du hub | JSON-RPC Emercoin |
 | `PRIVATENESS_PORT_RPC` | 46660 | 127.0.0.1 | JSON-RPC NESS |
 | `SSH_GATEWAY_PORT` | 46622 | public | Passerelle EmerSSH |
-| `DNS_PORT` | 46653 | 127.0.0.1, ou l'IP locale avec `--lan` | Résolveur DNS NVS (UDP + TCP) |
+| `DNS_PORT` | 46653 | 127.0.0.1 | Résolveur DNS NVS (UDP + TCP) |
 | `SKYWIRE_PORT` | 46680 | 127.0.0.1 | Interface du visor Skywire |
 | `YGGDRASIL_PORT` | 46691 | 127.0.0.1 | Yggdrasil |
 | `I2P_CONSOLE_PORT` | 46657 | 127.0.0.1 | Console I2P |

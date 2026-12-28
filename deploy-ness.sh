@@ -7,7 +7,7 @@
 #                                 2. checks the machine and lists what it can fix (packages, venvs,
 #                                    emercoin.conf ports, Yggdrasil, Skywire, LBRTYnet, kernel flags,
 #                                    swap); asks once: Enter = fix all (sudo asks your password once)
-#                                 3. headless box: console on its LAN address; desktop: this machine only
+#                                 3. the console stays on this machine; without a screen, ./ness opens it from afar, encrypted
 #                                 4. deploys: Docker/Podman if one is running, otherwise native
 #                                 5. tests what runs and prints the console address
 #   Options, only if you want something else:
@@ -15,9 +15,9 @@
 #   --fix-only                  steps 1-2 only: update and fix this machine, deploy nothing
 #   --native / --docker         force native / containers (--docker with no Docker: installs it)
 #   --hand                      what the one-line install runs: layer by layer, in plain words, with a page
-#                               that shows how far it is. One question, one password, nothing else
+#                               that shows how far it is. One question, one password, nothing else. Without a
+#                               screen (SSH, Raspberry Pi) all in the terminal, then ./ness is your screen
 #   --assemble                  layer by layer: prove each one before the next starts (./assemble.sh)
-#   --lan / --loopback          console on the LAN / on this machine only (remembered in .env)
 #   (--doctor is still accepted: it is what every run does now)
 #
 # Safe to run again and again over itself: every run is a repair. It makes the scripts executable,
@@ -28,11 +28,11 @@ set -uo pipefail
 HUB="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$HUB"
 
-MODE=auto BIND="" DOCTOR_YES=0 UPDATE=1 FIXONLY=0 ASSEMBLE=0 HAND=0
+MODE=auto DOCTOR_YES=0 UPDATE=1 FIXONLY=0 ASSEMBLE=0 HAND=0
 for a in "$@"; do
   case "$a" in
-    --lan) BIND=lan ;;
-    --loopback) BIND=loopback ;;
+    --lan) echo "[ness] --lan is gone: it sent the console over your network in clear. It stays on this machine; ./ness opens it from another one, encrypted" >&2 ;;
+    --loopback) ;;                                  # always so now
     --native|--docker) MODE="$a" ;;
     --doctor|doctor|--repair|repair|--all|all) ;;   # what every run does
     -y|--yes) DOCTOR_YES=1 ;;
@@ -40,8 +40,8 @@ for a in "$@"; do
     --fix-only) FIXONLY=1 ;;
     --assemble) ASSEMBLE=1 ;;
     --hand) HAND=1 ;;
-    -h|--help) sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
-    *) echo "usage: $0 [--yes] [--no-update] [--fix-only] [--assemble] [--hand] [--native | --docker] [--lan | --loopback]"; exit 2 ;;
+    -h|--help) sed -n '2,/^set /p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) echo "usage: $0 [--yes] [--no-update] [--fix-only] [--assemble] [--hand] [--native | --docker]"; exit 2 ;;
   esac
 done
 
@@ -51,24 +51,15 @@ ok()   { printf '  \033[32m✓\033[0m %s\n' "$*"; }
 die()  { printf '  \033[31m✗\033[0m %s\n' "$*"; exit 1; }
 step() { printf '\n\033[1;35m[%s/5]\033[0m \033[1m%s\033[0m\n' "$1" "$2"; }
 
-# The last screen: where the console is. On the LAN, a QR code to open it from your phone.
+# The last screen: where the console is.
 finale() {
   local url; url="$(ness_suite_url)"
   if [ "$HAND" = 1 ]; then
-    hand all done "$url"
-    [ "${SUITE_BIND:-loopback}" = loopback ] || ! command -v qrencode >/dev/null 2>&1 || qrencode -t ANSIUTF8 -m 2 "$url" > /dev/tty
-    return
+    hand all done "$url"; return
   fi
   step 5 "NESS is up"
   printf '\n  \033[1;32mConsole:\033[0m  \033[1m%s\033[0m\n' "$url"
-  if [ "${SUITE_BIND:-loopback}" != loopback ]; then
-    if command -v qrencode >/dev/null 2>&1; then
-      echo "  Scan it with a phone or laptop on the same network:"; echo
-      qrencode -t ANSIUTF8 -m 2 "$url" | sed 's/^/    /'
-    else echo "  Open it from any phone or laptop on the same network."; fi
-  else
-    echo "  Open it in a browser on this machine. Headless box? ./deploy-ness.sh --lan puts it on your LAN."
-  fi
+  echo "  Open it in a browser on this machine. No screen here? Type ./ness: it opens NESS on your phone or computer."
   echo
   if [ -n "$(ness_skywire_bin)" ]; then
     echo "  From anywhere: open the console, card \"From anywhere\", Pair my phone. Your phone joins over"
@@ -103,8 +94,6 @@ fi
 ness_lock "$HUB" || exit 1
 [ "$HAND" = 0 ] || trap 'hand_over; rm -rf "$HUB/.ness-deploy.lock"' EXIT
 ness_fix_files "$HUB"
-[ -n "$BIND" ] && ness_env_set "$HUB" SUITE_BIND "$BIND"
-ness_bind_auto "$HUB"
 
 E="" RT=""        # compose command, and the engine CLI (docker | podman), maybe behind sudo
 engine() {
@@ -142,6 +131,7 @@ why_no_engine() {
 native() {
   say "deploying natively (no containers) with ./ness-native.sh"
   ness_ports_load "$HUB" || die "fix the ports above in .env, then rerun"
+  hand_leave
   local rc=0
   if [ "$ASSEMBLE" = 1 ]; then bash "$HUB/ness-native.sh" install && ASSEMBLE_NATIVE=1 bash "$HUB/assemble.sh" || rc=1
   else bash "$HUB/ness-native.sh" up || rc=$?; fi
@@ -164,6 +154,7 @@ containers() {
     die "a port could not be freed or moved (above); nothing deployed"
   fi
   ness_ports_load "$HUB" >/dev/null 2>&1   # pick up any port that moved
+  hand_leave
   if [ "$ASSEMBLE" = 1 ]; then
     say "images are built on this machine, layer by layer (first time: several minutes; 32-bit ARM: hours)"
     COMPOSE="$E" ENGINE="$RT" bash "$HUB/assemble.sh" || exit 1
@@ -202,9 +193,10 @@ step 2 "checking this machine"
 doctor_scan
 if [ "$HAND" = 1 ]; then
   hand_ask ${DOC_DESC[@]+"${DOC_DESC[@]}"} || exit 1
-  DOCTOR_YES=1; hand_page; hand setup now
+  DOCTOR_YES=1; hand_earn; hand_page; hand setup now
 fi
 doctor_fix
+ness_earn_apply || warn "Skywire: earning could not be set up. Run this again, or type ./ness"
 ness_fix_files "$HUB"
 if [ "$FIXONLY" = 1 ]; then ok "machine checked (--fix-only: nothing deployed)"; exit 0; fi
 step 3 "deploying"

@@ -3,12 +3,12 @@
 Une commande déploie la pile Privateness sur un PC, un serveur ou un Raspberry Pi : Emercoin, le
 plancher d'entropie, la NESS Suite, le nœud NESS, Skywire, Yggdrasil et LBRTYnet, en natif ou en conteneurs.
 
-### Raspberry Pi : flasher, démarrer, scanner
+### Raspberry Pi : flasher, démarrer, se connecter
 
 Téléchargez `ness-pi-<date>.img.xz` dans les [Releases](https://github.com/Jeff-Bouchard/ness.hub.docker.com/releases),
-flashez-la avec Raspberry Pi Imager (réglez-y votre utilisateur et votre Wi-Fi), démarrez. L'écran affiche le
-code QR de la console ; la lumière verte reste allumée quand NESS tourne. Puis **Pair my phone** dans la
-console : votre téléphone joint ce nœud de partout par Skywire, sans rien installer. Voir [doc/PI-IMAGE.md](doc/PI-IMAGE.md).
+flashez-la avec Raspberry Pi Imager (réglez-y votre utilisateur, votre Wi-Fi et SSH), démarrez. La lumière verte
+reste allumée quand NESS tourne. Connectez-vous par SSH et tapez `ness`, puis `p` : votre téléphone joint ce nœud
+de partout par Skywire, sans rien installer. Voir [doc/PI-IMAGE.md](doc/PI-IMAGE.md).
 
 ### Installer : une ligne
 
@@ -26,8 +26,33 @@ sa couche est prouvée, et la dernière apporte le bouton **Ouvrir NESS**. Si qu
 tout s'arrête là, la page le dit et donne la ligne qui répare. En français ou en anglais, selon votre ordinateur. Appuyez sur **Lire à voix haute** et la page parle.
 
 La page montre seulement l'avancement. Elle ne reçoit aucun ordre, ne demande jamais de mot de passe, ne charge rien de
-l'extérieur et n'existe que pour cet ordinateur. Sans bureau (un Pi par SSH), le terminal dit la même chose, avec un code
-QR à la fin. La première fois prend des heures : votre propre nœud Emercoin lit toute la chaîne avant qu'on bâtisse dessus.
+l'extérieur et n'existe que pour cet ordinateur. La première fois prend des heures : votre propre nœud Emercoin lit toute la chaîne avant qu'on bâtisse dessus.
+
+### Sans écran : Raspberry Pi, serveur
+
+La même ligne, par SSH. Tout est dit dans le terminal, en mots simples. Quand NESS n'a plus besoin de vous, il vous dit que
+vous pouvez fermer la fenêtre et continue tout seul, même après une panne de courant. Ensuite, un seul mot ouvre votre NESS :
+
+```bash
+ness
+```
+
+<img src="hand/film/ness-fr.png" width="440" alt="L'écran ness, un exemple : NESS est en marche, les gains sont activés, 81 pour cent de la journée, et cinq lettres : p téléphone, c ordinateur, e gains, r réparer, q fermer">
+
+Il montre si NESS tourne et ce que l'ordinateur gagne, et ouvre NESS sur votre téléphone ou votre propre ordinateur, chiffré.
+
+**Gagner.** Sur un ordinateur qui est à vous, la ligne pose une question de plus : peut-il gagner des Skycoin en transportant
+le réseau de Skywire ? Entrée veut dire non. Avant de dire oui, sachez ceci :
+
+- Skywire paie par jour, pour au moins 18 heures allumé. Le montant change chaque jour et personne ne le promet
+  ([les règles de Skywire](https://github.com/skycoin/skywire/blob/develop/rewards/mainnet_rules.md)).
+- Le service de récompense de Skywire lit alors chaque heure les composants de cet ordinateur et son adresse internet, et cet
+  ordinateur se relie aux machines d'inconnus. **Si quelqu'un ne doit pas vous trouver, dites non.** Sans un oui, rien de cela n'arrive.
+- Il faut une clé publique, l'*Account xPub* d'un portefeuille Skycoin. Cette clé ne peut rien dépenser, et NESS n'en prend pas d'autre.
+- Les machines louées et virtuelles ne sont pas payées. NESS le dit et ne pose pas la question.
+- Tant qu'il gagne, le paquet de Skywire est mis à jour une fois par semaine, car les vieilles versions ne sont pas payées.
+
+`ness`, puis `e`, change cela à tout moment.
 
 **Debian :** 12 et 13, sur PC ou ARM 64 bits. Si vous avez donné un mot de passe root à Debian à l'installation, la ligne demande
 d'abord celui-là, une fois : votre utilisateur peut ensuite installer des programmes avec son propre mot de passe.
@@ -178,7 +203,7 @@ chaque port est libre et nomme qui l'occupe ; `./resolve_port_conflicts.sh` donn
 
 | Variable | Port | Lié à | Rôle |
 |---|---|---|---|
-| `SUITE_HTTP_PORT` | 46601 | 127.0.0.1, ou l'IP locale avec `--lan` | NESS Suite web + `/console` (mettez votre frontal HTTPS devant) |
+| `SUITE_HTTP_PORT` | 46601 | 127.0.0.1 | NESS Suite web + `/console` (mettez votre frontal HTTPS devant) |
 | `SUITE_SMTP_PORT` | 46602 | 127.0.0.1 | Réception SMTP TempMail (sans domaine à vous dans `SUITE_MAIL_DOMAIN`, le courrier est éteint) |
 | `EMERCOIN_PORT_P2P` | 46661 | public | P2P Emercoin (emercoind tourne avec `-port=` ce port) |
 | `CHAIN_GATE_PORT` | 46663 | intérieur du hub | guichet : lit la chaîne pour tout le reste, jamais le portefeuille |
@@ -190,7 +215,7 @@ chaque port est libre et nomme qui l'occupe ; `./resolve_port_conflicts.sh` donn
 | `SUITE_MESH_PORT` | 46603 | 127.0.0.1, Skynet | la console par Skywire (propriétaire/invité par clé Skywire) |
 | `NESS_WALLET_MESH_PORT` | 46604 | 127.0.0.1, Skynet | le nœud NESS pour les portefeuilles Skywire dans l'onglet (lecture + injection, `NESS_WALLET_MESH`) |
 | `SSH_GATEWAY_PORT` | 46622 | public | Passerelle EmerSSH (clé publique seulement) |
-| `DNS_PORT` | 46653 | 127.0.0.1, ou l'IP locale avec `--lan` | Résolveur DNS NVS (UDP + TCP) |
+| `DNS_PORT` | 46653 | 127.0.0.1 | Résolveur DNS NVS (UDP + TCP) |
 | `SKYWIRE_PORT` | 46680 | 127.0.0.1 | Interface du visor Skywire |
 | `YGGDRASIL_PORT` | 46691 | 127.0.0.1 | Yggdrasil |
 | `I2P_CONSOLE_PORT` | 46657 | 127.0.0.1 | Console I2P |
@@ -207,13 +232,11 @@ sur l'hôte.
 Tous les conteneurs partagent un seul réseau, tenu par **lbrtynet** (niveau 0, démarré en premier),
 qui publie tous les ports ci-dessus. SoftEther ne fait plus partie de la stack.
 
-**Machine sans écran (un Pi)** : le premier `./deploy-ness.sh` voit qu'il n'y a pas de bureau et sert la
-console sur l'adresse privée du réseau local de la machine au lieu de 127.0.0.1 (retenu dans `.env` :
-`SUITE_BIND=lan` ; `--loopback` la garde sur la machine, `--lan` l'impose). Jamais 0.0.0.0 : seulement cette adresse privée (10/8, 172.16/12,
-192.168/16), donc rien sur Yggdrasil ni sur une interface publique. La console ne donne les états
-qu'aux clients de ce sous-réseau qui nomment la machine par son IP locale ou son nom (`rpi3b`,
-`rpi3b.local`), jamais à travers un proxy ; les autres conteneurs de la machine n'ont rien. C'est du
-HTTP en clair : correct sur votre réseau maison, pas à travers Internet.
+**Une machine sans écran** (un Raspberry Pi, un serveur par SSH) : la console y reste aussi sur 127.0.0.1. Elle parle HTTP en
+clair, et sur un réseau maison tout le monde pourrait lire. Tapez `ness` sur la machine : la console s'ouvre sur votre
+téléphone (par Skywire) ou sur votre propre ordinateur (par le SSH que vous utilisez déjà), chiffrée dans les deux cas. Un
+`SUITE_BIND=lan` d'une version précédente redevient loopback. `SUITE_BIND=<adresse privée>` reste possible pour une adresse
+dans votre propre tunnel ou derrière votre frontal HTTPS ; jamais 0.0.0.0.
 
 ## Options de déploiement
 

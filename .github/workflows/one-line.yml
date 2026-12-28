@@ -6,7 +6,7 @@ name: The one line
 on:
   push:
     branches: [master, 'claude/gallant-mayer-ffklms']
-    paths: ['get.sh', '.gitattributes', 'docker-compose.yml', 'chain-gate/**', 'pyuheprng-privatenesstools/**', 'ness-suite/**', 'deploy-ness.sh', 'assemble.sh', 'ness-native.sh', 'lib/**', 'hand/**', '!hand/film/**', '!hand/voice/**', '!hand/tests/test_hand.py', '.github/workflows/one-line.yml']
+    paths: ['get.sh', '.gitattributes', 'docker-compose.yml', 'chain-gate/**', 'pyuheprng-privatenesstools/**', 'ness-suite/**', 'deploy-ness.sh', 'assemble.sh', 'ness-native.sh', 'lib/**', 'ness', 'skywire/**', 'hand/**', '!hand/film/**', '!hand/voice/**', '!hand/tests/test_hand.py', '!hand/tests/test_home.py', '.github/workflows/one-line.yml']
   workflow_dispatch:
 
 permissions:
@@ -45,8 +45,11 @@ jobs:
           - { release: trixie, on: ubuntu-24.04, who: 'root password', how: '' }
           - { release: bookworm, on: ubuntu-24.04, who: 'root password', how: '--hand --native' }
           - { release: trixie, on: ubuntu-24.04-arm, who: 'sudo', how: '--hand --native' }
+          # over SSH, without a screen; at the end the power is cut
+          - { release: trixie, on: ubuntu-24.04, who: 'sudo', how: '', headless: true }
+          - { release: bookworm, on: ubuntu-24.04-arm, who: 'sudo', how: '', headless: true }
     runs-on: ${{ matrix.on }}      # the machine underneath; everything happens in the Debian below
-    name: debian ${{ matrix.release }}, ${{ matrix.on == 'ubuntu-24.04-arm' && 'ARM, ' || '' }}${{ matrix.who }} ${{ matrix.docker && 'with Docker' || '' }} ${{ matrix.how }}
+    name: debian ${{ matrix.release }}, ${{ matrix.on == 'ubuntu-24.04-arm' && 'ARM, ' || '' }}${{ matrix.who }} ${{ matrix.docker && 'with Docker' || '' }}${{ matrix.headless && 'without a screen' || '' }} ${{ matrix.how }}
     timeout-minutes: 358
     steps:
       - uses: actions/checkout@v4
@@ -61,18 +64,25 @@ jobs:
           D
           docker run -d --name deb --privileged --cgroupns=host -v /sys/fs/cgroup:/sys/fs/cgroup:rw --tmpfs /run -v /var/lib/docker -v "$PWD/hand/tests:/t:ro" deb
           sleep 5; docker exec deb systemctl is-system-running || true
-      - run: docker exec -u ann -w /home/ann -e HOME=/home/ann -e DISPLAY=:0 -e LANG=C.UTF-8 deb python3 /t/real_run.py --branch "$GITHUB_REF_NAME" --minutes 345 --password 'correct horse' ${{ matrix.who != 'sudo' && '--root-password "battery staple"' || '' }} --must '${{ matrix.must || '0,1,2.5,5,7' }}' -- ${{ matrix.how }}
+      - run: docker exec -u ann -w /home/ann -e HOME=/home/ann ${{ matrix.headless && '-e "SSH_CONNECTION=203.0.113.9 50000 203.0.113.20 22"' || '-e DISPLAY=:0' }} -e LANG=C.UTF-8 deb python3 /t/real_run.py ${{ matrix.headless && '--headless' || '' }} --branch "$GITHUB_REF_NAME" --minutes 345 --password 'correct horse' ${{ matrix.who != 'sudo' && '--root-password "battery staple"' || '' }} --must '${{ matrix.must || '0,1,2.5,5,7' }}' -- ${{ matrix.how }}
+      - name: A power cut, and nobody logs in
+        if: ${{ matrix.headless }}
+        run: |
+          docker kill deb && sleep 3 && docker start deb
+          for i in $(seq 180); do sleep 10; s="$(docker exec deb systemctl is-active ness-start)"; [ "$s" = activating ] || [ -z "$s" ] || [ "$s" = inactive ] || break; done; echo "ness-start: $s after $((i * 10)) s"
+          [ "$s" = active ] || { docker exec deb systemctl status ness-start --no-pager -l | tail -60; docker exec deb journalctl -u ness-start --no-pager -o cat | tail -80; exit 1; }
+          docker exec -u ann -w /home/ann -e HOME=/home/ann -e "SSH_CONNECTION=203.0.113.9 50000 203.0.113.20 22" -e LANG=C.UTF-8 deb python3 /t/real_run.py --screen
       - if: always()
-        run: docker cp deb:/home/ann/run.cast . && docker exec deb cat /tmp/opened
+        run: docker cp deb:/home/ann/run.cast . && docker exec deb sh -c 'cat /tmp/opened || true'
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: "cast debian ${{ matrix.release }} ${{ matrix.who }} ${{ matrix.on }} ${{ matrix.docker && 'with Docker' || '' }} ${{ matrix.how }}", path: run.cast }
+        with: { name: "cast debian ${{ matrix.release }} ${{ matrix.who }} ${{ matrix.on }} ${{ matrix.docker && 'with Docker' || '' }}${{ matrix.headless && 'without a screen' || '' }} ${{ matrix.how }}", path: run.cast }
 
   mesh:      # Skywire alone, against its real network: minutes instead of an hour
     strategy:
       fail-fast: false
       matrix:
-        how: [direct, docker]
+        how: [direct, docker, earning]
     runs-on: ubuntu-24.04
     name: mesh on debian, ${{ matrix.how }}
     timeout-minutes: 25

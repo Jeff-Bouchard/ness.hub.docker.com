@@ -2,8 +2,8 @@
 # /opt/ness/ness-boot.sh — run as root by ness.service at every boot of the NESS Raspberry Pi image.
 #
 # First boot: waits for the user Raspberry Pi Imager created, copies the hub to ~/ness.hub.docker.com,
-# runs ./deploy-ness.sh --yes as that user (update from GitHub master, fix, deploy, test), then shows
-# the console address and its QR code on the screen before the login prompt.
+# runs ./deploy-ness.sh --yes as that user (update from GitHub master, fix, deploy, test), then says on
+# the screen, before the login prompt, how to log in from another computer and type: ness
 # Later boots: ./deploy-ness.sh --yes --no-update (every run repairs; updates are yours to run).
 # Green ACT LED: beating = working, solid = NESS is up, fast blink = look at the screen or
 # /var/log/ness/boot.log. Opt out of the boot run: touch /etc/ness/no-autostart
@@ -46,30 +46,26 @@ password in OS customisation (Edit settings): NESS installs for that user."
   sudo -u "$u" -H env NESS_BOOT=1 bash "$hub/deploy-ness.sh" "${args[@]}" </dev/null
   local rc=$?
 
-  local url
-  url="$(cd "$hub" && sudo -u "$u" -H bash -c '. lib/ports.sh; ness_ports_load "$PWD" >/dev/null 2>&1; ness_suite_url' 2>/dev/null)"
   if [ "$rc" = 0 ]; then
     touch /var/lib/ness/installed; led default-on
-    issue "NESS is up.  Console: ${url:-http://ness.local:46601/console}
-Then, to reach it from anywhere: card \"From anywhere\" > Pair my phone (Skywire)." "${url:-}"
+    issue "NESS is up. On another computer, open a terminal and type:
+    ssh $u@$(hostname).local
+then, once you are in:
+    ness"
   else
     led timer
     issue "NESS did not fully start (rc $rc): see /var/log/ness/boot.log, or log in and run
-  cd ~/ness.hub.docker.com && ./deploy-ness.sh      (it repairs)" ""
+  cd ~/ness.hub.docker.com && ./deploy-ness.sh      (it repairs)"
   fi
   return 0
 }
 
-# the screen before login: /etc/issue (re-read by the login prompt), with a QR code of the console
+# the screen before login: /etc/issue (re-read by the login prompt)
 issue() {
-  local text="$1" url="${2:-}"
+  local text="$1"
   {
     printf '\n  NESS node \\n  (\\l)\n\n'
     printf '%s\n' "$text" | sed 's/^/  /'
-    if [ -n "$url" ] && command -v qrencode >/dev/null 2>&1; then
-      printf '\n  Scan with a phone or laptop on the same network:\n\n'
-      qrencode -t UTF8 -m 2 "$url" | sed 's/^/    /'
-    fi
     printf '\n'
   } > /etc/issue
   cat /etc/issue

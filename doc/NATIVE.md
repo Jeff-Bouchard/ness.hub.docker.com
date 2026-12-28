@@ -40,5 +40,5 @@ suite on 46601 (all from `lib/ports.sh`, never stock ports). An existing `emerco
 if it sets no `rpcport`, your node is on the stock 6662 and `install` tells you to add `rpcport=` and `port=`.
 If another program holds the suite's port, `start` names it instead of claiming the suite is running.
 
-**Headless box.** `SUITE_BIND=lan` in `.env` (or `./deploy-ness.sh --lan`) runs the suite on the box's
-private LAN address instead of 127.0.0.1; browse to it from another machine on the LAN.
+**Headless box.** Type `ness`: it opens the console on your phone (Skywire) or your own computer (SSH), encrypted. The
+suite itself stays on 127.0.0.1. After a power cut `ness-start.service` starts everything again, layer by layer.

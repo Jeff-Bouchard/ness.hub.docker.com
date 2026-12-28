@@ -11,6 +11,8 @@ privateness/SKYCOIN_COMMIT text eol=lf
 *.rs          text eol=lf
 ness-link/Cargo.lock text eol=lf
 hand/words.*  text eol=lf
+hand/home.*   text eol=lf
+ness          text eol=lf
 hand/*.html   text eol=lf
 *.patch       -text
 *.mp3         binary

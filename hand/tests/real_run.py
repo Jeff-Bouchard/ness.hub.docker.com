@@ -2,6 +2,7 @@
 Nothing is a stand-in. Watches the page's state on a desktop, and writes the terminal as an asciicast.
 
     python3 real_run.py --branch master --minutes 330 --cast run.cast [--password secret] [-- --native ...]
+    python3 real_run.py --screen          only the word "ness", on a machine without a screen: does it say that NESS runs?
 
 Ends with 0 only when the install says it is ready, the console answers, and a second run is as good."""
 import argparse, json, os, re, shutil, subprocess, sys, threading, time, urllib.request
@@ -10,6 +11,7 @@ WIN = os.name == "nt"
 a = argparse.ArgumentParser()
 a.add_argument("--branch", default="master"); a.add_argument("--minutes", type=float, default=330)
 a.add_argument("--password", default=""); a.add_argument("--root-password", default=""); a.add_argument("--cast", default="run.cast")
+a.add_argument("--screen", action="store_true"); a.add_argument("--headless", action="store_true", help="over SSH, no desktop: what is said, and the word ness")
 a.add_argument("--stop-at", default="", help="good enough: this layer is being worked on (0 = the chain is being read)")
 a.add_argument("--must", default="", help="layers that have to be proven, such as 0,1,2.5,5,7"); a.add_argument("rest", nargs="*")
 A = a.parse_args()
@@ -94,7 +96,18 @@ def run(minutes):
     return t.code, events(), t
 
 
-if os.path.exists(A.cast): os.remove(A.cast)
+def screen(minutes=3):
+    """The word "ness", as somebody types it who logged in again."""
+    t, end = Terminal("ness"), time.time() + minutes * 60
+    while time.time() < end and t.code is None and not re.search(r"NESS +running", re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", t.text)): time.sleep(1)
+    if t.code is not None or time.time() >= end: t.close("ness does not say that NESS runs")
+    t.write("q")
+    while t.code is None and time.time() < end: time.sleep(.2)
+    print("ness: runs, and closes with q" if t.code == 0 else "ness ended with %s" % t.code, flush=True); return t.code
+
+
+if os.path.exists(A.cast) and not A.screen: os.remove(A.cast)
+if A.screen: sys.exit(screen())
 code, ev, t = run(A.minutes)
 print("\n---- terminal ----\n" + re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", t.text)[-6000:])
 log = os.path.join(STATE, "log")
@@ -110,6 +123,10 @@ done = [e for e in ev if e[1] == "done"]
 if not done: sys.exit("ended without a word")
 page = urllib.request.build_opener(urllib.request.ProxyHandler({})).open(done[-1][2], timeout=30)
 print("the console answers: %s, %d bytes" % (page.status, len(page.read())))
+if A.headless:
+    said = re.sub(r"\s+", " ", re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", t.text)); want = ("Leave this window open for now", "You may close this window now", "Your NESS is ready", "To see your NESS, type: ness")
+    if [x for x in want if x not in said] or "http://" in said.split("n for no")[-1]: sys.exit("without a screen it should say: " + "; ".join(want) + "; and no address")
+    if screen(): sys.exit(1)
 print("\nonce more, as everyone is told to when something is off")
 code, ev, t = run(45)
 print("ready again" if code == 0 else open(log, encoding="utf-8", errors="replace").read()[-8000:])

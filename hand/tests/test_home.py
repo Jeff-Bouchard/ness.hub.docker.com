@@ -1,0 +1,238 @@
+"""The way without a screen: the install over SSH, the question about earning, and the screen "ness".
+Real scripts in a real terminal; docker, sudo, systemctl and skywire are stand-ins, and nothing is installed.
+
+    python3 hand/tests/test_home.py      its parts run side by side"""
+import importlib.util, json, os, pathlib, pty, random, re, select, shutil, signal, subprocess, sys, tempfile, time
+
+HUB = pathlib.Path(__file__).resolve().parents[2]
+PART = os.environ.get("PART", "")
+if not PART:
+    runs = [subprocess.Popen([sys.executable, *sys.argv], env={**os.environ, "PART": x}, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+            for x in ("keys", "ask", "install", "closed", "rented", "screen", "rules")]
+    outs = [x.communicate()[0] for x in runs]
+    print("\n".join(outs)); sys.exit(any(x.returncode for x in runs))
+bad = 0
+
+# public test keys from BIP 32, depth 3 and 4 and 1; nobody's
+X3 = "xpub6D4BDPcP2GT577Vvch3R8wDkScZWzQzMMUm3PWbmWvVJrZwQY4VUNgqFJPMM3No2dFDFGTsxxpG5uJh7n7epu4trkrX7x7DogT5Uv6fcLW5"
+X4 = "xpub6FHa3pjLCk84BayeJxFW2SP4XRrFd1JYnxeLeU8EqN3vDfZmbqBqaGJAyiLjTAwm6ZLRQUMv1ZACTj37sR62cfN7fe5JnJ7dh8zL4fiyLHV"
+X1 = "xpub68Gmy5EdvgibQVfPdqkBBCHxA5htiqg55crXYuXoQRKfDBFA1WEjWgP6LHhwBZeNK1VTsfTFUHCdrfp1bgwQ9xv5ski8PX9rL2dZXvgGDnw"
+PRV = "xprv9z4pot5VBttmtdRTWfWQmoH1taj2axGVzFqSb8C9xaxKymcFzXBDptWmT7FwuEzG3ryjH4ktypQSAewRiNMjANTtpgP4mLTj34bhnZX7UiM"
+SEED = "abandon ability able about above absent absorb abstract absurd abuse access accident"
+MINE = "2ZqT7BemNU4oVrhgzwSpwHG1PE9uxsov1w9"
+PK = "02" + "ab" * 32
+
+
+def ck(what, good, seen=""):
+    global bad
+    bad += not good
+    print("  %s %s" % ("ok  " if good else "FAIL", what) + ("" if good or not seen else "\n" + seen[-1500:]), flush=True)
+
+
+def plain(s):
+    return re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", s).replace("\r", "")
+
+
+def flat(s):
+    return re.sub(r"\s+", " ", plain(s))
+
+
+class Box:
+    """A copy of the hub and a home, with stand-ins; what they are told goes to <t>/said."""
+    def __init__(self, name, virtual=False, skywire=True, env=""):
+        self.t = pathlib.Path(tempfile.mkdtemp(prefix="home-%s-" % name)); self.hub, b = self.t / "a hub", self.t / "bin"
+        shutil.copytree(HUB, self.hub, ignore=shutil.ignore_patterns(".git", ".env*", "film", "voice"))
+        b.mkdir(); (self.t / "sky").mkdir(); (self.t / "etc").mkdir()
+        if env: (self.hub / ".env").write_text(env)
+        a = self.hub / "assemble.sh"
+        a.write_text(a.read_text().replace("sleep 30", "sleep 2").replace("prove panel 180", "prove panel 3"))
+        p = self.hub / "lib/ports.sh"                            # this machine is a virtual one itself
+        p.write_text(p.read_text() + "\nness_virtual() { %s; }\n" % ("true" if virtual else "false"))
+        d = self.hub / "lib/doctor.sh"                           # its places are moved into the test's own folder
+        d.write_text(d.read_text().replace("/opt/skywire", str(self.t / "sky")).replace("/etc/systemd/system", str(self.t / "etc")).replace("/usr/local/", str(self.t) + "/local/")
+                     + '\ndoctor_scan() { echo "deep words"; DOC_DESC=("install packages: libxml2-dev"); }\ndoctor_fix() { [ "$DOCTOR_YES" = 1 ] && echo fixed > "%s/fixed"; _dfix_cmd; sleep 1; }\n' % self.t)
+        h = self.hub / "lib/hand.sh"; h.write_text(h.read_text().replace("/usr/local/", str(self.t) + "/local/"))
+        (self.hub / "e2e-test.sh").write_text("exit 0\n"); (self.t / "local/bin").mkdir(parents=True)
+        shutil.copy(HUB / "hand/tests/fake-docker", b / "docker")
+        say = '#!/bin/bash\necho "%%s $*" >> "%s/said"\n' % self.t
+        (b / "sudo").write_text(say % "sudo" + 'while [[ "$1" = -* ]]; do [ "$1" = -p ] && shift; [ "$1" = -v ] && exit 0; shift; done; exec "$@"\n')
+        (b / "systemctl").write_text(say % "systemctl" + 'exit 0\n')
+        (b / "qrencode").write_text('#!/bin/bash\ncat > "%s/qr"; echo "[QR]"\n' % self.t)
+        (b / "pgrep").write_text("#!/bin/bash\nexit 0\n")
+        if skywire:
+            (b / "skywire").write_text(say % "skywire" + """case "$*" in
+  *"visor pk"*) echo %s ;;
+  *"tp ls"*) echo '[{"type":"sudph"},{"type":"stcpr"},{"type":"dmsg"}]' ;;
+  *"ut tpd"*) echo "[2026] INFO something"; printf '[{"pk":"%s","on":true,"version":"v1","daily":{"%%s":"%%s"}}]' "$(date -u +%%F)" "$(cat %s/up)" ;;
+  *"reward lookup"*) echo '[{"pk":"%s","days":7,"history":[{"date":"a","amount":1.25,"share":1,"sent":true},{"date":"b","amount":2,"share":1,"sent":true},{"date":"c","amount":9,"share":1,"sent":false}]}]' ;;
+esac
+""" % (PK, PK, self.t, PK))
+            (self.t / "sky/skywire.json").write_text("{}")
+        (self.t / "up").write_text("81.25")
+        for f in b.iterdir(): f.chmod(0o755)
+        self.e = {k: v for k, v in os.environ.items() if not k.startswith(("SSH_", "NESS_", "DISPLAY", "WAYLAND", "SUITE_"))}
+        self.e.update(PATH="%s:%s" % (b, self.e["PATH"]), HOME=str(self.t), FAKE_DIR=str(self.t), LANG="en_US.UTF-8", LC_ALL="en_US.UTF-8", USER="ann", TERM="xterm",
+                      SSH_CONNECTION="203.0.113.9 50000 203.0.113.20 2222")
+
+    def start(self, *cmd, **env):
+        self.out = ""
+        self.pid, self.fd = pty.fork()
+        if not self.pid:
+            os.chdir(self.t); os.execvpe(cmd[0], cmd, {**self.e, **env})
+        return self
+
+    def until(self, pattern, secs=40):
+        end = time.time() + secs
+        while time.time() < end:
+            if re.search(pattern, flat(self.out)): return True
+            if select.select([self.fd], [], [], .2)[0]:
+                try: self.out += os.read(self.fd, 65536).decode("utf-8", "replace")
+                except OSError: return bool(re.search(pattern, flat(self.out)))
+        return False
+
+    def type(self, s, wait=None):
+        """types it once the question is there; what was said before is put aside"""
+        ok = wait is None or self.until(wait)
+        if not ok: print("     never asked: %s\n%s" % (wait, plain(self.out)[-1200:]))
+        self.before, self.out = self.out, ""; os.write(self.fd, s.encode()); return ok
+
+    def end(self, secs=60):
+        self.until(r"\0", secs)
+        return os.waitstatus_to_exitcode(os.waitpid(self.pid, 0)[1])
+
+    def env(self, k):
+        f = self.hub / ".env"
+        return next((l.split("=", 1)[1] for l in f.read_text().splitlines() if l.startswith(k + "=")), None) if f.exists() else None
+
+    def holds(self, text):
+        return [str(f) for f in self.t.rglob("*") if f.is_file() and "/hand/tests/" not in str(f) and text.encode() in f.read_bytes()]
+
+    def said(self):
+        f = self.t / "said"; return f.read_text() if f.exists() else ""
+
+    def clean(self):
+        subprocess.run(["pkill", "-f", str(self.hub)]); shutil.rmtree(self.t, ignore_errors=True)
+
+
+ASK = lambda b, **e: b.start("bash", "-c", '"%s" -I "%s/hand/home.py" "%s" ask > "%s/choice"' % (sys.executable, b.hub, b.hub, b.t), **e)
+CHOICE = lambda b: (b.t / "choice").read_text().strip()
+
+if PART == "keys":
+    print("which key is taken")
+    spec = importlib.util.spec_from_file_location("home", HUB / "hand/home.py"); sys.argv = ["home.py", str(HUB)]
+    home = importlib.util.module_from_spec(spec); spec.loader.exec_module(home); kind = home.key_kind
+    ck("the account key, also with blanks around it or pasted as a terminal does", [kind(x) for x in (X3, "  %s \n" % X3, "\x1b[200~%s\x1b[201~" % X3, '"%s"' % X3)] == ["ok"] * 4)
+    ck("other keys of the wallet are not", [kind(X4), kind(X1)] == ["chain"] * 2)
+    ck("whatever can spend is recognised", [kind(x) for x in (PRV, SEED, SEED + " " + SEED, "ab" * 32, "0x" + "cd" * 32, "abandon, ability, able, about, above, absent")] == ["spend"] * 6)
+    ck("a single address, nothing, and nonsense", [kind(MINE), kind(""), kind(" \n"), kind("hello"), kind("y"), kind("https://example.org/"), kind("$(id)")] == ["single", "none", "none", "typo", "typo", "typo", "typo"])
+    rnd = random.Random(7); wrong = 0
+    for _ in range(4000):
+        i = rnd.randrange(4, len(X3)); c = rnd.choice(home.B58.replace(X3[i], "")); wrong += kind(X3[:i] + c + X3[i + 1:]) == "ok"
+    ck("4000 keys with one wrong letter: none passes", not wrong); ck("cut short or doubled: no", kind(X3[:-1]) != "ok" and kind(X3 + X3) != "ok")
+    day = "2026-12-28"
+    ck("up-time and pay read as Skywire gives them", home.uptime([{"pk": PK, "daily": {day: "81.25"}}], PK, day) == 81.25 and home.uptime([{"pk": PK, "daily": {day: "99%"}}], PK, day) == 99
+       and home.uptime(None, PK, day) is None and home.uptime([], PK, day) is None and home.uptime([{"pk": PK, "daily": None}], PK, day) is None and home.uptime("text", PK, day) is None
+       and home.paid([{"pk": PK, "error": "x"}], PK) is None and home.paid([{"pk": PK, "history": None}], PK) == 0 and home.links(None) == 0 and home.links({"a": [{"type": "sudph"}]}) == 1)
+    en, fr = ({l.split("=", 1)[0]: l.split("=", 1)[1] for l in (HUB / ("hand/home." + x)).read_text("utf-8").splitlines()} for x in ("en", "fr"))
+    ck("English and French say the same things", list(en) == list(fr) and all(en[k].count("{}") == fr[k].count("{}") for k in en) and all(v.strip() for v in fr.values()))
+
+if PART == "ask":
+    print("the question")
+    b = Box("ask"); ASK(b); b.type("\n", "Enter for no:"); rc = b.end()
+    ck("Enter means no; the price is said before", rc == 0 and CHOICE(b) == "no" and "internet address, every hour" in flat(b.before) and "Is someone looking for you? Then say no" in flat(b.before))
+    ASK(b); b.type("y\n", "Enter for no:"); b.type(PRV + "\n", "Never type your secret words"); ck("a key that can spend: screen cleared, said plainly", b.until("can spend your coins") and "\x1b[3J" in b.out)
+    b.type(SEED + "\n", "No wallet yet"); ck("the secret words: the same", b.until("can spend your coins") and "\x1b[3J" in b.out)
+    b.type(X4 + "\n", "No wallet yet"); b.type(MINE + "\n", "another key of your wallet"); b.type(X3[:-3] + "\n", "single address"); b.type(X3 + "\n", "Something is missing")
+    b.type("n\n", r"go to xpub6D4BD\.\.\."); b.type(X3 + "\n", "> "); b.type("\n", "Right"); rc = b.end()
+    ck("the account key is taken, once it was seen and confirmed", rc == 0 and CHOICE(b) == X3)
+    ck("nothing that can spend is in any file", not b.holds(PRV[:30]) and not b.holds(SEED[:40]))
+    ASK(b); b.type("y\n", "Enter for no:"); b.type("\n", "No wallet yet"); ck("no wallet yet: nothing is decided", b.end() == 0 and CHOICE(b) == "")
+    ASK(b, NESS_EARN_BEFORE=MINE); b.type("\n", "already has a Skywire reward key: 2ZqT7Bemn?"[:-2]); ck("whoever earns already goes on with one Enter", b.end() == 0 and CHOICE(b) == MINE)
+    ASK(b, NESS_EARN_BEFORE=MINE); b.type("n\n", "Go on earning"); ck("or stops", b.end() == 0 and CHOICE(b) == "no")
+    ASK(b, LC_ALL="fr_CA.UTF-8"); b.type("o\n", "pour non :"); b.type("\n", "mots secrets"); ck("in French", b.end() == 0 and CHOICE(b) == "")
+    b.clean()
+
+GO = ("bash", "-c", 'exec bash "$HOME/a hub/deploy-ness.sh" --hand --no-update')
+if PART == "install":
+    print("the install over SSH, on a computer of one's own")
+    b = Box("install"); b.start(*GO)
+    ck("two questions are announced", b.type("\n", "n for no") and "You answer two questions" in flat(b.before))
+    b.type("y\n", "Enter for no:"); b.type(X3 + "\n", "> "); b.type("\n", "Right"); rc = b.end()
+    s = flat(b.out)
+    ck("ends well, in plain words, with the word to type", rc == 0 and "Your NESS is ready" in s and re.search(r"To see your NESS, type: ness\b", s) and "[ness]" not in s and "deep words" not in s, b.out)
+    ck("says when the window may be closed, after the work that needs the person", s.index("Leave this window open for now") < s.index("You may close this window now") < s.index("Your NESS is ready"))
+    ck("no address on the network, no QR of one", "http://" not in s and b.env("SUITE_BIND") == "loopback" and b.env("SUITE_BIND_ADDR") == "127.0.0.1")
+    ck("the choice is where Skywire reads it, for root alone", (b.t / "sky/ness-earn").read_text().strip() == X3 and (b.t / "sky/ness-earn").stat().st_mode & 0o77 == 0 and b.env("NESS_EARN") == X3 and (b.hub / ".env").stat().st_mode & 0o77 == 0)
+    ck("kept new once a week, and started again with it", (b.t / "etc/ness-skywire-update.timer").exists() and "restart skywire" in b.said() and "enable --now ness-skywire-update.timer" in b.said() or not os.path.isdir("/run/systemd/system") and "restart skywire" in b.said(), b.said())
+    b.start(*GO); b.type("\n", "n for no"); rc = b.end()
+    ck("the next time it is not asked again", rc == 0 and "can earn" not in flat(b.before + b.out) and "You answer one question" in flat(b.before))
+    b.clean()
+
+if PART == "closed":
+    print("the window is closed as soon as it may be")
+    b = Box("closed", env="NESS_EARN=no\n"); b.start(*GO, FAKE_SLEEP="1"); b.type("\n", "n for no"); ok = b.until("You may close this window now"); os.close(b.fd)
+    end = time.time() + 60; ev = b.t / ".ness/hand/events"
+    while time.time() < end and "\tdone\t" not in ev.read_text(): time.sleep(.5)
+    ck("NESS goes on to the end without it", ok and "\tdone\t" in ev.read_text() and "\tstop\t" not in ev.read_text(), ev.read_text())
+    try: os.waitpid(b.pid, 0)
+    except OSError: pass
+    b.clean()
+
+if PART == "rented":
+    print("a rented machine, and one that sent its console over the network before")
+    b = Box("rented", virtual=True, env="SUITE_BIND=lan\nSUITE_BIND_ADDR=192.168.1.5\nCONSOLE_TRUST_LAN=192.168.1.0/24\n"); b.start(*GO); b.type("\n", "n for no"); rc = b.end(); s = flat(b.out)
+    ck("says that it cannot earn here, and asks nothing", rc == 0 and "Skywire pays nothing for those" in s and "Enter for no" not in s and "You answer one question" in flat(b.before) and not b.env("NESS_EARN"), b.out)
+    ck("the console is back on this machine alone", [b.env(k) for k in ("SUITE_BIND", "SUITE_BIND_ADDR", "CONSOLE_TRUST_LAN", "CONSOLE_LAN_HOSTS")] == ["loopback", "127.0.0.1", "", ""])
+    b.start("bash", str(b.hub / "ness")); ck("the screen says it too", b.until("not possible on a rented or virtual machine")); b.type("q"); b.end(); b.clean()
+
+if PART == "screen":
+    print("the screen")
+    b = Box("screen", env="NESS_EARN=%s\n" % X3); b.start("bash", str(b.hub / "ness"))
+    ck("up-time, pay, and only what was sent", b.until(r"3\.250 SKY") and b.until(r"81 %") and "enough for today" in flat(b.out) and "xpub6D4BD...6fcLW5" in flat(b.out), b.out)
+    ck("NESS pay is said to be not started", "NESS pay has not started yet" in flat(b.out)); ck("the suite does not run: it says so", "not running. Press r" in flat(b.out))
+    b.type("c"); ck("my computer: the SSH line, as this login came in", b.until(r"ssh -L 46601:127\.0\.0\.1:46601 -p 2222 ann@203\.0\.113\.20.*http://127\.0\.0\.1:46601/console"), b.out)
+    b.type("\n"); b.type("p", "use NESS on my phone"); ck("my phone: a code to scan, once", b.until("It works once"), b.out)
+    link = (b.t / "qr").read_text(); ck("it leads to this computer over Skywire", re.fullmatch(r"https://skywire\.dev/\?skynet=[a-z2-7]{53}\.skynet:46603/mesh/pair/[\w-]{16}&kiosk=1", link) is not None and link not in b.out, link)
+    b.type("\n"); ck("and is gone from the screen afterwards", b.until("use NESS on my phone") and "\x1b[3J" in b.out)
+    b.type("e"); b.type("n\n", "Type n to stop"); ok = b.until("All right, no earning")
+    ck("stopping: Skywire is told, the timer goes", ok and (b.t / "sky/ness-earn").read_text() == "no\n" and b.env("NESS_EARN") == "no", b.said())
+    b.type("\n"); ck("the screen says no", b.until(r"Earning no\b")); b.type("e"); b.type("y\n", "Enter for no:"); b.type(X3 + "\n", "> "); b.type("\n", "Right")
+    ck("and on again", b.until("This computer earns from now on") and (b.t / "sky/ness-earn").read_text().strip() == X3); b.type("\n")
+    b.type("q", "close this screen"); ck("q leaves the terminal as it was", b.end() == 0)
+    ck("the key is in no command line", X3 not in b.said(), b.said())
+    sc, was = b.t / "bin/systemctl", (b.t / "bin/systemctl").read_text(); sc.write_text(was.replace("exit 0", '[ "$1" != restart ]')); earn = b.t / "sky/ness-earn"
+    b.start("bash", str(b.hub / "ness")); b.type("e", "close this screen"); b.type("n\n", "Type n to stop"); ok = b.until("Skywire did not start again"); b.type("\n")
+    ck("a no holds even if Skywire does not start again; it is stopped then", ok and earn.read_text() == "no\n" and b.env("NESS_EARN") == "no" and "systemctl stop skywire" in b.said() and not (b.t / "etc/ness-skywire-update.timer").exists(), "%s %r %s\n" % (ok, earn.read_text(), b.env("NESS_EARN")) + b.said()[-900:] + b.before[-500:])
+    b.type("e", r"Earning no\b"); b.type("y\n", "Enter for no:"); b.type(X3 + "\n", "> "); b.type("\n", "Right"); ok = b.until("Nothing was changed"); b.type("\n")
+    ck("a yes that fails is a no, not half a yes", ok and earn.read_text() == "no\n" and b.env("NESS_EARN") == "no" and not (b.t / "etc/ness-skywire-update.timer").exists(), "%s %r %s\n" % (ok, earn.read_text(), b.env("NESS_EARN")) + b.said()[-900:] + b.before[-500:])
+    sc.write_text(was); b.type("e", r"Earning no\b"); b.type("y\n", "Enter for no:"); b.type(X3 + "\n", "> "); b.type("\n", "Right"); ok = b.until("earns from now on"); b.type("\n")
+    ck("and once Skywire is well again, the yes works", ok and earn.read_text().strip() == X3 and not (b.t / "sky/ness-earn.todo").exists(), b.out); b.type("q", "close this screen"); b.end()
+    (b.t / "up").write_text("12"); b.start("bash", str(b.hub / "ness"), LC_ALL="fr_CA.UTF-8"); ck("in French, and not enough yet", b.until("il faut 75 %") and "NESS sur" in flat(b.out)); b.type("q"); b.end()
+    (b.t / "bin/sudo").write_text("#!/bin/sh\nexit 1\n"); (b.t / "bin/id").write_text('#!/bin/sh\n[ "$1" = -u ] && echo 1000 || echo ann\n'); (b.t / "bin/id").chmod(0o755)
+    b.start("bash", str(b.hub / "ness")); b.type("e", "close this screen"); b.type("n\n", "Type n to stop"); b.until("> ", 5); os.write(b.fd, b"wrong\n")
+    ck("without the password nothing changes, and it says so", b.until("Nothing was changed") and b.env("NESS_EARN") == X3 and (b.t / "sky/ness-earn").read_text().strip() == X3, b.out)
+    os.kill(b.pid, signal.SIGKILL); b.clean()
+
+if PART == "rules":
+    print("what the scripts promise")
+    b = Box("rules")
+    sh = lambda s, **e: subprocess.run(["bash", "-c", 'cd "%s"; HUB="$PWD" MODE=auto; . lib/ports.sh; . lib/repair.sh; . lib/hand.sh; . lib/doctor.sh; ness_py; %s' % (b.hub, s)], env={**b.e, **e}, capture_output=True, text=True, stdin=subprocess.DEVNULL)
+    ck("without a screen: SSH, or no desktop at all; not under a desktop", [sh("ness_headless").returncode, sh("ness_headless", SSH_CONNECTION="").returncode, sh("ness_headless", DISPLAY=":0").returncode] == [0, 0, 1])
+    ck("a public address is still refused, one of a tunnel is not", sh('SUITE_BIND=8.8.8.8 ness_bind_load "$HUB"').returncode == 1 and sh('SUITE_BIND=10.7.0.1 SUITE_LAN_CIDR=10.7.0.0/24 ness_bind_load "$HUB"').returncode == 0)
+    ck("only a key or no is ever handed on", [sh("ness_earn_ok '%s'" % x).returncode for x in ("no", X3, MINE, "", "$(id)", "x; id", "a b")] == [0, 0, 0, 1, 1, 1, 1])
+    u = sh("_d_boot_unit").stdout; (b.t / "ness-start.service").write_text(u)
+    v = subprocess.run(["systemd-analyze", "verify", str(b.t / "ness-start.service")], capture_output=True, text=True) if shutil.which("systemd-analyze") else None
+    ck("the start after a power cut runs as the person, not as root of the machine", "User=" in u and 'ness-native.sh" boot' in u and "ProtectSystem" not in u and (v is None or "ness-start" not in v.stderr.replace("Failed to prepare", "")), v and v.stderr or u)
+    n = b.hub / "ness-native.sh"; n.write_text(n.read_text().replace("60 : 600", "1 : 1"))      # tries again after a second here, not a minute
+    (b.hub / "assemble.sh").write_text('ls "$HOME/.ness/run" >> "$HOME/runs"; echo x >> "$HOME/tries"; [ "$(wc -l < "$HOME/tries")" = 3 ]\n')
+    (b.hub / ".env").unlink(missing_ok=True)
+    for d in (".ness/run", ".ness/hand", "a hub/.ness-deploy.lock"): (b.t / d).mkdir(parents=True, exist_ok=True)
+    (b.t / ".ness/run/suite.pid").write_text("1"); (b.t / "a hub/.ness-deploy.lock/pid").write_text(str(os.getpid()))
+    try: r = subprocess.run(["bash", str(n), "boot"], env=b.e, stdin=subprocess.DEVNULL, capture_output=True, text=True, start_new_session=True, timeout=30); o = r.stdout + r.stderr
+    except subprocess.TimeoutExpired as x: r, o = None, str(x.stdout)
+    ck("after a power cut: old numbers and an old lock mean nothing, and it tries until it works", r is not None and r.returncode == 0 and (b.t / "tries").read_text() == "x\n" * 3 and not (b.t / "runs").read_text().strip()
+       and "\tdone\t" in (b.t / ".ness/hand/events").read_text() and not (b.hub / ".ness-deploy.lock").exists(), o)
+    r = subprocess.run(["bash", str(b.hub / "ness")], env=b.e, stdin=subprocess.DEVNULL, capture_output=True, text=True, start_new_session=True)
+    ck("without a terminal it says so", r.returncode == 1 and "needs a terminal" in r.stdout); b.clean()
+
+print("%s failed" % bad); sys.exit(bool(bad))

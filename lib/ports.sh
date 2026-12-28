@@ -102,28 +102,23 @@ ness_ports_load() {
 }
 
 # Where the NESS Suite (web + /console) listens. SUITE_BIND in .env or the environment:
-#   loopback (default)  127.0.0.1 — this machine only
-#   lan                 this machine's private LAN address (headless Pi: browse from another box)
-#   <ip>                that private address
-# Never 0.0.0.0: that would also expose it on Yggdrasil/public interfaces. A non-private address
-# is refused. Exports SUITE_BIND_ADDR, CONSOLE_TRUST_LAN (the LAN subnet the console trusts) and
-# CONSOLE_LAN_HOSTS (Host names a LAN browser may use: the IP, hostname, hostname.local).
-# No SUITE_BIND chosen yet (none in .env, no --lan/--loopback)? A headless Linux box (no desktop
-# session; a Pi over SSH) gets the console on its private LAN address, a desktop stays on loopback.
-# Written to .env once, so it is decided only the first time; --loopback or --lan changes it.
-ness_bind_auto() {
-  local hub="${1:-.}" ip
-  [ "${NESS_IMAGE_BUILD:-0}" = 1 ] && return 0   # decided on the Pi itself, at first boot
-  [ -z "${SUITE_BIND:-}" ] && ! grep -qE "^SUITE_BIND=" "$hub/.env" 2>/dev/null || return 0
-  [ "$(uname -s)" = Linux ] && [ -z "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] || return 0
-  if command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ] && [ -z "${SSH_CONNECTION:-}" ]; then
-    [ "$(systemctl get-default 2>/dev/null)" = graphical.target ] && return 0
-  fi
-  command -v ip >/dev/null 2>&1 || return 0
-  ip="$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<NF;i++) if($i=="src"){print $(i+1); exit}}')"
-  "$NESS_PY" -c "import ipaddress,sys; a=ipaddress.ip_address(sys.argv[1]); sys.exit(0 if any(a in ipaddress.ip_network(r) for r in ('10.0.0.0/8','172.16.0.0/12','192.168.0.0/16')) else 1)" "$ip" 2>/dev/null || return 0
-  ness_env_set "$hub" SUITE_BIND lan
-  echo "[ness] headless box: the console will be on this machine's LAN address $ip (./deploy-ness.sh --loopback keeps it on this machine only)"
+#   loopback (default)  127.0.0.1, this machine only. Without a screen: ./ness shows how to open it, over SSH
+#                       or over Skywire, both encrypted
+#   <ip>                a private address that is already inside a tunnel of yours (WireGuard) or behind your HTTPS edge
+# It speaks plain HTTP, so it is never put on a home network by itself: everyone on that network could read along.
+# "lan" did that once; it is turned back into loopback. Never 0.0.0.0, and a public address is refused.
+# Exports SUITE_BIND_ADDR, CONSOLE_TRUST_LAN (the subnet the console trusts) and CONSOLE_LAN_HOSTS (the names it answers to).
+
+# No screen here (a Pi or a server over SSH)? Then everything is said in the terminal.
+ness_headless() {
+  [ "$(uname -s)" = Linux ] && [ -z "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] && ! grep -qi microsoft /proc/version || return 1   # Linux inside Windows has Windows' screen
+  # Debian boots to "graphical" even on a server, so only a login screen for desktops tells
+  [ -n "${SSH_CONNECTION:-}" ] || [ ! -e /etc/systemd/system/display-manager.service ]
+}
+# A rented or virtual machine? Skywire's rewards do not count those.
+ness_virtual() {
+  local v; v="$(systemd-detect-virt --vm 2>/dev/null)"
+  { [ -n "$v" ] && [ "$v" != none ]; } || grep -qw hypervisor /proc/cpuinfo 2>/dev/null
 }
 
 ness_bind_load() {
@@ -131,18 +126,15 @@ ness_bind_load() {
   mode="${SUITE_BIND:-}"
   [ -n "$mode" ] || mode="$(grep -E "^SUITE_BIND=" "$hub/.env" 2>/dev/null | tail -1 | cut -d= -f2- | tr -d "\"' \r")"
   mode="${mode:-loopback}"
+  if [ "$mode" = lan ]; then
+    echo "[ness] the console is no longer sent over your network in clear: it stays on this machine. To open it from another one: ./ness" >&2
+    mode=loopback
+  fi
   case "$mode" in
     loopback|127.0.0.1|localhost)
       export SUITE_BIND=loopback SUITE_BIND_ADDR=127.0.0.1 CONSOLE_TRUST_LAN="" CONSOLE_LAN_HOSTS="" ;;
     *)
-      if [ "$mode" = lan ]; then
-        command -v ip >/dev/null 2>&1 || { echo "[ness] SUITE_BIND=lan needs the ip command (iproute2); or set SUITE_BIND=<your LAN IP>" >&2; return 1; }
-        ip="$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<NF;i++) if($i=="src"){print $(i+1); exit}}')"
-        [ -n "$ip" ] || ip="$(ip -4 -o addr show scope global 2>/dev/null | awk '{sub(/\/.*/,"",$4); print $4; exit}')"
-        [ -n "$ip" ] || { echo "[ness] SUITE_BIND=lan: no LAN IPv4 address found on this machine" >&2; return 1; }
-      else
-        ip="$mode"
-      fi
+      ip="$mode"
       if ! "$NESS_PY" -c "import ipaddress,sys; a=ipaddress.ip_address(sys.argv[1]); sys.exit(0 if a.version==4 and any(a in ipaddress.ip_network(r) for r in ('10.0.0.0/8','172.16.0.0/12','192.168.0.0/16')) else 1)" "$ip" 2>/dev/null; then
         echo "[ness] SUITE_BIND: $ip is not a private LAN address (10/8, 172.16/12, 192.168/16) — refused (the console must never face the internet over plain HTTP)" >&2
         return 1
@@ -169,6 +161,7 @@ ness_bind_load() {
 # The console URL to print or open (the address the suite is bound to).
 ness_suite_url() { echo "http://${SUITE_BIND_ADDR:-127.0.0.1}:${SUITE_HTTP_PORT}/console"; }
 
+ness_env_get() { grep -E "^$2=" "$1/.env" 2>/dev/null | tail -1 | cut -d= -f2- | tr -d "\"' \r"; }
 # Set VAR=VALUE in <hub>/.env (replace the line, or append), mode 600. VALUE is written raw;
 # pass it pre-quoted if it holds '$'. Docker Compose reads .env by itself, so plain
 # `docker compose down/ps/logs` see the same ports and secrets as the scripts.

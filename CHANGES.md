@@ -1,5 +1,16 @@
 # Container and Configuration Changes
 
+## 2026-12-28 — without a screen
+
+- The same line over SSH, on a server or a Raspberry Pi: plain words in the terminal, and it says when you may close the window.
+  Without Docker, NESS starts again by itself after a power cut (`ness-start.service`).
+- `ness`: one word, one screen. It shows whether NESS runs and what the computer earns, and opens NESS on your phone (Skywire) or
+  your own computer (SSH), encrypted.
+- Earning with Skywire is a question, once, and only on a computer of your own. Enter means no, and then nothing is told to anyone.
+  With a yes, Skywire's reward service reads the machine's parts and internet address. NESS takes only a public key.
+- The console and the DNS are no longer put on a home network by themselves: `--lan` is gone and `SUITE_BIND=lan` counts as this
+  machine only. An address inside your own tunnel can still be set.
+
 ## 2026-12-28 — app store
 
 - The hub is an app for Umbrel (`umbrel-app-store.yml`, `privateness-hub/`): this repository's address is the store. Same parts, same

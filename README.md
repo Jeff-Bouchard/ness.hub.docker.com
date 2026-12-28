@@ -28,8 +28,34 @@ the last one brings the button **Open NESS**. If something is not as it should b
 the one line that repairs. English or French, after your computer's language. Press **Read aloud** and the page speaks.
 
 The page only shows how far it is. It takes no orders, never asks for a password, loads nothing from outside and is
-there for this computer alone. Without a desktop (a Pi over SSH) the terminal says the same, with a QR code at the end.
+there for this computer alone.
 The first time takes hours, because your own Emercoin node reads the whole chain before anything is built on it.
+
+### Without a screen: Raspberry Pi, server
+
+The same line, over SSH. Everything is said in the terminal, in plain words. When NESS no longer needs you, it tells you
+that you may close the window, and goes on by itself, also after a power cut. From then on one word opens your NESS:
+
+```bash
+ness
+```
+
+<img src="hand/film/ness-en.png" width="440" alt="The screen ness, an example: NESS is running, earning is on, 81 percent of today, and five letters to press: p phone, c computer, e earning, r repair, q close">
+
+It shows whether NESS runs and what the computer earns, and opens NESS on your phone or your own computer, encrypted.
+
+**Earning.** On a computer that is yours, the line asks one more question: may it earn Skycoin by carrying Skywire's
+network? Enter means no. Before you say yes, know this:
+
+- Skywire pays per day, for at least 18 hours on. The amount changes daily and is not promised by anyone
+  ([Skywire's rules](https://github.com/skycoin/skywire/blob/develop/rewards/mainnet_rules.md)).
+- Skywire's reward service then reads the parts of this computer and its internet address every hour, and this computer
+  makes links to strangers' machines. **If someone must not find you, say no.** Without a yes, none of this happens.
+- It needs a public key, the *Account xPub* of a Skycoin wallet. That key cannot spend, and NESS takes no other.
+- Rented and virtual machines are not paid. NESS says so and does not ask.
+- While it earns, Skywire's own package is brought up to date once a week, for old versions are not paid.
+
+`ness`, then `e`, changes it at any time.
 
 **Debian:** 12 and 13, on a PC or 64-bit ARM. If you gave Debian a root password when you installed it, the line first asks for that
 one, once: your user may then install programs with its own password.
@@ -207,7 +233,7 @@ free and names whoever holds one; `./resolve_port_conflicts.sh` prints the same 
 
 | Variable | Port | Bound to | What |
 |---|---|---|---|
-| `SUITE_HTTP_PORT` | 46601 | 127.0.0.1, or the LAN IP with `--lan` | NESS Suite web + `/console` (put your HTTPS edge in front) |
+| `SUITE_HTTP_PORT` | 46601 | 127.0.0.1 | NESS Suite web + `/console` (put your HTTPS edge in front) |
 | `SUITE_SMTP_PORT` | 46602 | 127.0.0.1 | TempMail SMTP intake |
 | `EMERCOIN_PORT_P2P` | 46661 | public | Emercoin P2P (emercoind runs with `-port=` this) |
 | `EMERCOIN_PORT_RPC` | 46662 | inside the hub only | Emercoin JSON-RPC (`-rpcport=` this); only the chain gate has its login |
@@ -220,7 +246,7 @@ free and names whoever holds one; `./resolve_port_conflicts.sh` prints the same 
 | `SUITE_MESH_PORT` | 46603 | 127.0.0.1, Skynet | the console over Skywire (owner/guest by Skywire key) |
 | `NESS_WALLET_MESH_PORT` | 46604 | 127.0.0.1, Skynet | the NESS node for Skywire tab wallets (read + inject, `NESS_WALLET_MESH`) |
 | `SSH_GATEWAY_PORT` | 46622 | public | EmerSSH gateway (pubkey only) |
-| `DNS_PORT` | 46653 | 127.0.0.1, or the LAN IP with `--lan` | DNS resolver for Emercoin's names (UDP + TCP) |
+| `DNS_PORT` | 46653 | 127.0.0.1 | DNS resolver for Emercoin's names (UDP + TCP) |
 | `SKYWIRE_PORT` | 46680 | 127.0.0.1 | Skywire visor UI |
 | `YGGDRASIL_PORT` | 46691 | 127.0.0.1 | Yggdrasil (TLS); joins the peers in `YGGDRASIL_PEERS` |
 | `I2P_CONSOLE_PORT` | 46657 | 127.0.0.1 | I2P console, open it as `http://localhost:46657` |
@@ -236,13 +262,11 @@ daemons keep their own internal ports; only the hub's numbers are visible on the
 All containers share one network, held by **lbrtynet** (Tier 0, started first), which publishes
 every port above. SoftEther is no longer part of the stack.
 
-**Headless box (a Pi with no screen)**: the first `./deploy-ness.sh` sees there is no desktop and serves
-the console on the box's private LAN address instead of 127.0.0.1 (remembered in `.env` as
-`SUITE_BIND=lan`; `--loopback` keeps it on the box, `--lan` forces it). Never 0.0.0.0: only that one private address (10/8, 172.16/12, 192.168/16), so it is
-not exposed on Yggdrasil or a public interface. The console answers statuses only to clients on that
-LAN subnet that address the box by its LAN IP or hostname (`rpi3b`, `rpi3b.local`), never through a
-proxy; other containers on the box get nothing. It is plain HTTP: fine on your home LAN, not across
-the internet.
+**A machine without a screen** (a Raspberry Pi, a server over SSH): the console stays on 127.0.0.1 there too. It speaks
+plain HTTP, and on a home network everyone could read along. Type `ness` on the machine: it opens the console on your
+phone (over Skywire) or on your own computer (through the SSH you already use), encrypted both times. A `SUITE_BIND=lan`
+from an earlier version is turned back into loopback. `SUITE_BIND=<private address>` remains for an address inside a
+tunnel of your own or behind your HTTPS edge; never 0.0.0.0.
 
 ## Deployment Options
 
