@@ -1,0 +1,73 @@
+name: Images for app stores
+
+# The images of the hub's app (privateness-hub/), ready to download, under this repository's own account:
+# ghcr.io/jeff-bouchard/ness-<name>. Each is built on a real machine of its kind, Intel and ARM, then joined
+# under one fingerprint. The app names every image by that fingerprint, never by a tag that can move.
+
+on:
+  push:
+    branches: ['claude/gallant-mayer-ffklms']
+    paths: ['lbrtynet/**', 'emercoin-core/**', 'chain-gate/**', 'ness-suite/**', 'skywire/**', 'ssh-gateway/**', 'privateness/**', 'pyuheprng-privatenesstools/**', 'dns-reverse-proxy/**', '.github/workflows/images.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: images-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: ${{ matrix.image }} ${{ matrix.arch }}
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [lbrtynet, emercoin-core, chain-gate, ness-suite, skywire, ssh-gateway, privateness, pyuheprng-privatenesstools, dns-reverse-proxy]
+        arch: [amd64, arm64]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.image == 'ssh-gateway' && '.' || format('./{0}', matrix.image) }}
+          file: ./${{ matrix.image }}/Dockerfile
+          platforms: linux/${{ matrix.arch }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          outputs: type=image,name=ghcr.io/jeff-bouchard/ness-${{ matrix.image }},push-by-digest=true,name-canonical=true,push=true
+          cache-from: type=gha,scope=app-${{ matrix.image }}-${{ matrix.arch }}
+          cache-to: type=gha,scope=app-${{ matrix.image }}-${{ matrix.arch }},mode=max
+      - run: mkdir d && echo "${{ steps.build.outputs.digest }}" > "d/${{ matrix.image }}.${{ matrix.arch }}"
+      - uses: actions/upload-artifact@v4
+        with: { name: 'digest-${{ matrix.image }}-${{ matrix.arch }}', path: d, retention-days: 3 }
+
+  join:
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/download-artifact@v4
+        with: { path: d, merge-multiple: true }
+      - name: One fingerprint per image
+        run: |
+          for f in d/*.amd64; do
+            n="$(basename "$f" .amd64)"; i="ghcr.io/jeff-bouchard/ness-$n"
+            docker buildx imagetools create -t "$i:${GITHUB_SHA::12}" "$i@$(cat "$f")" "$i@$(cat "d/$n.arm64")"
+            echo "IMAGE $n $i:${GITHUB_SHA::12}@$(docker buildx imagetools inspect "$i:${GITHUB_SHA::12}" --format '{{.Manifest.Digest}}')"
+          done
