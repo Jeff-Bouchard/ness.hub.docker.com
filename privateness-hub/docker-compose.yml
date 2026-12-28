@@ -20,7 +20,7 @@ services:
       APP_PORT: 46607
 
   prepare:
-    image: ghcr.io/jeff-bouchard/ness-chain-gate@sha256:0
+    image: ghcr.io/jeff-bouchard/ness-chain-gate@sha256:b67c1676c3084e9e15d7303ffd694b5de79d18436490cb5dd791e7fe741adee8
     user: "0:0"
     network_mode: none
     restart: "no"
@@ -47,7 +47,7 @@ services:
       - ${APP_DATA_DIR}/data:/data
 
   lbrtynet:
-    image: ghcr.io/jeff-bouchard/ness-lbrtynet@sha256:0
+    image: ghcr.io/jeff-bouchard/ness-lbrtynet@sha256:58b055d3c933bce7a88c1e7d7236a4c6d0873c7d3f09aa211536da5d253e6498
     ports:
       - "42424:42424/udp"       # LBRTY peer discovery
       - "46661:46661"           # Emercoin: other Emercoin nodes
@@ -69,7 +69,7 @@ services:
 
   emercoin-core:
     <<: *part
-    image: ghcr.io/jeff-bouchard/ness-emercoin-core@sha256:0
+    image: ghcr.io/jeff-bouchard/ness-emercoin-core@sha256:aacc60e0c51f48194100e736c5c869c60565412fff0675dcb650a358df5ccff3
     command: ["-rpcauth=${APP_PRIVATENESS_HUB_EMERCOIN_AUTH}", "-port=46661", "-rpcport=46662",
       "-emcdns", "-emcdnsbindip=.127.0.0.1", "-emcdnsport=46635", "-emcdnsverbose=0"]
     stop_grace_period: 120s     # it writes the chain to disk before it stops
@@ -90,7 +90,7 @@ services:
 
   chain-gate:
     <<: *part
-    image: ghcr.io/jeff-bouchard/ness-chain-gate@sha256:0
+    image: ghcr.io/jeff-bouchard/ness-chain-gate@sha256:b67c1676c3084e9e15d7303ffd694b5de79d18436490cb5dd791e7fe741adee8
     environment:
       EMERCOIN_PORT_RPC: "46662"
       EMERCOIN_RPC_USER: emercoin
@@ -106,7 +106,7 @@ services:
 
   ness-suite:
     <<: *part
-    image: ghcr.io/jeff-bouchard/ness-ness-suite@sha256:0
+    image: ghcr.io/jeff-bouchard/ness-ness-suite@sha256:6a9e8b5b854b9ab8d608d29f21083fb6f8b0f83855ac7f618f639fca9087bc3a
     environment:
       HTTP_HOST: 127.0.0.1
       HTTP_PORT: "46601"
@@ -137,7 +137,7 @@ services:
 
   skywire:
     <<: *part
-    image: ghcr.io/jeff-bouchard/ness-skywire@sha256:0
+    image: ghcr.io/jeff-bouchard/ness-skywire@sha256:38e7e48053fee177712056905a3aaf5ee347ef95e84856755c25f955cbea44d1
     volumes:
       - ${APP_DATA_DIR}/data/skywire:/root/.skywire
     tmpfs:
@@ -148,7 +148,7 @@ services:
       emercoin-core: {condition: service_healthy}
 
   ssh-gateway:
-    image: ghcr.io/jeff-bouchard/ness-ssh-gateway@sha256:0
+    image: ghcr.io/jeff-bouchard/ness-ssh-gateway@sha256:da09d5f6070b7183fe4a9fa2ca3e0d04c1df351e9fb0f5d97a4e6ffadb2d3c1e
     ports:
       - "46622:2222"
     environment:
@@ -171,7 +171,7 @@ services:
 
   privateness:
     <<: *part
-    image: ghcr.io/jeff-bouchard/ness-privateness@sha256:0
+    image: ghcr.io/jeff-bouchard/ness-privateness@sha256:7bcc7ce7df5a6f0e43e8ad74f350d3a4acd57b29deda85fb58cf24e262e83513
     environment:
       RPC_ADDR: http://127.0.0.1:46660
       PRIVATENESS_PORT_RPC: "46660"
@@ -186,7 +186,7 @@ services:
 
   pyuheprng-privatenesstools:
     <<: *part
-    image: ghcr.io/jeff-bouchard/ness-pyuheprng-privatenesstools@sha256:0
+    image: ghcr.io/jeff-bouchard/ness-pyuheprng-privatenesstools@sha256:e0565641a2e8080b60a8524ced1f758589b6fdd6cc110c79cc435aa58b5123cb
     environment:
       EMERCOIN_HOST: 127.0.0.1
       EMERCOIN_PORT: "46663"
@@ -204,7 +204,7 @@ services:
 
   dns-reverse-proxy:
     <<: *part
-    image: ghcr.io/jeff-bouchard/ness-dns-reverse-proxy@sha256:0
+    image: ghcr.io/jeff-bouchard/ness-dns-reverse-proxy@sha256:9174e2bbe0a36c9679bb3bc9755acce7b2fb7bc200611e5fb959c2cdc6306d7b
     environment:
       CHAIN_GATE_PORT: "46663"
       EMERDNS_PORT: "46635"

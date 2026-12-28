@@ -1,0 +1,43 @@
+name: The app on umbrelOS
+
+# privateness-hub/ on a real umbrelOS: install, open, restart, update, remove (hand/tests/umbrel.sh).
+
+on:
+  push:
+    branches: ['claude/gallant-mayer-ffklms', master]
+    paths: ['privateness-hub/**', 'umbrel-app-store.yml', 'hand/tests/umbrel.sh', 'hand/tests/store.py', '.github/workflows/umbrel.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  app:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: 'umbrelOS 2.1.1, Intel', on: ubuntu-24.04, mode: container }
+          - { name: 'umbrelOS 2.1.1, ARM', on: ubuntu-24.04-arm, mode: container }
+          - { name: 'umbrelOS 2.1.1, a computer of its own', on: ubuntu-24.04, mode: vm }
+          - { name: 'umbrelOS 1.7.4 is refused', on: ubuntu-24.04, mode: old }
+    steps:
+      - uses: actions/checkout@v4
+      - name: The app fits the hub, and anyone can download it
+        run: python3 -m pip install -q --break-system-packages pyyaml playwright && python3 hand/tests/store.py
+      - if: matrix.mode != 'old'
+        run: python3 -m playwright install --with-deps chromium > /dev/null
+      - if: matrix.mode == 'vm'
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq qemu-system-x86 qemu-utils ovmf > /dev/null
+          sudo mkdir -p /mnt/work && sudo chown "$USER" /mnt/work; ls -l /dev/kvm; df -h / /mnt
+      - run: WORK=${{ matrix.mode == 'vm' && '/mnt/work' || '/tmp/work' }} hand/tests/umbrel.sh ${{ matrix.mode }}
+      - if: always() && matrix.mode != 'old'
+        uses: actions/upload-artifact@v4
+        with:
+          name: shots-${{ matrix.mode }}-${{ runner.arch }}
+          path: ${{ matrix.mode == 'vm' && '/mnt/work' || '/tmp/work' }}/shots
+          retention-days: 3

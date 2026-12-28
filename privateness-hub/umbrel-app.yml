@@ -37,10 +37,7 @@ port: 46601
 path: /console
 requiresHttps: true
 icon: https://raw.githubusercontent.com/Jeff-Bouchard/ness.hub.docker.com/master/ness-suite/static/icons/ness-suite-512.png
-gallery:
-  - https://raw.githubusercontent.com/Jeff-Bouchard/ness.hub.docker.com/master/privateness-hub/gallery/1.png
-  - https://raw.githubusercontent.com/Jeff-Bouchard/ness.hub.docker.com/master/privateness-hub/gallery/2.png
-  - https://raw.githubusercontent.com/Jeff-Bouchard/ness.hub.docker.com/master/privateness-hub/gallery/3.png
+gallery: []
 dependencies: []
 releaseNotes: ""
 backupIgnore:
