@@ -53,7 +53,18 @@ def deliver(suite, to, subject, body, attachment=None):
         return pool.submit(asyncio.run, suite.CatchAllHandler().handle_DATA(None, None, envelope)).result()
 
 
-def test_mail_is_sealed_on_arrival_and_only_its_browser_opens_it(suite, page):
+@pytest.fixture
+def own_domain(suite, monkeypatch):
+    monkeypatch.setattr(suite, "DOMAIN", "mail.ness.cx")
+
+
+def test_without_a_domain_the_mail_page_offers_no_address(suite, page):
+    page.goto(page.base + "/")
+    page.wait_for_function("document.querySelector('#smtp-label').textContent === 'Mail is off'")
+    assert page.is_visible("#no-domain-card") and not page.is_visible("#plans-card") and not page.is_visible("#btn-create")
+
+
+def test_mail_is_sealed_on_arrival_and_only_its_browser_opens_it(suite, own_domain, page):
     page.goto(page.base + "/")
     page.sent.clear()
     page.evaluate("selectedPlanId='free'; createMailbox()")
@@ -81,7 +92,7 @@ def test_mail_is_sealed_on_arrival_and_only_its_browser_opens_it(suite, page):
     assert suite.app.test_client().post(f"/api/mailbox/{token}/key", data={"mail_key": other}).status_code == 409
 
 
-def test_a_mailbox_without_a_key_takes_no_mail(suite):
+def test_a_mailbox_without_a_key_takes_no_mail(suite, own_domain):
     client = suite.app.test_client()
     assert client.post("/api/mailbox", data={"plan": "free"},
                        environ_overrides={"REMOTE_ADDR": "198.51.100.201"}).status_code == 400

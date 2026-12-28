@@ -177,8 +177,10 @@ with sync_playwright() as p:
         check(st == 200, "and it knows its owner", str(st))
         page.screenshot(path=f"{shots}/console.png")
         r = page.goto("https://umbrel.local:26601/", wait_until="load"); page.wait_for_timeout(2500)
+        check(page.is_visible("#no-domain-card") and not page.is_visible("#btn-create"), "no mail address without a domain of the owner's own")
         check(r.status == 200, "the Suite opens", str(r.status)); page.screenshot(path=f"{shots}/suite.png")
         check("strict-transport-security" not in r.headers, "no rule is set for the owner's other apps")
+        page.goto("https://umbrel.local:26601/suite", wait_until="load"); page.wait_for_timeout(2500); page.screenshot(path=f"{shots}/all.png")
         r = page.goto("https://umbrel.local:26601/burn", wait_until="load"); page.wait_for_timeout(1500); page.screenshot(path=f"{shots}/burn.png")
     except Exception as e:
         page.screenshot(path=f"{shots}/broken.png"); check(False, "encrypted visit", f"{page.url} {e}")

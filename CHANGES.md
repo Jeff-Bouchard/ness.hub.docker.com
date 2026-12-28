@@ -6,6 +6,8 @@
   limits as with Docker, in a network of its own. Tested on real umbrelOS (`hand/tests/umbrel.sh`), compared with the hub (`hand/tests/store.py`).
 - `.github/workflows/images.yml` publishes the app's images for Intel and ARM as `ghcr.io/jeff-bouchard/ness-*`.
 - `ness-suite/door.py`: the door for an app store's login, port 46607, off unless `SUITE_DOOR_PORT` is set. Encrypted visits only.
+- Mail addresses are made only on a domain of your own (`SUITE_MAIL_DOMAIN`). Without one, mail is off, the page says so, and no
+  payment for it can be started.
 
 ## 2026-12-26 — layer by layer
 

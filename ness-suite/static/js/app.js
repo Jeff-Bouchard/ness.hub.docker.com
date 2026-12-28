@@ -1076,7 +1076,10 @@ function copyAddress() {
 function refreshStatus() {
   $.getJSON("/api/status")
     .done(function (d) {
-      if (d.smtp_enabled) {
+      if (!d.domain) {
+        $("#smtp-dot").removeClass("online").addClass("offline");
+        $("#smtp-label").text("Mail is off");
+      } else if (d.smtp_enabled) {
         $("#smtp-dot").removeClass("offline").addClass("online");
         $("#smtp-label").text("Reception online · " + d.domain);
       } else {
@@ -1091,6 +1094,7 @@ function refreshStatus() {
 
 // ── Boot ─────────────────────────────────────────────────
 $(function () {
+  if (!DOMAIN) { $("#plans-card").hide(); $("#no-domain-card").show(); }
   renderPlans();
   refreshStatus();
   setInterval(refreshStatus, 30000);

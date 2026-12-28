@@ -187,7 +187,7 @@ Important variables:
 | `NCH_XPUB_WALLET_ID` | Stable logical identifier for the allocator namespace |
 | `NCH_PAYMENT_ADDRESS` | Legacy shared-address compatibility mode only (`NCH_XPUB_ENABLED=0`) |
 | `NESS_EXPLORER_URLS` | Comma-separated explorer bases (failover) |
-| `MAIL_DOMAIN` | Domain shown on generated addresses |
+| `MAIL_DOMAIN` | Your own domain, for the addresses made here. Empty: mail is off |
 | `SMTP_PORT` / `SMTP_FALLBACK_PORT` | 25 then 46602 and the next three on non-root |
 | `DB_PATH` | SQLite file |
 | `MAX_CONTENT_LENGTH_MB` | Flask body limit for a single request (default 2048 MB; not the same as tier quota) |

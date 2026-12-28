@@ -29,7 +29,7 @@ import threading
 import time
 from pathlib import Path
 
-from config import BASE_DIR, SMTP_FALLBACK_PORT, SMTP_PORT
+from config import BASE_DIR, MAIL_DOMAIN, SMTP_FALLBACK_PORT, SMTP_PORT
 import door
 import mesh
 import redteam_console
@@ -512,7 +512,9 @@ def _detect(deps):
 
     # Products served by this process
     smtp_port = deps.get("smtp_port", lambda: None)()
-    if smtp_port:
+    if not MAIL_DOMAIN:
+        result["tempmail"] = {"state": "absent", "via": "off: needs a domain of your own"}
+    elif smtp_port:
         result["tempmail"] = {"state": "live", "via": f"smtp {smtp_port}"}
     elif _tcp_open("127.0.0.1", SMTP_PORT) or _tcp_open("127.0.0.1", SMTP_FALLBACK_PORT):
         result["tempmail"] = {"state": "live", "via": "smtp"}
@@ -1009,10 +1011,10 @@ def _controls(deps):
             out[cid] = {"start": True, "stop": True, "backend": label}
         else:
             out[cid] = {"start": False, "stop": False, "backend": ""}
-    smtp = bool(deps.get("smtp_available"))
+    smtp = bool(deps.get("smtp_available")) and bool(MAIL_DOMAIN)
     out["tempmail"] = {"start": smtp, "stop": False,
                        "backend": "SMTP start only; stop lifecycle is not implemented" if smtp
-                       else "aiosmtpd not installed"}
+                       else "aiosmtpd not installed" if MAIL_DOMAIN else "needs MAIL_DOMAIN"}
     for pid in PRODUCT_ROUTES:
         out.setdefault(pid, {})["toggle"] = True
         out[pid]["enabled"] = not is_disabled(pid)
@@ -1210,7 +1212,9 @@ def register(app, deps: dict):
             ok, msg = True, action + "d"
         elif action in ("start", "stop"):
             if cid == "tempmail":
-                if not deps.get("smtp_available"):
+                if not MAIL_DOMAIN:
+                    ok, msg = False, "mail needs a domain of your own (MAIL_DOMAIN)"
+                elif not deps.get("smtp_available"):
                     ok, msg = False, "aiosmtpd not installed (pip install aiosmtpd)"
                 elif action == "start":
                     if deps["smtp_port"]():

@@ -9,6 +9,7 @@ Python code imports from this module only — never hardcode production secrets.
 from __future__ import annotations
 
 import os
+import re
 from pathlib import Path
 
 # Project root (directory containing this file)
@@ -75,7 +76,18 @@ SMTP_HOST = _env("SMTP_HOST", "0.0.0.0")
 # Non-root fallback is 46602, not the stock 2525.
 SMTP_PORT = _env_int("SMTP_PORT", 25)
 SMTP_FALLBACK_PORT = _env_int("SMTP_FALLBACK_PORT", 46602)
-MAIL_DOMAIN = _env("MAIL_DOMAIN", "ourdomain.com")
+# [hub] A domain of the owner's own, or none: then no address is made and no mail is taken. An address on a
+# domain that belongs to somebody else would bring people's mail to that somebody.
+_NOT_OURS = re.compile(r"(^|\.)(ourdomain|yourdomain|example)\.(com|net|org)$|\.(example|invalid|test|localhost)$")
+
+
+def _mail_domain(value: str | None) -> str:
+    name = (value or "").strip().lower().rstrip(".")
+    ok = re.fullmatch(r"(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]", name)
+    return name if ok and not _NOT_OURS.search(name) else ""
+
+
+MAIL_DOMAIN = _mail_domain(_env("MAIL_DOMAIN"))
 # Alias used across the codebase
 DOMAIN = MAIL_DOMAIN
 

@@ -47,7 +47,13 @@ def test_console_control_requires_explicit_true_value(monkeypatch):
     assert console._control_allowed(request()) is True
 
 
-def test_smtp_stop_is_not_advertised_until_lifecycle_exists():
+def test_smtp_is_not_offered_without_a_domain_of_ones_own(monkeypatch):
+    monkeypatch.setattr(console, "MAIL_DOMAIN", "")
+    assert console._controls({"smtp_available": True})["tempmail"]["start"] is False
+
+
+def test_smtp_stop_is_not_advertised_until_lifecycle_exists(monkeypatch):
+    monkeypatch.setattr(console, "MAIL_DOMAIN", "mail.ness.cx")
     controls = console._controls({"smtp_available": True})
     assert controls["tempmail"]["start"] is True
     assert controls["tempmail"]["stop"] is False

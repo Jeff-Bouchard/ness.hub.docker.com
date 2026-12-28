@@ -790,6 +790,9 @@ def start_smtp_server():
 
     if not HAS_AIOSMTPD:
         return
+    if not DOMAIN:
+        print("[SMTP] no MAIL_DOMAIN: mail is off")
+        return
 
     with _smtp_lock:
         if _smtp_started:
@@ -1918,11 +1921,16 @@ def _validate_custom_local(local, mode):
     return True, None
 
 
+_NO_MAIL_DOMAIN = "Mail is off here: it needs a domain name of your own (MAIL_DOMAIN)."
+
+
 def _build_address(tier, custom_local=None):
     """
     Allocate a candidate address. Caller must INSERT and handle rare
     UNIQUE races (IntegrityError) by regenerating.
     """
+    if not DOMAIN:
+        return None, _NO_MAIL_DOMAIN
     db = get_db()
     c = db.cursor()
     if custom_local and tier.get("custom_address"):
@@ -1958,6 +1966,8 @@ _RELOAD_PAGE = "This page is out of date. Reload it, then try again."
 @app.route("/api/mailbox", methods=["POST"])
 def create_mailbox():
     """Create a free mailbox (paid plans go through /api/payment/verify)."""
+    if not DOMAIN:
+        return jsonify({"success": False, "error": _NO_MAIL_DOMAIN}), 503
     if not _rate_ok(_rate_key("mb_create"), limit=8, window=60):
         return jsonify({
             "success": False,
@@ -2258,6 +2268,8 @@ def create_payment_intent():
     plan_id = (request.form.get("plan") or body.get("plan") or "").strip().lower()
 
     if product == "mail":
+        if not DOMAIN:   # before anybody pays
+            return jsonify({"success": False, "error": _NO_MAIL_DOMAIN}), 503
         from config import TIERS as _T
         if plan_id not in _T or int(_T[plan_id]["price_nch"]) <= 0:
             return jsonify({"success": False, "error": "Invalid paid plan"}), 400
@@ -2448,6 +2460,8 @@ def verify_payment():
     if _tx_already_used(db, tx_hash, product="mail", intent_id=intent_id):
         return jsonify({"success": False, "error": "Transaction already used"}), 409
 
+    if not client_token and not DOMAIN:
+        return jsonify({"success": False, "error": _NO_MAIL_DOMAIN}), 503
     mail_key = (request.form.get("mail_key") or "").strip()
     if not client_token and not sealed.mail_key_ok(mail_key):
         return jsonify({"success": False, "error": _RELOAD_PAGE}), 400
@@ -2841,7 +2855,7 @@ if __name__ == "__main__":
     print("=" * 60)
     print("  NESS Suite")
     print("=" * 60)
-    print(f"  Domain           : {DOMAIN}")
+    print(f"  Domain           : {DOMAIN or 'none, mail is off'}")
     print(f"  Database         : {DB_PATH}")
     try:
         _c = _open_db()

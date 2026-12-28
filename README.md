@@ -150,7 +150,7 @@ subsystem of this hub under its OSI layer, observed rather than assumed:
 What is not there says **not found**. The suite depends on Emercoin Core being healthy.
 Ports: `127.0.0.1:${SUITE_HTTP_PORT:-46601}` (web, put your HTTPS edge in front) and
 `127.0.0.1:${SUITE_SMTP_PORT:-46602}` (TempMail intake; publish on 25 once your MX points
-here). Set `SUITE_MAIL_DOMAIN` and, for paid plans, `NCH_ACCOUNT_XPUB`. Menu item 16 opens
+here). Set `SUITE_MAIL_DOMAIN` to a domain of your own (without one, mail is off) and, for paid plans, `NCH_ACCOUNT_XPUB`. Menu item 16 opens
 the console.
 
 ## Images

@@ -92,6 +92,13 @@
     </div>
   </header>
 
+  <!-- [hub] No domain of the owner's own: no addresses -->
+  <div class="card" id="no-domain-card" style="display:none;">
+    <div class="section-label">Mail is off here</div>
+    <p>Mail addresses need a domain name that belongs to you. Until one is set, this page makes no address, so nobody's mail can end up with a stranger. Everything else in the Suite works.</p>
+    <p>If you run this hub: set <code>SUITE_MAIL_DOMAIN</code> and point the domain's MX record here.</p>
+  </div>
+
   <!-- Plan selection -->
   <div class="card" id="plans-card">
     <div class="section-label">Select a plan &amp; Pay with NESS Coin-hours (NCH)</div>
@@ -169,7 +176,7 @@
 <script src="/static/js/ness-suite-runtime.js?v=10" defer></script>
 <script src="/static/js/ness-crypto.js?v=2"></script>
 <script src="/static/js/ness-seal.js?v=1"></script>
-<script src="/static/js/app.js?v=4"></script>
+<script src="/static/js/app.js?v=5"></script>
 <script src="/static/js/index-actions.js?v=1"></script>
 
 </body>
