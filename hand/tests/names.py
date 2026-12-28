@@ -35,6 +35,7 @@ class Box:
             time.sleep(.5)
         sys.exit(s.name + " does not answer: " + run("docker", "logs", "--tail", "5", s.name).stderr)
 
+    def sh(s, line): return s.must(run("docker", "exec", s.name, "sh", "-c", line)).strip()
     def cut(s): s.must(run("docker", "kill", s.name))
     def back(s): s.must(run("docker", "start", s.name)); s.ready()
 
@@ -70,7 +71,11 @@ def case(kind):
         b("gettxoutsetinfo"); b("setnetworkactive", "false"); b("generatetoaddress", 1, b("getnewaddress"))
         a("name_update", names[3], "a new key", 30); a("name_new", "dns:late.emc", "first", 30); names.append("dns:late.emc")
         a("generatetoaddress", 3, to); b("setnetworkactive", "true"); follow(a, b)
-    if kind == "write": time.sleep(8)
+    if kind == "write":                                     # until its state on the disk is newer than its last block
+        b.sh("touch /tmp/last")
+        for _ in range(180):
+            if b.sh("find /data/regtest/chainstate -type f -newer /tmp/last"): break
+            time.sleep(.5)
     if any(a.record(n) != b.record(n) for n in names): sys.exit("not the same before the cut")
     high = b("getblockcount"); b.cut()
     a("name_update", names[0], "a new key", 30); a("name_delete", names[1]); a("generatetoaddress", 2, to)      # meanwhile

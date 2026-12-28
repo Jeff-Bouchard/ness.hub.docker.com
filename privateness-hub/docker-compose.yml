@@ -21,7 +21,7 @@ services:
       APP_PORT: 46607
 
   prepare:
-    image: ghcr.io/jeff-bouchard/ness-chain-gate@sha256:1da37881e6f0a734598340794f20a90e6841d935d01561cffa9d7645f7455111
+    image: ghcr.io/jeff-bouchard/ness-chain-gate@sha256:9b4a0a3cc2ae3395ae7f393a73526b407bd06b02e2253ad66a06341a897aae6f
     user: "0:0"
     network_mode: none
     restart: "no"
@@ -48,7 +48,7 @@ services:
       - ${APP_DATA_DIR}/data:/data
 
   lbrtynet:
-    image: ghcr.io/jeff-bouchard/ness-lbrtynet@sha256:312b23730f41a0928325f407140e99b52ac40928fb3e94e5e6bd1e2a88223810
+    image: ghcr.io/jeff-bouchard/ness-lbrtynet@sha256:b7fb62e651550171c4edeacb024b4aef0b466a045ea0e8a5289db68bdaabaed6
     ports:
       - "42424:42424/udp"       # LBRTY peer discovery
       - "26661:26661"           # Emercoin: other Emercoin nodes
@@ -70,7 +70,7 @@ services:
 
   emercoin-core:
     <<: *part
-    image: ghcr.io/jeff-bouchard/ness-emercoin-core@sha256:4fcecaf4208449b1452cf3cbd2076f891b6ab0487abf776b97904b24b25ad69f
+    image: ghcr.io/jeff-bouchard/ness-emercoin-core@sha256:34e384822f60b5e0ad1fbe464eb71f83dc3ee38888c5ebf30f4e4794e59d33b9
     command: ["-rpcauth=${APP_PRIVATENESS_HUB_EMERCOIN_AUTH}", "-port=26661", "-rpcport=46662",
       "-emcdns", "-emcdnsbindip=.127.0.0.1", "-emcdnsport=46635", "-emcdnsverbose=0"]
     stop_grace_period: 120s     # it writes the chain to disk before it stops
@@ -91,7 +91,7 @@ services:
 
   chain-gate:
     <<: *part
-    image: ghcr.io/jeff-bouchard/ness-chain-gate@sha256:1da37881e6f0a734598340794f20a90e6841d935d01561cffa9d7645f7455111
+    image: ghcr.io/jeff-bouchard/ness-chain-gate@sha256:9b4a0a3cc2ae3395ae7f393a73526b407bd06b02e2253ad66a06341a897aae6f
     environment:
       EMERCOIN_PORT_RPC: "46662"
       EMERCOIN_RPC_USER: emercoin
@@ -107,7 +107,7 @@ services:
 
   ness-suite:
     <<: *part
-    image: ghcr.io/jeff-bouchard/ness-ness-suite@sha256:45c90dcf4774ba546693691e9ad1e6b4eb6154522fc303c5e70fe8001ff5e2e5
+    image: ghcr.io/jeff-bouchard/ness-ness-suite@sha256:ef9b67ed8e05c95d4971b0c7b55ecb8420712b0661b742bd1812fa1aaec4a59a
     environment:
       HTTP_HOST: 127.0.0.1
       HTTP_PORT: "46601"
@@ -138,7 +138,7 @@ services:
 
   skywire:
     <<: *part
-    image: ghcr.io/jeff-bouchard/ness-skywire@sha256:d94ae405e4a48d6e9512ef79301855ee2e43693f40184dcda2fe46fc65ab73e9
+    image: ghcr.io/jeff-bouchard/ness-skywire@sha256:05ec67876760bf14cd88d3fb4d435876f8750393d099055b81012f14d7fdf2af
     volumes:
       - ${APP_DATA_DIR}/data/skywire:/root/.skywire
     tmpfs:
@@ -149,7 +149,7 @@ services:
       emercoin-core: {condition: service_healthy}
 
   ssh-gateway:
-    image: ghcr.io/jeff-bouchard/ness-ssh-gateway@sha256:f3754e286f567f6caac5aa6d42cd8f1b29ebd0f6efd2ffeec3bd0b8187fcd450
+    image: ghcr.io/jeff-bouchard/ness-ssh-gateway@sha256:65038da892e00676135abbbf2d62935a5573cdfd44945820ca2e5d4be587c4b9
     ports:
       - "26622:2222"
     environment:
@@ -172,7 +172,7 @@ services:
 
   privateness:
     <<: *part
-    image: ghcr.io/jeff-bouchard/ness-privateness@sha256:af7a0568a7ba2016c3bcab2a6742e93f7be7a1695e9d8c927d255a93df1b83de
+    image: ghcr.io/jeff-bouchard/ness-privateness@sha256:3bbe768fe73c22e6b77e34521c8abbca6bc880d448d47fbc35ee227a69839c3f
     environment:
       RPC_ADDR: http://127.0.0.1:46660
       PRIVATENESS_PORT_RPC: "46660"
@@ -187,7 +187,7 @@ services:
 
   pyuheprng-privatenesstools:
     <<: *part
-    image: ghcr.io/jeff-bouchard/ness-pyuheprng-privatenesstools@sha256:1f0985c8959f3b89e8d4c425cf199c1b59ddcdc69d5930437ee9f7232415f3a9
+    image: ghcr.io/jeff-bouchard/ness-pyuheprng-privatenesstools@sha256:79d1c00c833a3a287c0a425d5809380a4d71f9f39d21b66289d37dcebcf6df49
     environment:
       EMERCOIN_HOST: 127.0.0.1
       EMERCOIN_PORT: "46663"
@@ -205,7 +205,7 @@ services:
 
   dns-reverse-proxy:
     <<: *part
-    image: ghcr.io/jeff-bouchard/ness-dns-reverse-proxy@sha256:763259be9e264d6aba33197d971d431f4f46fff0eaa45e78d210edf63455d3b9
+    image: ghcr.io/jeff-bouchard/ness-dns-reverse-proxy@sha256:53a41dd1ae0f3d68e4ca0bc6809ec847db13161c39a4b0f0b668a2b93c59ce7f
     environment:
       CHAIN_GATE_PORT: "46663"
       EMERDNS_PORT: "46635"
