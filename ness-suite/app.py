@@ -2898,6 +2898,10 @@ if __name__ == "__main__":
         _nessnode.start_listener()
     except Exception as _exc:
         print(f"[NESS-WALLET] not started: {_exc}")
+    # [hub] An app store's login gateway (Umbrel): its own port, encrypted visits only (door.py)
+    if os.environ.get("SUITE_DOOR_PORT"):
+        import door as _door
+        _door.start_listener(app)
     app.run(
         host=HTTP_HOST,
         port=HTTP_PORT,

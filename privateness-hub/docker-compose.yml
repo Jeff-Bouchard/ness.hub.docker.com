@@ -1,0 +1,226 @@
+# The hub as one Umbrel app. The same images, limits and rules as docker-compose.yml at the top of this
+# repository, ready to download instead of built, each named by its fingerprint (.github/workflows/images.yml).
+# Different here:
+#   - the Suite listens inside only; Umbrel's login leads to its door (46607, ness-suite/door.py), which refuses
+#     every visit that came without encryption
+#   - everything is kept in this app's own data folder; "prepare" gives each part its folder, and nobody else's
+#   - a network of its own: other apps on this Umbrel do not reach into it
+
+x-part: &part
+  network_mode: "service:lbrtynet"
+  restart: unless-stopped
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
+services:
+  app_proxy:
+    environment:
+      APP_HOST: privateness-hub_lbrtynet_1
+      APP_PORT: 46607
+
+  prepare:
+    image: ghcr.io/jeff-bouchard/ness-chain-gate@sha256:0
+    user: "0:0"
+    network_mode: none
+    restart: "no"
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck: {disable: true}
+    entrypoint:
+      - python
+      - -I
+      - -c
+      - |
+        import os
+        for name, owner, mode in (
+            ("lbrtynet-conf", 4242, 0o700), ("lbrtynet-cache", 4242, 0o700), ("emercoin", 0, 0o700),
+            ("chain-gate", 1000, 0o755), ("suite", 6200, 0o700), ("entropy", 0, 0o755), ("skywire", 0, 0o700),
+            ("ssh-gateway", 0, 0o700), ("privateness", 1000, 0o700)):
+            path = "/data/" + name
+            os.makedirs(path, exist_ok=True)
+            os.chown(path, owner, owner)
+            os.chmod(path, mode)
+    volumes:
+      - ${APP_DATA_DIR}/data:/data
+
+  lbrtynet:
+    image: ghcr.io/jeff-bouchard/ness-lbrtynet@sha256:0
+    ports:
+      - "42424:42424/udp"       # LBRTY peer discovery
+      - "46661:46661"           # Emercoin: other Emercoin nodes
+    environment:
+      LBRTY_PEER_MANIFEST_URL: ""
+    sysctls:
+      - net.ipv4.conf.all.accept_redirects=0
+    stop_grace_period: 15s
+    volumes:
+      - ${APP_DATA_DIR}/data/lbrtynet-conf:/etc/lbrtynet
+      - ${APP_DATA_DIR}/data/lbrtynet-cache:/home/frx/.lbrtynet
+    restart: unless-stopped
+    cap_drop: [ALL]
+    cap_add: [NET_ADMIN]
+    security_opt: ["no-new-privileges:true"]
+    networks: [ness]
+    depends_on:
+      prepare: {condition: service_completed_successfully}
+
+  emercoin-core:
+    <<: *part
+    image: ghcr.io/jeff-bouchard/ness-emercoin-core@sha256:0
+    command: ["-rpcauth=${APP_PRIVATENESS_HUB_EMERCOIN_AUTH}", "-port=46661", "-rpcport=46662",
+      "-emcdns", "-emcdnsbindip=.127.0.0.1", "-emcdnsport=46635", "-emcdnsverbose=0"]
+    stop_grace_period: 120s     # it writes the chain to disk before it stops
+    volumes:
+      - ${APP_DATA_DIR}/data/emercoin:/data      # the chain and wallet.dat: no other part sees it
+    tmpfs:
+      - /tmp:noexec,nosuid,size=16m
+      - /root:noexec,nosuid,size=4m
+    cap_add: [DAC_OVERRIDE]
+    healthcheck:
+      test: ["CMD-SHELL", "kill -0 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    depends_on:
+      lbrtynet: {condition: service_healthy}
+
+  chain-gate:
+    <<: *part
+    image: ghcr.io/jeff-bouchard/ness-chain-gate@sha256:0
+    environment:
+      EMERCOIN_PORT_RPC: "46662"
+      EMERCOIN_RPC_USER: emercoin
+      EMERCOIN_RPC_PASS: ${APP_PRIVATENESS_HUB_EMERCOIN_PASS}
+      CHAIN_GATE_PORT: "46663"
+      CHAIN_GATE_TOKEN: ${APP_PRIVATENESS_HUB_GATE_TOKEN}
+      CHAIN_GATE_SOCKET: /run/chain-gate/gate.sock
+    volumes:
+      - ${APP_DATA_DIR}/data/chain-gate:/run/chain-gate
+    depends_on:
+      lbrtynet: {condition: service_healthy}
+      emercoin-core: {condition: service_healthy}
+
+  ness-suite:
+    <<: *part
+    image: ghcr.io/jeff-bouchard/ness-ness-suite@sha256:0
+    environment:
+      HTTP_HOST: 127.0.0.1
+      HTTP_PORT: "46601"
+      SUITE_DOOR_PORT: "46607"
+      SMTP_HOST: 127.0.0.1
+      SMTP_PORT: "46602"
+      SMTP_FALLBACK_PORT: "46602"
+      SUITE_MESH_PORT: "46603"
+      MESH_STATE_PATH: /data/mesh_peers.json
+      NESS_WALLET_MESH_PORT: "46604"
+      NESS_WALLET_MESH: paired
+      PRIVATENESS_PORT_RPC: "46660"
+      EMERCOIN_RPC_URL: http://127.0.0.1:46663
+      EMERCOIN_RPC_USER: writer
+      EMERCOIN_RPC_PASS: ${APP_PRIVATENESS_HUB_GATE_TOKEN}
+      CONSOLE_PROBE_LBRTYNET_UDP: 127.0.0.1:42424
+      CONSOLE_PROBE_EMERCOIN: 127.0.0.1:46662
+      ENTROPY_INTERVAL: "10"
+      HSTS_ENABLED: "0"         # it would count for every other app on this Umbrel too
+    volumes:
+      - ${APP_DATA_DIR}/data/suite:/data
+      - ${APP_DATA_DIR}/data/entropy:/run/nessentropy:ro
+    tmpfs:
+      - /tmp:noexec,nosuid,size=64m
+    depends_on:
+      lbrtynet: {condition: service_healthy}
+      chain-gate: {condition: service_healthy}
+
+  skywire:
+    <<: *part
+    image: ghcr.io/jeff-bouchard/ness-skywire@sha256:0
+    volumes:
+      - ${APP_DATA_DIR}/data/skywire:/root/.skywire
+    tmpfs:
+      - /tmp:noexec,nosuid,size=16m
+    cap_add: [DAC_OVERRIDE]
+    depends_on:
+      lbrtynet: {condition: service_healthy}
+      emercoin-core: {condition: service_healthy}
+
+  ssh-gateway:
+    image: ghcr.io/jeff-bouchard/ness-ssh-gateway@sha256:0
+    ports:
+      - "46622:2222"
+    environment:
+      SSH_GATEWAY_NAMES: ""
+      SSH_ADMIN_PUBKEY: ""
+    volumes:
+      - ${APP_DATA_DIR}/data/ssh-gateway:/etc/ssh
+      - ${APP_DATA_DIR}/data/chain-gate:/run/chain-gate:ro
+    read_only: true
+    tmpfs:
+      - /tmp:noexec,nosuid,size=16m
+      - /run/sshd:noexec,nosuid,size=4m,mode=755
+    restart: unless-stopped
+    cap_drop: [ALL]
+    cap_add: [SETUID, SETGID, SYS_CHROOT]
+    security_opt: ["no-new-privileges:true"]
+    networks: [ssh]
+    depends_on:
+      chain-gate: {condition: service_healthy}
+
+  privateness:
+    <<: *part
+    image: ghcr.io/jeff-bouchard/ness-privateness@sha256:0
+    environment:
+      RPC_ADDR: http://127.0.0.1:46660
+      PRIVATENESS_PORT_RPC: "46660"
+      PRIVATENESS_PORT_P2P: "46606"
+      COIN: privateness
+    volumes:
+      - ${APP_DATA_DIR}/data/privateness:/data
+    tmpfs:
+      - /tmp:noexec,nosuid,size=16m
+    depends_on:
+      lbrtynet: {condition: service_healthy}
+
+  pyuheprng-privatenesstools:
+    <<: *part
+    image: ghcr.io/jeff-bouchard/ness-pyuheprng-privatenesstools@sha256:0
+    environment:
+      EMERCOIN_HOST: 127.0.0.1
+      EMERCOIN_PORT: "46663"
+      EMERCOIN_RPC_USER: reader
+      EMERCOIN_RPC_PASS: none
+      ENTROPY_INTERVAL: "10"
+      ENTROPY_STATUS_DIR: /run/nessentropy
+    volumes:
+      - ${APP_DATA_DIR}/data/entropy:/run/nessentropy
+    tmpfs:
+      - /tmp:noexec,nosuid,size=16m
+    depends_on:
+      lbrtynet: {condition: service_healthy}
+      chain-gate: {condition: service_healthy}
+
+  dns-reverse-proxy:
+    <<: *part
+    image: ghcr.io/jeff-bouchard/ness-dns-reverse-proxy@sha256:0
+    environment:
+      CHAIN_GATE_PORT: "46663"
+      EMERDNS_PORT: "46635"
+      DNS_PORT: "46653"
+      DNS_NVS_KEY: ness:dns-reverse-proxy-config
+      DNS_DEFAULT: ""
+    tmpfs:
+      - /tmp:noexec,nosuid,size=8m
+    depends_on:
+      lbrtynet: {condition: service_healthy}
+      chain-gate: {condition: service_healthy}
+
+networks:
+  ness:
+    driver_opts:
+      com.docker.network.bridge.enable_icc: "false"
+  ssh:
+    driver_opts:
+      com.docker.network.bridge.enable_icc: "false"

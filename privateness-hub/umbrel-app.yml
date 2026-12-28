@@ -1,0 +1,58 @@
+manifestVersion: 2.1.1
+id: privateness-hub
+category: networking
+name: NESS
+version: "1.0.0"
+tagline: Your own private network, names, keys and node
+description: >-
+  NESS is a complete private network that runs on your own machine and asks nobody for permission.
+
+
+  - Emercoin node: names, keys and records on a chain secured by proof of work and proof of stake
+
+  - NESS node: checks the NESS chain itself
+
+  - Skywire: reach this machine from anywhere without opening a port
+
+  - Names: Emercoin's own domain names, answered by your own node
+
+  - Login: a door for SSH that opens for the keys in Emercoin records
+
+  - NESS Suite: mail for a moment, notes that burn, files, payments and calls
+
+
+  It opens encrypted only. Over a connection that others on your network could read, it shows nothing.
+  Your browser may warn you the first time, because your own Umbrel made the certificate.
+
+
+  The first start takes time and space: your node reads the whole Emercoin chain itself, because it trusts nobody else's copy.
+  The parts that need the chain wait for it by themselves.
+developer: Privateness
+website: https://github.com/Jeff-Bouchard/ness.hub.docker.com
+repo: https://github.com/Jeff-Bouchard/ness.hub.docker.com
+support: https://github.com/Jeff-Bouchard/ness.hub.docker.com/issues
+submitter: Privateness
+submission: https://github.com/Jeff-Bouchard/ness.hub.docker.com
+port: 46601
+path: /console
+requiresHttps: true
+icon: https://raw.githubusercontent.com/Jeff-Bouchard/ness.hub.docker.com/master/ness-suite/static/icons/ness-suite-512.png
+gallery:
+  - https://raw.githubusercontent.com/Jeff-Bouchard/ness.hub.docker.com/master/privateness-hub/gallery/1.png
+  - https://raw.githubusercontent.com/Jeff-Bouchard/ness.hub.docker.com/master/privateness-hub/gallery/2.png
+  - https://raw.githubusercontent.com/Jeff-Bouchard/ness.hub.docker.com/master/privateness-hub/gallery/3.png
+dependencies: []
+releaseNotes: ""
+backupIgnore:
+  - data/emercoin/blocks
+  - data/emercoin/chainstate
+  - data/emercoin/indexes
+  - data/chain-gate
+  - data/entropy
+environment:
+  - name: SSH_GATEWAY_NAMES
+    services: [ssh-gateway]
+    note: "Whose keys may log in over SSH on port 46622: Emercoin names with commas, ness:anna:0a1b2c for ssh:ness:anna:0a1b2c. Empty: nobody."
+  - name: DNS_DEFAULT
+    services: [dns-reverse-proxy]
+    note: "Where ordinary names are asked, always encrypted: tls://address:853, or none. Empty: the server named in the NESS record."

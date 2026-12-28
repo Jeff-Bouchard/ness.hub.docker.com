@@ -30,6 +30,7 @@ import time
 from pathlib import Path
 
 from config import BASE_DIR, SMTP_FALLBACK_PORT, SMTP_PORT
+import door
 import mesh
 import redteam_console
 
@@ -637,6 +638,9 @@ def _is_local_request(request):
     if mesh.is_mesh(request):
         # [hub] over Skywire: the visor-authenticated key decides, never the Host or the peer
         return mesh.is_owner(request)
+    if door.is_door(request):
+        # [hub] an app store's gateway asked for the owner's password, and the visit came encrypted (door.py)
+        return True
     peer = getattr(request, "remote_addr", None) or ""
     if (request.headers.get("X-Forwarded-For") or request.headers.get("Forwarded")
             or request.headers.get("X-Real-IP")):

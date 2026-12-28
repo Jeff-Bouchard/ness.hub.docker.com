@@ -36,8 +36,7 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - id: build
-        uses: docker/build-push-action@v6
+      - uses: docker/build-push-action@v6
         with:
           context: ${{ matrix.image == 'ssh-gateway' && '.' || format('./{0}', matrix.image) }}
           file: ./${{ matrix.image }}/Dockerfile
@@ -45,12 +44,10 @@ jobs:
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
-          outputs: type=image,name=ghcr.io/jeff-bouchard/ness-${{ matrix.image }},push-by-digest=true,name-canonical=true,push=true
+          push: true
+          tags: ghcr.io/jeff-bouchard/ness-${{ matrix.image }}:${{ github.sha }}-${{ matrix.arch }}
           cache-from: type=gha,scope=app-${{ matrix.image }}-${{ matrix.arch }}
           cache-to: type=gha,scope=app-${{ matrix.image }}-${{ matrix.arch }},mode=max
-      - run: mkdir d && echo "${{ steps.build.outputs.digest }}" > "d/${{ matrix.image }}.${{ matrix.arch }}"
-      - uses: actions/upload-artifact@v4
-        with: { name: 'digest-${{ matrix.image }}-${{ matrix.arch }}', path: d, retention-days: 3 }
 
   join:
     needs: build
@@ -62,12 +59,11 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: actions/download-artifact@v4
-        with: { path: d, merge-multiple: true }
       - name: One fingerprint per image
         run: |
-          for f in d/*.amd64; do
-            n="$(basename "$f" .amd64)"; i="ghcr.io/jeff-bouchard/ness-$n"
-            docker buildx imagetools create -t "$i:${GITHUB_SHA::12}" "$i@$(cat "$f")" "$i@$(cat "d/$n.arm64")"
-            echo "IMAGE $n $i:${GITHUB_SHA::12}@$(docker buildx imagetools inspect "$i:${GITHUB_SHA::12}" --format '{{.Manifest.Digest}}')"
+          for n in lbrtynet emercoin-core chain-gate ness-suite skywire ssh-gateway privateness pyuheprng-privatenesstools dns-reverse-proxy; do
+            i="ghcr.io/jeff-bouchard/ness-$n"
+            for try in 1 2 3 4 5; do docker buildx imagetools create -t "$i:$GITHUB_SHA" "$i:$GITHUB_SHA-amd64" "$i:$GITHUB_SHA-arm64" && break; sleep 10; done
+            d="$(docker buildx imagetools inspect "$i:$GITHUB_SHA" --format '{{.Manifest.Digest}}')"
+            case "$d" in sha256:????????????????????????????????????????????????????????????????) echo "IMAGE $i@$d" ;; *) echo "no fingerprint for $n" >&2; exit 1 ;; esac
           done
