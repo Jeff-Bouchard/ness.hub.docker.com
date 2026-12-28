@@ -1,5 +1,12 @@
 # Container and Configuration Changes
 
+## 2026-12-28 — app store
+
+- The hub is an app for Umbrel (`umbrel-app-store.yml`, `privateness-hub/`): this repository's address is the store. Same parts, same
+  limits as with Docker, in a network of its own. Tested on real umbrelOS (`hand/tests/umbrel.sh`), compared with the hub (`hand/tests/store.py`).
+- `.github/workflows/images.yml` publishes the app's images for Intel and ARM as `ghcr.io/jeff-bouchard/ness-*`.
+- `ness-suite/door.py`: the door for an app store's login, port 46607, off unless `SUITE_DOOR_PORT` is set. Encrypted visits only.
+
 ## 2026-12-26 — layer by layer
 
 - The one-line install now goes layer by layer, in plain words, English or French: one password, one question, and a page

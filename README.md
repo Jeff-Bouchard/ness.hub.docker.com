@@ -47,6 +47,19 @@ Unzipped the hub by hand (on Windows, or with a tool that drops Unix permissions
 Already have the hub? `./deploy-ness.sh` does the same, and it is also the repair: run it whenever
 something is off. Every day: `./menu`. Your own Emercoin node is reused if it runs. See [doc/NATIVE.md](doc/NATIVE.md).
 
+### Umbrel: your own store, no approval from anyone
+
+On umbrelOS 2.1.1 or newer: **App Store**, the three dots at the top, **Community App Stores**, paste this address and add it:
+
+```
+https://github.com/Jeff-Bouchard/ness.hub.docker.com
+```
+
+Open the store **Privateness** and install **NESS**. Nothing to type and nothing is built on your machine: it downloads finished
+images, each named by its fingerprint. It opens encrypted only. Your browser may warn you once, because your own Umbrel made the
+certificate; without encryption the app shows one page that leads to the encrypted one, and nothing else. Older umbrelOS has no
+encryption at home and does not get the app. See [privateness-hub/](privateness-hub/README.md).
+
 <a href="https://asciinema.org/a/QqGDvbbTYotxKn6ZKcSndUP7V" target="_blank"><img src="https://asciinema.org/a/QqGDvbbTYotxKn6ZKcSndUP7V.svg" /></a>
 
 ## Security behaviour (experimental)

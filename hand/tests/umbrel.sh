@@ -26,7 +26,7 @@ if [ "$MODE" = vm ]; then
 else
   U() { docker exec -i umbrel bash -s 2>&1; }
 fi
-C() { local q="$1"; shift; U <<< "umbreld client $q $*"; }     # one of umbrelOS's own commands
+C() { local q="$1"; shift; U <<< "o=\$(mktemp); timeout ${T:-60} umbreld client $q $* > \$o 2>&1; cat \$o; rm -f \$o"; }     # one of umbrelOS's own commands (its answer is cut off at 64 KB in a pipe)
 until_() { local t="$1" what="$2" i; shift 2; for ((i=0; i<t; i+=5)); do "$@" && return 0; sleep 5; done; fail "$what: not within $t s"; return 1; }
 
 report() {
@@ -106,10 +106,9 @@ print(next((a.get("compatible") for s in d for a in s["apps"] if a["id"] == sys.
 P
 )"
 if [ "$MODE" = old ]; then
-  is "an Umbrel without encryption is told it does not fit" "$compatible" False
-  C apps.install.mutate --appId "$APP" | tail -4
+  is "an Umbrel without encryption refuses the app and says why" "$(C apps.install.mutate --appId "$APP" | grep -om1 'manifest version not supported')" "manifest version not supported"
   sleep 3
-  is "and nothing is installed" "$(U <<< "docker ps -aq --filter name=^${APP}_ | wc -l" | tail -1)" 0
+  is "nothing is installed" "$(U <<< "docker ps -aq --filter name=^${APP}_ | wc -l" | tail -1)" 0
   echo; [ "$bad" = 0 ] && echo "umbrel ($MODE): good" || echo "umbrel ($MODE): $bad not good"; exit "$((bad>0))"
 fi
 is "this umbrelOS fits" "$compatible" True
@@ -124,7 +123,7 @@ healthy() {   # every part runs, is well where it says how it is, and has not fa
 keys() { U <<< "cd /home/umbrel/umbrel/app-data/$APP/data && { sha256sum ssh-gateway/ssh_host_ed25519_key; grep -oE '\"sk\": *\"[0-9a-f]+\"' skywire/skywire-config.json | sha256sum; sha256sum suite/*.sqlite >/dev/null && echo suite; ls emercoin/wallet.dat; } 2>&1"; }
 
 note "install"
-C apps.install.mutate --appId "$APP" > "$W/install.log" 2>&1 &
+T=1500 C apps.install.mutate --appId "$APP" > "$W/install.log" 2>&1 &
 inst=$!
 until_ 1500 "installed" ready && ok "installed"
 wait $inst; tail -3 "$W/install.log"
@@ -197,7 +196,7 @@ P
 python3 "$W/browse.py" "$ADDR" "$PASS" "$W/shots" || bad=$((bad+$?))
 
 note "restart the app"
-C apps.restart.mutate --appId "$APP" | tail -1
+T=1500 C apps.restart.mutate --appId "$APP" | tail -1
 until_ 420 "well again after a restart" healthy && ok "well again after a restart" || echo "        $WHY"
 keys > "$W/keys.2"; is "same keys and data" "$(grep -v suite "$W/keys.2")" "$(grep -v suite "$W/keys.1")"
 
@@ -215,7 +214,7 @@ newer() { listed && grep -q '"99.0.0"' "$W/registry.json"; }
 U <<< "systemctl restart umbrel"; sleep 5; until_ 120 "umbrelOS is back" web
 until_ 420 "the store shows the update" newer && ok "the store shows the update"
 until_ 300 "ready to update" ready
-C apps.update.mutate --appId "$APP" | tail -1
+T=1500 C apps.update.mutate --appId "$APP" | tail -1
 until_ 420 "well after the update" well_after_boot && ok "well after the update" || echo "        ${WHY:-}"
 is "the new version is installed" "$(U <<< "yq .version /home/umbrel/umbrel/app-data/$APP/umbrel-app.yml" | tail -1 | tr -d '"')" 99.0.0
 keys > "$W/keys.4"; is "same keys and data" "$(grep -v suite "$W/keys.4")" "$(grep -v suite "$W/keys.1")"
@@ -223,7 +222,7 @@ python3 "$W/browse.py" "$ADDR" "$PASS" "$W/shots" || bad=$((bad+$?))
 [ "$bad" = 0 ] || report
 
 note "remove"
-C apps.uninstall.mutate --appId "$APP" | tail -1
+T=1500 C apps.uninstall.mutate --appId "$APP" | tail -1
 gone() { [ "$(U <<< "docker ps -aq --filter name=^${APP}_ | wc -l" | tail -1)" = 0 ]; }
 until_ 180 "removed" gone
 is "nothing of it is left" "$(U <<< "ls -d /home/umbrel/umbrel/app-data/$APP 2>/dev/null; docker volume ls -q | grep $APP; docker network ls --format '{{.Name}}' | grep $APP; echo end" | tr '\n' ' ')" "end "

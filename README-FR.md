@@ -45,6 +45,19 @@ une fois avec `bash deploy-ness.sh` : il rend chaque script exécutable de nouve
 Vous avez déjà le hub ? `./deploy-ness.sh` fait la même chose, et c'est aussi la réparation : relancez-le
 dès que quelque chose cloche. Au quotidien : `./menu`. Votre propre nœud Emercoin est réutilisé s'il tourne. Voir [doc/NATIVE.md](doc/NATIVE.md).
 
+### Umbrel : votre propre magasin, sans l'accord de personne
+
+Sur umbrelOS 2.1.1 ou plus récent : **App Store**, les trois points en haut, **App Stores Communautaires**, collez cette adresse et ajoutez-la :
+
+```
+https://github.com/Jeff-Bouchard/ness.hub.docker.com
+```
+
+Ouvrez le magasin **Privateness** et installez **NESS**. Rien à taper, rien n'est compilé chez vous : il télécharge des images
+finies, chacune désignée par son empreinte. NESS ne s'ouvre que chiffré. Votre navigateur peut vous avertir une fois, car c'est votre propre
+Umbrel qui a créé le certificat ; sans chiffrement, l'application montre une seule page qui mène à la page chiffrée, et rien d'autre.
+Un umbrelOS plus ancien n'a pas de chiffrement à la maison et ne reçoit pas l'application. Voir [privateness-hub/](privateness-hub/README.md).
+
 [English](README.md)
 
 ## Comportement de sécurité (profil expérimental)
