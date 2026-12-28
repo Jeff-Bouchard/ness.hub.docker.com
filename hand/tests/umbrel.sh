@@ -74,7 +74,7 @@ boot_vm() {
     -drive "file=$W/disk.qcow2,format=qcow2,if=none,id=d,discard=unmap" -device nvme,drive=d,serial=umbrel-boot-nvme,bootindex=0 \
     -smbios "type=1,manufacturer=Umbrel,, Inc.,product=Umbrel Home,sku=U130122,family=NAS" \
     -smbios "type=11,value=io.systemd.credential:umbrel.ssh-authorized-key=$(cat "$W/key.pub")" \
-    -netdev "user,id=n,hostfwd=tcp:127.0.0.1:2222-:22,hostfwd=tcp:127.0.0.1:80-:80,hostfwd=tcp:127.0.0.1:443-:443,hostfwd=tcp:127.0.0.1:2000-:2000,hostfwd=tcp:127.0.0.1:46601-:46601" \
+    -netdev "user,id=n,hostfwd=tcp:127.0.0.1:2222-:22,hostfwd=tcp:127.0.0.1:80-:80,hostfwd=tcp:127.0.0.1:443-:443,hostfwd=tcp:127.0.0.1:2000-:2000,hostfwd=tcp:127.0.0.1:26601-:26601" \
     -device virtio-net-pci,netdev=n > "$W/qemu.log" 2>&1 & VM=$!
 }
 if [ "$MODE" = vm ]; then
@@ -133,8 +133,8 @@ keys > "$W/keys.1"; cat "$W/keys.1"
 is "each part made its own keys and data" "$(grep -cE '^[0-9a-f]{64}|^suite$|wallet.dat$' "$W/keys.1")" 4
 
 note "who gets in"
-door() { curl -sk -m 10 --resolve "umbrel.local:46601:$ADDR" "$@"; }
-is "without the owner's login: sent to the login" "$(door -o /dev/null -w '%{http_code} %{redirect_url}' https://umbrel.local:46601/console | grep -c '^302 .*app-auth')" 1
+door() { curl -sk -m 10 --resolve "umbrel.local:26601:$ADDR" "$@"; }
+is "without the owner's login: sent to the login" "$(door -o /dev/null -w '%{http_code} %{redirect_url}' https://umbrel.local:26601/console | grep -c '^302 .*app-auth')" 1
 U > "$W/inside" <<X
 ip=\$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' ${APP}_lbrtynet_1)
 img=\$(docker inspect -f '{{.Image}}' ${APP}_chain-gate_1)
@@ -146,7 +146,7 @@ for p in (46601, 46607, 46602, 46660, 46662, 46663, 8000, 46653):
 P
 X
 is "another app on this Umbrel reaches none of it" "$(grep -c '^shut' "$W/inside") $(grep -c '^OPEN' "$W/inside")" "8 0"
-is "ports open to the network" "$(U <<< "docker ps --filter name=^${APP}_ --format '{{.Ports}}' | grep -oE '0\.0\.0\.0:[0-9]+' | sort -u | cut -d: -f2 | tr '\n' ' '" | tail -1)" "42424 46622 46661 "
+is "ports open to the network" "$(U <<< "docker ps --filter name=^${APP}_ --format '{{.Ports}}' | grep -oE '0\.0\.0\.0:[0-9]+' | sort -u | cut -d: -f2 | tr '\n' ' '" | tail -1)" "26622 26661 42424 "
 is "Emercoin Core holds no password" "$(U <<< "p=\$(docker inspect ${APP}_chain-gate_1 | grep -oE 'EMERCOIN_RPC_PASS=[0-9a-f]+' | cut -d= -f2); [ \${#p} = 64 ] && docker inspect ${APP}_emercoin-core_1 ${APP}_skywire_1 ${APP}_ness-suite_1 ${APP}_ssh-gateway_1 | grep -c \"\$p\"" | tail -1)" 0
 
 cat > "$W/browse.py" <<'P'
@@ -158,7 +158,7 @@ def login(page, url):
     if ":2000/" in page.url or page.locator("input[type=password]").count() or "app-auth" in page.url:
         box = page.locator("input[type=password]").first
         box.wait_for(timeout=60000); box.fill(password); box.press("Enter")
-        page.wait_for_url(lambda u: ":46601/" in u, timeout=60000)
+        page.wait_for_url(lambda u: ":26601/" in u, timeout=60000)
     page.wait_for_load_state("load")
 bad = 0
 def check(ok, what, extra=""):
@@ -169,24 +169,24 @@ with sync_playwright() as p:
     c = b.new_context(ignore_https_errors=True, viewport={"width": 1440, "height": 900})
     page = c.new_page()
     try:
-        login(page, "https://umbrel.local:46601/console")
+        login(page, "https://umbrel.local:26601/console")
         page.wait_for_timeout(4000)
         text = page.inner_text("body")
-        check(page.url.startswith("https://umbrel.local:46601/console") and "Emercoin" in text and "Skywire" in text, "after the login, encrypted: the console opens", page.url + " " + text[:200])
+        check(page.url.startswith("https://umbrel.local:26601/console") and "Emercoin" in text and "Skywire" in text, "after the login, encrypted: the console opens", page.url + " " + text[:200])
         st = page.evaluate("fetch('/api/console/status').then(r => r.status)")
         check(st == 200, "and it knows its owner", str(st))
         page.screenshot(path=f"{shots}/console.png")
-        r = page.goto("https://umbrel.local:46601/", wait_until="load"); page.wait_for_timeout(2500)
+        r = page.goto("https://umbrel.local:26601/", wait_until="load"); page.wait_for_timeout(2500)
         check(r.status == 200, "the Suite opens", str(r.status)); page.screenshot(path=f"{shots}/suite.png")
         check("strict-transport-security" not in r.headers, "no rule is set for the owner's other apps")
-        r = page.goto("https://umbrel.local:46601/burn", wait_until="load"); page.wait_for_timeout(1500); page.screenshot(path=f"{shots}/burn.png")
+        r = page.goto("https://umbrel.local:26601/burn", wait_until="load"); page.wait_for_timeout(1500); page.screenshot(path=f"{shots}/burn.png")
     except Exception as e:
         page.screenshot(path=f"{shots}/broken.png"); check(False, "encrypted visit", f"{page.url} {e}")
     c = b.new_context(viewport={"width": 1440, "height": 900}); page = c.new_page()
     try:
-        login(page, "http://umbrel.local:46601/console")
+        login(page, "http://umbrel.local:26601/console")
         text = page.inner_text("body"); link = page.locator("a").first.get_attribute("href")
-        check("opens encrypted only" in text and "Emercoin" not in text and link == "https://umbrel.local:46601/", "after the login, not encrypted: one page that leads to the encrypted one, nothing else", page.url + " " + text[:200])
+        check("opens encrypted only" in text and "Emercoin" not in text and link == "https://umbrel.local:26601/", "after the login, not encrypted: one page that leads to the encrypted one, nothing else", page.url + " " + text[:200])
         st = page.evaluate("fetch('/api/console/status').then(r => r.status)")
         check(st == 403, "and no answer to anything else", str(st)); page.screenshot(path=f"{shots}/not-encrypted.png")
     except Exception as e:

@@ -5,6 +5,7 @@
 #     every visit that came without encryption
 #   - everything is kept in this app's own data folder; "prepare" gives each part its folder, and nobody else's
 #   - a network of its own: other apps on this Umbrel do not reach into it
+#   - outward ports are 266xx: umbrelOS keeps 40000 to 49999 for its virtual machines. Inside, 466xx as everywhere
 
 x-part: &part
   network_mode: "service:lbrtynet"
@@ -50,7 +51,7 @@ services:
     image: ghcr.io/jeff-bouchard/ness-lbrtynet@sha256:58b055d3c933bce7a88c1e7d7236a4c6d0873c7d3f09aa211536da5d253e6498
     ports:
       - "42424:42424/udp"       # LBRTY peer discovery
-      - "46661:46661"           # Emercoin: other Emercoin nodes
+      - "26661:26661"           # Emercoin: other Emercoin nodes
     environment:
       LBRTY_PEER_MANIFEST_URL: ""
     sysctls:
@@ -70,7 +71,7 @@ services:
   emercoin-core:
     <<: *part
     image: ghcr.io/jeff-bouchard/ness-emercoin-core@sha256:aacc60e0c51f48194100e736c5c869c60565412fff0675dcb650a358df5ccff3
-    command: ["-rpcauth=${APP_PRIVATENESS_HUB_EMERCOIN_AUTH}", "-port=46661", "-rpcport=46662",
+    command: ["-rpcauth=${APP_PRIVATENESS_HUB_EMERCOIN_AUTH}", "-port=26661", "-rpcport=46662",
       "-emcdns", "-emcdnsbindip=.127.0.0.1", "-emcdnsport=46635", "-emcdnsverbose=0"]
     stop_grace_period: 120s     # it writes the chain to disk before it stops
     volumes:
@@ -150,7 +151,7 @@ services:
   ssh-gateway:
     image: ghcr.io/jeff-bouchard/ness-ssh-gateway@sha256:da09d5f6070b7183fe4a9fa2ca3e0d04c1df351e9fb0f5d97a4e6ffadb2d3c1e
     ports:
-      - "46622:2222"
+      - "26622:2222"
     environment:
       SSH_GATEWAY_NAMES: ""
       SSH_ADMIN_PUBKEY: ""

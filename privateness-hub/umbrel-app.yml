@@ -33,7 +33,7 @@ repo: https://github.com/Jeff-Bouchard/ness.hub.docker.com
 support: https://github.com/Jeff-Bouchard/ness.hub.docker.com/issues
 submitter: Privateness
 submission: https://github.com/Jeff-Bouchard/ness.hub.docker.com
-port: 46601
+port: 26601
 path: /console
 requiresHttps: true
 icon: https://raw.githubusercontent.com/Jeff-Bouchard/ness.hub.docker.com/master/ness-suite/static/icons/ness-suite-512.png
@@ -49,7 +49,7 @@ backupIgnore:
 environment:
   - name: SSH_GATEWAY_NAMES
     services: [ssh-gateway]
-    note: "Whose keys may log in over SSH on port 46622: Emercoin names with commas, ness:anna:0a1b2c for ssh:ness:anna:0a1b2c. Empty: nobody."
+    note: "Whose keys may log in over SSH on port 26622: Emercoin names with commas, ness:anna:0a1b2c for ssh:ness:anna:0a1b2c. Empty: nobody."
   - name: DNS_DEFAULT
     services: [dns-reverse-proxy]
     note: "Where ordinary names are asked, always encrypted: tls://address:853, or none. Empty: the server named in the NESS record."

@@ -12,8 +12,9 @@ The store is this repository: `umbrel-app-store.yml` at the top, the app in this
 takes visits from Umbrel itself only, and only those that came encrypted. Whoever you give this app to in Umbrel's own user
 settings gets the whole console. Do not turn off the app's login in Umbrel: anyone at home would then be the owner.
 
-**Open to the network:** 46661 (Emercoin, other nodes), 42424/udp (LBRTY discovery) and 46622 (SSH, for nobody until you name
-the Emercoin names in the app's settings). Other apps on the same Umbrel do not reach into it.
+**Open to the network:** 26661 (Emercoin, other nodes), 42424/udp (LBRTY discovery) and 26622 (SSH, for nobody until you name
+the Emercoin names in the app's settings). Other apps on the same Umbrel do not
+reach into it. The hub's usual 466xx ports are kept by umbrelOS for its virtual machines; if you make one there, leave it 42424/udp.
 
 **Not in the app:** Yggdrasil, I2P, DOOM, the NESS link and the agents' keybed. They come with the hub itself.
 

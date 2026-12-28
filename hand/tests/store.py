@@ -78,7 +78,8 @@ def main():
         else:
             check(s == "prepare" and d["network_mode"] == "none", f"{s}: known, and without a network")
     ports = sorted(p for d in app.values() for p in d.get("ports", []))
-    check(ports == ["42424:42424/udp", "46622:2222", "46661:46661"], "open ports: the hub's three public ones, nothing else")
+    check(ports == ["26622:2222", "26661:26661", "42424:42424/udp"], "open ports: the hub's three public ones, nothing else")
+    check(info["port"] not in range(40000, 50000), "the app's port is not one umbrelOS keeps for its virtual machines")
     for url in [info["icon"], *info["gallery"]]:
         rel = url.split("/master/", 1)[1]
         check((HUB / rel).is_file(), f"picture is in the repository: {rel}")
