@@ -12,13 +12,13 @@ description: >-
 
   - NESS node: checks the NESS chain itself
 
-  - Skywire: reach this machine from anywhere without opening a port
+  - Skywire: a mesh between machines, without opening a port
 
   - Names: Emercoin's own domain names, answered by your own node
 
   - Login: a door for SSH that opens for the keys in Emercoin records
 
-  - NESS Suite: mail for a moment, notes that burn, files, payments and calls
+  - NESS Suite: notes that burn, files, payments and calls (mail needs a domain of your own and is off in this app)
 
 
   It opens encrypted only. Over a connection that others on your network could read, it shows nothing.
@@ -37,7 +37,10 @@ port: 26601
 path: /console
 requiresHttps: true
 icon: https://raw.githubusercontent.com/Jeff-Bouchard/ness.hub.docker.com/master/ness-suite/static/icons/ness-suite-512.png
-gallery: []
+gallery:
+  - https://raw.githubusercontent.com/Jeff-Bouchard/ness.hub.docker.com/master/privateness-hub/gallery/1.png
+  - https://raw.githubusercontent.com/Jeff-Bouchard/ness.hub.docker.com/master/privateness-hub/gallery/2.png
+  - https://raw.githubusercontent.com/Jeff-Bouchard/ness.hub.docker.com/master/privateness-hub/gallery/3.png
 dependencies: []
 releaseNotes: ""
 backupIgnore:

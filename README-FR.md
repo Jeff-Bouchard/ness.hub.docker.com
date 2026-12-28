@@ -179,7 +179,7 @@ chaque port est libre et nomme qui l'occupe ; `./resolve_port_conflicts.sh` donn
 | Variable | Port | Lié à | Rôle |
 |---|---|---|---|
 | `SUITE_HTTP_PORT` | 46601 | 127.0.0.1, ou l'IP locale avec `--lan` | NESS Suite web + `/console` (mettez votre frontal HTTPS devant) |
-| `SUITE_SMTP_PORT` | 46602 | 127.0.0.1 | Réception SMTP TempMail |
+| `SUITE_SMTP_PORT` | 46602 | 127.0.0.1 | Réception SMTP TempMail (sans domaine à vous dans `SUITE_MAIL_DOMAIN`, le courrier est éteint) |
 | `EMERCOIN_PORT_P2P` | 46661 | public | P2P Emercoin (emercoind tourne avec `-port=` ce port) |
 | `CHAIN_GATE_PORT` | 46663 | intérieur du hub | guichet : lit la chaîne pour tout le reste, jamais le portefeuille |
 | `EMERCOIN_PORT_RPC` | 46662 | intérieur du hub | JSON-RPC Emercoin (`-rpcport=` ce port) |
