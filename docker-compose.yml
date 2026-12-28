@@ -76,6 +76,7 @@ services:
     volumes:
       - emercoin-data:/data         # the chain and wallet.dat: no other service mounts it
     restart: unless-stopped
+    stop_grace_period: 120s         # it writes the chain to disk before it stops
     read_only: true
     tmpfs:
       - /tmp:noexec,nosuid,size=16m

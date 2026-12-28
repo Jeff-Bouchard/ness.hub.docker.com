@@ -5,6 +5,9 @@
 - The same line over SSH, on a server or a Raspberry Pi: plain words in the terminal, and it says when you may close the window.
   Without Docker, NESS starts again by itself after a power cut (`ness-start.service`).
 - After a restart, a process number NESS wrote down before counts only if NESS's own program still has it. Other programs are left alone.
+- Emercoin after a power cut (`emercoin-core/keep.sh`): it makes its list of names anew from its own blocks, and it writes the chain to
+  the disk every ten minutes while it reads it, then every hour. Docker gives it two minutes to stop. `hand/tests/names.py` compares two nodes.
+- On Windows with only `py`, NESS uses the Python behind it.
 - `ness`: one word, one screen. It shows whether NESS runs and what the computer earns, and opens NESS on your phone (Skywire) or
   your own computer (SSH), encrypted.
 - Earning with Skywire is a question, once, and only on a computer of your own. Enter means no, and then nothing is told to anyone.

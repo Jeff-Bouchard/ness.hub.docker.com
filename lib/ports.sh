@@ -43,7 +43,11 @@ NESS_LINK_PORT=46671
 ness_py() {
   local p
   for p in python3 python py "${LOCALAPPDATA:-/nowhere}"/Programs/Python/Python3*/python.exe "${PROGRAMFILES:-/nowhere}"/Python3*/python.exe; do
-    if "$p" -c 'import sys; raise SystemExit(sys.version_info < (3, 10))' >/dev/null 2>&1 </dev/null; then NESS_PY="$p"; export NESS_PY; return 0; fi
+    if "$p" -c 'import sys; raise SystemExit(sys.version_info < (3, 10))' >/dev/null 2>&1 </dev/null; then
+      # Windows' py obeys the first line of a script and looks for a python3 there, which may be the shop's stand-in: take the Python behind it
+      if [ "$p" = py ]; then p="$(py -c 'import sys; print(sys.executable)' </dev/null | tr -d '\r')"; ! command -v cygpath >/dev/null 2>&1 || p="$(cygpath -u "$p")"; fi
+      NESS_PY="$p"; export NESS_PY; return 0
+    fi
   done
   NESS_PY="python3"; export NESS_PY; return 1
 }

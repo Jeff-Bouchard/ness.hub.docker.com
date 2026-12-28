@@ -52,6 +52,11 @@ echo "ness-start: ${s:-no answer} after $((i * 5)) s, ${again:-?} times started 
 [ "$s" = active ] || bad "NESS did not start again"
 as_ann python3 - --screen < "$HUB/hand/tests/real_run.py" || bad "the screen does not say that NESS runs"
 [ "$(docker exec "$C" systemctl show ness-start -p User --value)" = ann ] || bad "it should run as the person"
+if [ "${1:-}" != --quick ]; then      # the chain it had read is still there, and its list of names was made anew
+  docker exec "$C" journalctl -u ness-start --no-pager -o cat | grep -E 'emercoind (started|is up)|list of names' | head -3
+  docker exec "$C" grep -hE 'Scanning blockchain for names|init message: Loading wallet' /home/ann/.emercoin/debug.log | tail -2
+  ! docker exec "$C" journalctl -u ness-start --no-pager -o cat | grep -q 'emercoind started .* block 0$' || bad "Emercoin reads the chain again from the start"
+fi
 want=0; if [ "${1:-}" = --quick ]; then
   [ "$was" != killed ] || want=1
   as_ann test -e /home/ann/tried || bad "it should have tried a second time"

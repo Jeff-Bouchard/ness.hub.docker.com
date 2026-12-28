@@ -112,4 +112,6 @@ EXPOSE 6661 6662
 HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
   CMD ["emercoin-cli", "-datadir=/data", "getblockcount"]
 
-ENTRYPOINT ["emercoind", "-datadir=/data"]
+# keep.sh: what a power cut would do to the names and the chain, then emercoind -datadir=/data
+COPY --chmod=755 keep.sh /usr/local/bin/keep.sh
+ENTRYPOINT ["/usr/local/bin/keep.sh", "run"]

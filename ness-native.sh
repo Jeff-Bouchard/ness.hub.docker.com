@@ -158,8 +158,11 @@ start_emercoin() {
   emc_conf_write >/dev/null
   local d; d="$(emc_datadir)"; mkdir -p "$d" "$NESS_HOME/run" "$NESS_HOME/log"
   local dw="$d"; [ "$OS" = windows ] && command -v cygpath >/dev/null 2>&1 && dw="$(cygpath -w "$d")"
+  local cut; cut="$(bash "$HUB/emercoin-core/keep.sh" names "$d")" || { bad "cannot renew Emercoin's list of names in $d/indexes"; return 1; }
+  [ -z "$cut" ] || ok "$cut"
   nohup "$EMC_BIN/emercoind$EXE" -datadir="$dw" > "$NESS_HOME/log/emercoind.log" 2>&1 &
   echo $! > "$NESS_HOME/run/emercoind.pid"
+  nohup bash "$HUB/emercoin-core/keep.sh" write "$NESS_HOME/run/emercoind.pid" "$EMC_BIN/emercoin-cli$EXE" -datadir="$dw" </dev/null >/dev/null 2>&1 &
   for _ in $(seq 1 60); do
     if emc_cli getblockcount >/dev/null 2>&1; then ok "emercoind started (datadir $d), block $(emc_cli getblockcount)"; return 0; fi
     pid_alive "$NESS_HOME/run/emercoind.pid" || { bad "emercoind exited — see $NESS_HOME/log/emercoind.log and $d/debug.log"; tail -5 "$d/debug.log" 2>/dev/null; return 1; }

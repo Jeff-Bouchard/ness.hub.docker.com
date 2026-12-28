@@ -31,6 +31,13 @@ if [ -n "$W" ]; then
   [ "$bad" = 0 ] || tail -n 15 "$T/scan" "$T/fix"
 else echo "  --   no winget on this Windows: installing Python is not tried"; fi
 
+if command -v py >/dev/null 2>&1; then       # only py works, and the python3 it finds does not
+  mkdir -p "$T/only"; cp /usr/bin/false.exe "$T/only/python3.exe"; cp /usr/bin/false.exe "$T/only/python.exe"; printf '#!/usr/bin/env python3\nprint("runs")\n' > "$T/only/x.py"
+  only() { ( cd "$T/only" && PATH="$T/only:$(dirname "$(command -v py)"):/usr/bin:/c/Windows/System32" LOCALAPPDATA=/nowhere PROGRAMFILES=/nowhere; . "$HUB/lib/ports.sh"; ness_py; "${1:-$NESS_PY}" x.py 2>&1 | tr -d '\r' ); }
+  ck "only py works: a script that asks for python3 runs" runs "$(only)"
+  ck "and with py alone it would not" no "$([ "$(only py)" = runs ] && echo yes || echo no)"
+else echo "  --   no py on this Windows"; fi
+
 # the test for a computer with Docker (this-pc.sh), with stand-ins for docker and for the install
 mkdir -p "$T/pc/bin" "$T/pc/home"; printf '%s\n' '#!/bin/sh' 'case "$1 $2" in "info -f") case "$3" in *OSType*) echo "${PC_OS:-linux}" ;; *) echo "4 CPUs" ;; esac ;; "ps -aq") case "$4" in *"${PC_HAS:-none}"*) echo abc ;; esac ;; "ps -a") echo "chain-gate: Up 2 hours" ;; esac' > "$T/pc/bin/docker"; chmod +x "$T/pc/bin/docker"
 cat > "$T/pc/get.sh" <<'G'

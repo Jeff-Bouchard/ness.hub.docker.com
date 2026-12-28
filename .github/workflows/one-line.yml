@@ -95,6 +95,8 @@ jobs:
       - run: bash hand/tests/power.sh
       - if: always()
         run: bash hand/tests/numbers.sh
+      - if: always()
+        run: python3 hand/tests/names.py
 
   windows-parts:
     strategy:
