@@ -192,6 +192,35 @@ def alive(pid: int) -> bool:
     return True
 
 
+def ours(pid: int) -> bool:
+    """Runs, and is the suite. After a restart of the machine its old number can belong to another program."""
+    if not alive(pid):
+        return False
+    if WIN:
+        import ctypes
+        from ctypes import wintypes
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.OpenProcess.restype = wintypes.HANDLE
+        k32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+        k32.QueryFullProcessImageNameW.argtypes = (wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR, ctypes.POINTER(wintypes.DWORD))
+        k32.CloseHandle.argtypes = (wintypes.HANDLE,)
+        h = k32.OpenProcess(0x1000, False, pid)
+        if not h:
+            return False
+        buf, size = ctypes.create_unicode_buffer(32768), wintypes.DWORD(32768)
+        ok = k32.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(size))
+        k32.CloseHandle(h)
+        try:
+            return bool(ok) and os.path.samefile(buf.value, VPY)
+        except OSError:
+            return False
+    try:
+        args = Path(f"/proc/{pid}/cmdline").read_bytes().decode("utf-8", "replace").split("\0")
+    except OSError:                                     # macOS
+        args = _run(["ps", "-p", str(pid), "-o", "args="]).split()
+    return any(os.path.basename(a) == "app.py" for a in args)
+
+
 def read_pid() -> tuple[int, int]:
     try:
         pid, port = PIDFILE.read_text().split()[:2]
@@ -306,7 +335,7 @@ def cmd_start(args) -> int:
     console = base + "/console"
 
     pid, pport = read_pid()
-    if pid and alive(pid) and pport == port and http_up(base):
+    if pid and ours(pid) and pport == port and http_up(base):
         say(f"already running (PID {pid}) -> {console}")
         if not args.no_browser:
             open_browser(console)
@@ -372,7 +401,7 @@ def cmd_start(args) -> int:
 
 def cmd_stop(_args) -> int:
     pid, _port = read_pid()
-    if not pid or not alive(pid):
+    if not pid or not ours(pid):
         PIDFILE.unlink(missing_ok=True)
         say("not running")
         return 0
@@ -400,7 +429,7 @@ def cmd_status(_args) -> int:
     host, port = bind_addr()
     base = f"http://{browse_host(host)}:{port}"
     pid, pport = read_pid()
-    if pid and alive(pid):
+    if pid and ours(pid):
         state = "answering" if http_up(f"http://{browse_host(host)}:{pport}") else "starting"
         say(f"running (PID {pid}, port {pport}, {state}) -> {base}/console")
         return 0

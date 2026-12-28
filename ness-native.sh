@@ -59,7 +59,7 @@ sha256() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d
 port_open() {  # bash /dev/tcp works in Linux bash and Git Bash
   (exec 3<>"/dev/tcp/127.0.0.1/$1") >/dev/null 2>&1
 }
-pid_alive() { [ -f "$1" ] && kill -0 "$(cat "$1")" 2>/dev/null; }
+pid_alive() { [ -f "$1" ] && kill -0 "$(cat "$1")" 2>/dev/null; }      # just started here; for a number from before: ness_pid_ours (lib/repair.sh)
 
 # ── Emercoin ────────────────────────────────────────────────────────────────
 emc_asset() {
@@ -172,7 +172,7 @@ start_emercoin() {
 GATE_TOKEN_FILE="$NESS_HOME/run/chain-gate.token"
 start_gate() {
   local pidf="$NESS_HOME/run/chain-gate.pid" conf dd ru="" rp="" PY
-  if pid_alive "$pidf"; then ok "chain gate already running (PID $(cat "$pidf"))"; return 0; fi
+  if ness_pid_ours "$pidf"; then ok "chain gate already running (PID $(cat "$pidf"))"; return 0; fi
   PY="$(pick_python)" || { bad "Python 3.10+ not found"; return 1; }
   dd="$(emc_datadir)"; conf="$dd/emercoin.conf"
   # Your node may use rpcuser/rpcpassword instead of a cookie: read them from its emercoin.conf.
@@ -189,7 +189,7 @@ start_gate() {
   echo $! > "$pidf"
   sleep 1
   # a feeder or suite from before the gate still holds Emercoin's login: started again below, without it
-  if pid_alive "$NESS_HOME/run/entropy-feed.pid"; then kill "$(cat "$NESS_HOME/run/entropy-feed.pid")" 2>/dev/null; rm -f "$NESS_HOME/run/entropy-feed.pid"; fi
+  if ness_pid_ours "$NESS_HOME/run/entropy-feed.pid"; then kill "$(cat "$NESS_HOME/run/entropy-feed.pid")" 2>/dev/null; rm -f "$NESS_HOME/run/entropy-feed.pid"; fi
   (cd "$HUB/ness-suite" && "$PY" scripts/launch.py stop) >/dev/null 2>&1 || true
   if pid_alive "$pidf" && port_open "$CHAIN_GATE_PORT"; then ok "chain gate on 127.0.0.1:$CHAIN_GATE_PORT: public chain data, never the wallet"
   else bad "chain gate exited, see $NESS_HOME/log/chain-gate.log"; tail -3 "$NESS_HOME/log/chain-gate.log"; return 1; fi
@@ -246,7 +246,7 @@ install_entropy() {
 
 start_entropy() {
   local pidf="$NESS_HOME/run/entropy-feed.pid"
-  if pid_alive "$pidf"; then ok "entropy feeder already running (PID $(cat "$pidf"))"; return 0; fi
+  if ness_pid_ours "$pidf"; then ok "entropy feeder already running (PID $(cat "$pidf"))"; return 0; fi
   [ -f "$ENT/entropy-feed.py" ] || { bad "entropy not installed — run: $0 install"; return 1; }
   local VPY; VPY="$(venv_py "$ENT/venv")"
   mkdir -p "$ENT_STATUS_DIR" "$NESS_HOME/log"
@@ -344,7 +344,8 @@ start_floor() {
 }
 cmd_boot() {   # nothing of an earlier life runs any more, so its numbers and its lock mean nothing
   . "$HUB/lib/repair.sh"; . "$HUB/lib/hand.sh"
-  local n=0; rm -f "$NESS_HOME"/run/*.pid "$HUB/.ness-deploy.lock/pid"; rmdir "$HUB/.ness-deploy.lock" 2>/dev/null
+  local n=0; rm -f "$NESS_HOME"/run/*.pid "$HUB/ness-suite/ness-suite.pid" "$HUB/.ness-deploy.lock/pid"
+  [ ! -d "$HUB/.ness-deploy.lock" ] || rmdir "$HUB/.ness-deploy.lock" || true      # there is one only if an install was cut off
   # layer by layer, as at the install. The internet may come back later than this machine: what runs stays, and it tries again
   until ( boot_try ); do n=$((n + 1)); say "try $n did not get to the end; the next one follows"; sleep $((n < 10 ? 60 : 600)); done
 }
@@ -358,17 +359,17 @@ cmd_stop() {
   say "stopping what ness-native started"
   local PY; PY="$(pick_python || true)"
   [ -n "$PY" ] && [ -f "$HUB/ness-suite/scripts/launch.py" ] && (cd "$HUB/ness-suite" && "$PY" scripts/launch.py stop) || true
-  if pid_alive "$NESS_HOME/run/entropy-feed.pid"; then kill "$(cat "$NESS_HOME/run/entropy-feed.pid")" && ok "entropy feeder stopped"
+  if ness_pid_ours "$NESS_HOME/run/entropy-feed.pid"; then kill "$(cat "$NESS_HOME/run/entropy-feed.pid")" && ok "entropy feeder stopped"
   else ok "entropy feeder — not running"; fi
   rm -f "$NESS_HOME/run/entropy-feed.pid"
-  if pid_alive "$NESS_HOME/run/chain-gate.pid"; then kill "$(cat "$NESS_HOME/run/chain-gate.pid")" && ok "chain gate stopped"; fi
+  if ness_pid_ours "$NESS_HOME/run/chain-gate.pid"; then kill "$(cat "$NESS_HOME/run/chain-gate.pid")" && ok "chain gate stopped"; fi
   rm -f "$NESS_HOME/run/chain-gate.pid"
-  if pid_alive "$NESS_HOME/run/emercoind.pid"; then
+  if ness_pid_ours "$NESS_HOME/run/emercoind.pid"; then
     if emc_cli stop >/dev/null 2>&1; then ok "emercoind stopping (it flushes the chain state first)"
     else kill "$(cat "$NESS_HOME/run/emercoind.pid")" 2>/dev/null && ok "emercoind signalled to stop"; fi
     # wait for the flush to finish: a start right after must not meet a node that is shutting down
-    local i; for i in $(seq 1 120); do pid_alive "$NESS_HOME/run/emercoind.pid" || break; sleep 1; done
-    if pid_alive "$NESS_HOME/run/emercoind.pid"; then warn "emercoind still flushing after 120 s — wait before starting again"
+    local i; for i in $(seq 1 120); do ness_pid_ours "$NESS_HOME/run/emercoind.pid" || break; sleep 1; done
+    if ness_pid_ours "$NESS_HOME/run/emercoind.pid"; then warn "emercoind still flushing after 120 s — wait before starting again"
     else ok "emercoind stopped"; fi
   elif port_open "$RPC_PORT"; then
     warn "an Emercoin node this script did not start answers on 127.0.0.1:$RPC_PORT — left running"
@@ -385,11 +386,11 @@ cmd_status() {
       ok "Emercoin Core — RPC 127.0.0.1:$RPC_PORT, block $h, $(emc_cli getnetworkinfo 2>/dev/null | grep -o '"subversion": "[^"]*"' | cut -d'"' -f4), peers $(emc_cli getconnectioncount 2>/dev/null)"
     else ok "Emercoin Core — RPC port 127.0.0.1:$RPC_PORT answering"; fi
   else bad "Emercoin Core — not running"; fi
-  if pid_alive "$NESS_HOME/run/chain-gate.pid"; then ok "Chain gate — 127.0.0.1:$CHAIN_GATE_PORT"; else bad "Chain gate — not running"; fi
+  if ness_pid_ours "$NESS_HOME/run/chain-gate.pid"; then ok "Chain gate — 127.0.0.1:$CHAIN_GATE_PORT"; else bad "Chain gate — not running"; fi
   local st="$ENT_STATUS_DIR/status.json"
-  if pid_alive "$NESS_HOME/run/entropy-feed.pid" && [ -f "$st" ]; then
+  if ness_pid_ours "$NESS_HOME/run/entropy-feed.pid" && [ -f "$st" ]; then
     ok "Entropy feeder — PID $(cat "$NESS_HOME/run/entropy-feed.pid"): $(tr -d '\n' < "$st" | cut -c1-160)"
-  elif pid_alive "$NESS_HOME/run/entropy-feed.pid"; then warn "Entropy feeder — running, no status yet"
+  elif ness_pid_ours "$NESS_HOME/run/entropy-feed.pid"; then warn "Entropy feeder — running, no status yet"
   else bad "Entropy feeder — not running"; fi
   if suite_answers; then ok "NESS Suite — $(ness_suite_url)"
   elif ness_port_holder "$SUITE_PORT" >/dev/null || port_open "$SUITE_PORT"; then bad "NESS Suite — port $SUITE_PORT is held by another program"

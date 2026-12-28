@@ -290,7 +290,7 @@ _D_CMD=/usr/local/bin/ness _D_BOOT=/etc/systemd/system/ness-start.service
 _d_boot_unit() {
   printf '%s\n' '# written by the NESS hub' '[Unit]' 'Description=NESS starts again after a power cut' 'Wants=network-online.target' 'After=network-online.target' \
     '[Service]' 'Type=oneshot' 'RemainAfterExit=yes' "User=$(_d_user)" "Environment=\"NESS_HOME=${NESS_HOME:-$HOME/.ness}\"" "ExecStart=/bin/bash \"$HUB/ness-native.sh\" boot" \
-    'TimeoutStartSec=infinity' 'TimeoutStopSec=300' '[Install]' 'WantedBy=multi-user.target'
+    'TimeoutStartSec=infinity' 'TimeoutStopSec=300' 'Restart=on-failure' 'RestartSec=60' '[Install]' 'WantedBy=multi-user.target'
 }
 _dfix_cmd()  { ness_sudo ln -sfn "$HUB/ness" "$_D_CMD"; }
 _dfix_boot() { _d_boot_unit | ness_sudo tee "$_D_BOOT" >/dev/null && ness_sudo systemctl daemon-reload && ness_sudo systemctl enable ness-start >/dev/null 2>&1; }

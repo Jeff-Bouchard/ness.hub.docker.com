@@ -22,6 +22,18 @@ ness_sudo() {
   else return 1; fi
 }
 
+# Does the program that wrote its number into this file still run? After a restart of the machine the same
+# number can belong to another program: that one is not ours, and is never stopped.
+ness_pid_ours() {
+  local p w; p="$(tr -dc 0-9 2>/dev/null < "$1")"; [ -n "$p" ] && kill -0 "$p" 2>/dev/null || return 1
+  case "${1##*/}" in emercoind.pid) w=emercoind ;; chain-gate.pid) w=gate.py ;; entropy-feed.pid) w=entropy-feed.py ;; *) return 1 ;; esac
+  if ness_windows; then                        # Git Bash shows only the path: its own tools are never ours
+    case "$(ps -p "$p" | tail -n 1)" in */nohup*) return 0 ;; */usr/bin/*) return 1 ;; *) return 0 ;; esac
+  fi
+  if [ -r "/proc/$p/cmdline" ]; then w="$(tr '\0' '\n' < "/proc/$p/cmdline" | grep -cE "(^|/)$w\$")"; else w="$(ps -p "$p" -o args= | grep -cF -- "$w")"; fi
+  [ "$w" != 0 ]
+}
+
 ness_lock() {
   local hub="$1" d="$1/.ness-deploy.lock" i=0 other
   while ! mkdir "$d" 2>/dev/null; do

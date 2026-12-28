@@ -93,6 +93,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: bash hand/tests/power.sh
+      - if: always()
+        run: bash hand/tests/numbers.sh
 
   windows-parts:
     strategy:
