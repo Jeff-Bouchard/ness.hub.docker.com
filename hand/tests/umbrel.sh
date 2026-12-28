@@ -27,7 +27,7 @@ else
   U() { docker exec -i umbrel bash -s 2>&1; }
 fi
 C() { local q="$1"; shift; U <<< "o=\$(mktemp); timeout ${T:-60} umbreld client $q $* > \$o 2>&1; cat \$o; rm -f \$o"; }     # one of umbrelOS's own commands (its answer is cut off at 64 KB in a pipe)
-until_() { local t="$1" what="$2" i; shift 2; for ((i=0; i<t; i+=5)); do "$@" && return 0; sleep 5; done; fail "$what: not within $t s"; return 1; }
+until_() { local end=$((SECONDS+$1)) what="$2"; shift 2; while [ "$SECONDS" -lt "$end" ]; do "$@" && return 0; sleep 5; done; fail "$what: not in time"; return 1; }
 
 report() {
   note "what the Umbrel says"
@@ -79,7 +79,7 @@ boot_vm() {
 }
 if [ "$MODE" = vm ]; then
   ssh-keygen -q -t ed25519 -N "" -C test -f "$W/key"
-  curl -fsSL --retry 3 "$IMG" -o "$W/os.img.xz" && sha256sum "$W/os.img.xz" && xz -d -T0 "$W/os.img.xz" || { fail "no umbrelOS image"; exit 1; }
+  curl -fsSL --retry 3 "$IMG" -o "$W/os.img.xz" && echo "7167020837cacef12c8c99b549f6c29b3165b65ca5f5c1600c3085aa159aaeec  $W/os.img.xz" | sha256sum -c && xz -d -T0 "$W/os.img.xz" || { fail "no umbrelOS image"; exit 1; }
   qemu-img create -q -f qcow2 -b "$W/os.img" -F raw "$W/disk.qcow2" 64G; cp /usr/share/OVMF/OVMF_VARS_4M.fd "$W/vars.fd"
   boot_vm
 else
@@ -125,9 +125,10 @@ keys() { U <<< "cd /home/umbrel/umbrel/app-data/$APP/data && { sha256sum ssh-gat
 note "install"
 T=1500 C apps.install.mutate --appId "$APP" > "$W/install.log" 2>&1 &
 inst=$!
-until_ 1500 "installed" ready && ok "installed"
-wait $inst; tail -3 "$W/install.log"
-until_ 420 "all nine parts are well" healthy && ok "all nine parts are well" || echo "        $WHY"
+over() { ready || ! kill -0 $inst 2>/dev/null; }
+until_ 900 "installing" over; sleep 5
+if ready; then ok "installed"; else fail "not installed"; tail -c 3000 "$W/install.log"; report; echo; echo "umbrel ($MODE): not good"; exit 1; fi
+until_ 300 "all nine parts are well" healthy && ok "all nine parts are well" || { echo "        $WHY"; report; }
 keys > "$W/keys.1"; cat "$W/keys.1"
 is "each part made its own keys and data" "$(grep -cE '^[0-9a-f]{64}|^suite$|wallet.dat$' "$W/keys.1")" 4
 
@@ -149,7 +150,7 @@ is "ports open to the network" "$(U <<< "docker ps --filter name=^${APP}_ --form
 is "Emercoin Core holds no password" "$(U <<< "p=\$(docker inspect ${APP}_chain-gate_1 | grep -oE 'EMERCOIN_RPC_PASS=[0-9a-f]+' | cut -d= -f2); [ \${#p} = 64 ] && docker inspect ${APP}_emercoin-core_1 ${APP}_skywire_1 ${APP}_ness-suite_1 ${APP}_ssh-gateway_1 | grep -c \"\$p\"" | tail -1)" 0
 
 cat > "$W/browse.py" <<'P'
-import sys
+import os, sys
 from playwright.sync_api import sync_playwright
 addr, password, shots = sys.argv[1:4]
 def login(page, url):
@@ -164,7 +165,7 @@ def check(ok, what, extra=""):
     global bad
     print(("  ok    " if ok else "  FAIL  ") + what + ("" if ok else " " + extra)); bad += not ok
 with sync_playwright() as p:
-    b = p.chromium.launch(args=[f"--host-resolver-rules=MAP umbrel.local {addr}", "--disable-features=HttpsUpgrades,HttpsFirstBalancedModeAutoEnable"])
+    b = p.chromium.launch(executable_path=os.environ.get("CHROMIUM") or None, args=[f"--host-resolver-rules=MAP umbrel.local {addr}", "--disable-features=HttpsUpgrades,HttpsFirstBalancedModeAutoEnable"])
     c = b.new_context(ignore_https_errors=True, viewport={"width": 1440, "height": 900})
     page = c.new_page()
     try:
