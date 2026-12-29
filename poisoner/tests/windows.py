@@ -4,7 +4,7 @@ protected. The script under test differs in one place only: the browser starts w
 of its own and a door for this test to look in.
 Needs: pywinpty, websocket-client, pywinauto.
 """
-import json, os, re, subprocess, sys, tempfile, threading, time, urllib.request
+import json, os, re, socket, subprocess, sys, tempfile, threading, time, urllib.request
 import websocket
 from PIL import ImageGrab
 from pywinauto import Desktop
@@ -13,7 +13,9 @@ from winpty import PtyProcess
 BASH = r"C:\Program Files\Git\bin\bash.exe"
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 T = tempfile.mkdtemp(prefix="person-")
-PORT = 9333
+with socket.socket() as s:      # a free one each time: an Edge that is still ending may hold the last one
+    s.bind(("127.0.0.1", 0))
+    PORT = s.getsockname()[1]
 bad = 0
 op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
