@@ -1,0 +1,24 @@
+name: Was the node on
+
+# uptime/: two machines ask each other over Skywire's real network. No secrets, no wallet, nothing that can pay.
+on:
+  push:
+    branches: ['claude/gallant-mayer-ffklms']
+    paths: ['uptime/**', '.github/workflows/uptime.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  two:
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [a, b]
+    runs-on: ubuntu-24.04
+    name: two machines, ${{ matrix.side }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash uptime/tests/two.sh ${{ matrix.side }} "${{ github.run_id }}-${{ github.run_attempt }}"
