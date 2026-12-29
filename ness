@@ -12,7 +12,7 @@ ness_py || { echo "Python is missing. This repairs it: bash $HUB/deploy-ness.sh"
 case "${1:-}" in
   "") { : </dev/tty; } 2>/dev/null || { echo "ness needs a terminal"; exit 1; }
       ! ness_virtual || export NESS_VIRTUAL=1
-      [ -n "$(ness_skywire_bin)" ] || kill -0 "$(cat .ness-deploy.lock/pid 2>/dev/null || echo x)" 2>/dev/null || export NESS_ONLY_DOCKER=1
+      { [ -n "$(ness_skywire_bin)" ] && [ "$(systemctl is-enabled skywire 2>/dev/null)" != disabled ]; } || kill -0 "$(cat .ness-deploy.lock/pid 2>/dev/null || echo x)" 2>/dev/null || export NESS_ONLY_DOCKER=1
       exec "$NESS_PY" -I hand/home.py "$HUB" screen ;;
   earn) # from the screen: NESS_EARN_NEW is the public key the coins go to, or "no"
       new="${NESS_EARN_NEW:-}"; ness_earn_ok "$new" || exit 1

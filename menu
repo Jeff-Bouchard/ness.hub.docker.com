@@ -32,6 +32,8 @@ else
     ENGINE=""
     RUNTIME="native"
 fi
+# NESS runs directly on this machine and starts with it (without a screen): Docker being here as well changes nothing
+[ "$(systemctl is-enabled ness-start 2>/dev/null)" != enabled ] || { ENGINE=""; RUNTIME="native"; }
 NATIVE="$SCRIPT_DIR/ness-native.sh"
 # Every port number comes from lib/ports.sh (466xx block; a stock port in .env is refused).
 . "$SCRIPT_DIR/lib/ports.sh"

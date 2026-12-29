@@ -120,7 +120,22 @@ engine() {
   return 1
 }
 
+# Containers, or directly on this machine? Decided once, before anything is installed. Without a screen it is directly: only there can
+# the computer earn, and only there does the start after a power cut know the way back. Whoever has NESS in containers already keeps it so.
+IN_DOCKER=""
+in_docker() {
+  if [ -z "$IN_DOCKER" ]; then
+    IN_DOCKER=no
+    case "$MODE" in
+      --docker) IN_DOCKER=yes ;;
+      auto) if engine >/dev/null 2>&1 && { ! ness_headless || [ -n "$($RT ps -aq --filter "label=com.docker.compose.project=$(ness_project "$HUB")" 2>/dev/null)" ]; }; then IN_DOCKER=yes; fi ;;
+    esac
+  fi
+  [ "$IN_DOCKER" = yes ]
+}
+
 why_no_engine() {
+  if [ "$MODE" = auto ] && [ -n "$E" ]; then say "no screen here: directly on this machine, not in Docker (./deploy-ness.sh --docker does that)"; return; fi
   if [ "$MODE" = auto ]; then say "no Docker/Podman the hub can use here — deploying natively (that is the default without one)"; return; fi
   if command -v docker >/dev/null 2>&1; then warn "Docker is installed but not running (./deploy-ness.sh --docker starts it)"
   elif command -v podman >/dev/null 2>&1; then warn "Podman is installed but not answering"
@@ -149,6 +164,7 @@ containers() {
   ness_ports_load "$HUB" || die "fix the ports above in .env, then rerun"
   say "repair: containers left by older deploys, or stuck"
   ness_containers_repair "$RT"
+  ness_native_off
   say "repair: host ports (466xx)"
   if ! ness_ports_resolve_all "$RT"; then
     die "a port could not be freed or moved (above); nothing deployed"
@@ -205,5 +221,5 @@ case "$MODE" in
   --docker)
     if engine; then containers; else why_no_engine; die "nothing deployed. Native instead: ./deploy-ness.sh --native"; fi ;;
   auto)
-    if engine; then containers; else why_no_engine; native; fi ;;
+    if in_docker; then containers; else why_no_engine; native; fi ;;
 esac

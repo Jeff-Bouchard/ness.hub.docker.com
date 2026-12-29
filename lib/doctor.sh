@@ -19,6 +19,9 @@ _d_apt() {   # apt-get install, non-interactive, with one update first
 _d_user() { id -un; }
 _d_home() { echo "$HOME"; }
 
+# does NESS run in containers here? ./deploy-ness.sh decides it once (in_docker); whoever else asks has only the word --docker
+_d_in_docker() { [ "$MODE" = --docker ] || { [ "$MODE" = auto ] && declare -F in_docker >/dev/null && in_docker; }; }
+
 # ── checks ──────────────────────────────────────────────────────────────────────────────────────
 _D_PKGS=""
 doctor_scan() {
@@ -52,7 +55,7 @@ doctor_scan() {
   done
 
   # 3. your emercoin.conf on stock ports (native). With containers the hub has an Emercoin of its own: yours is left alone
-  if [ "$MODE" != --docker ] && ! { [ "$MODE" = auto ] && declare -F engine >/dev/null && engine >/dev/null 2>&1; }; then
+  if ! _d_in_docker; then
     local dd conf rp
     dd="$HOME/.emercoin"; [ -n "${APPDATA:-}" ] && dd="$APPDATA/Emercoin"
     conf="$dd/emercoin.conf"
@@ -80,7 +83,7 @@ doctor_scan() {
   if ness_headless && [ "${NESS_IMAGE_BUILD:-0}" != 1 ]; then
     if [ "$(readlink -f "$_D_CMD" 2>/dev/null)" = "$(readlink -f "$HUB/ness")" ]; then _d_ok "the command ness"
     elif [ ! -e "$_D_CMD" ] || [ -L "$_D_CMD" ]; then _d_bad "no command ness yet"; _d_add "the command ness: $_D_CMD -> $HUB/ness" _dfix_cmd; fi
-    if [ -d /run/systemd/system ] && [ ! -e /etc/systemd/system/ness.service ] && [ "$MODE" != --docker ] && ! { [ "$MODE" = auto ] && declare -F engine >/dev/null && engine >/dev/null 2>&1; }; then
+    if [ -d /run/systemd/system ] && [ ! -e /etc/systemd/system/ness.service ] && ! _d_in_docker; then
       if _d_boot_unit | cmp -s - "$_D_BOOT"; then _d_ok "NESS starts again after a power cut"
       else _d_bad "after a power cut NESS would stay off"; _d_add "start NESS again after a power cut (${_D_BOOT##*/}, as $(_d_user))" _dfix_boot; fi
     fi
@@ -94,7 +97,8 @@ doctor_scan() {
   fi
 
   # 5. the mandatory floor around Emercoin: Yggdrasil, Skywire, LBRTYnet (native)
-  if [ "$(uname -s)" = Linux ] && [ "$MODE" != --docker ]; then
+  #    With containers they run there. Directly on the machine as well, both would want the same ports at every start.
+  if [ "$(uname -s)" = Linux ] && ! _d_in_docker; then
     if command -v yggdrasil >/dev/null 2>&1; then
       if [ ! -f /etc/yggdrasil/yggdrasil.conf ] && [ "${NESS_IMAGE_BUILD:-0}" != 1 ]; then
         # Debian's package ships no config, and its service starts with -useconffile
@@ -273,7 +277,7 @@ _d_earn_write() {    # the choice, for root alone; ".todo" lies there until Skyw
 }
 ness_earn_apply() {
   local want; want="$(ness_env_get "$HUB" NESS_EARN)"
-  [ -n "$want" ] && [ "$MODE" != --docker ] && [ -n "$(ness_skywire_bin)" ] && ness_sudo test -f /opt/skywire/skywire.json || return 0
+  [ -n "$want" ] && ! _d_in_docker && [ -n "$(ness_skywire_bin)" ] && ness_sudo test -f /opt/skywire/skywire.json || return 0
   ness_earn_ok "$want" || return 1
   if [ "$want" = no ]; then      # a no holds from the first moment, whatever fails after it
     _d_earn_write no || return 1
@@ -391,7 +395,7 @@ _d_uptime_unit() {
     'ProtectHome=tmpfs' "BindReadOnlyPaths=\"$HUB/uptime\" \"$HUB/ness-suite/.venv\"$base" "BindPaths=\"$d\"" "InaccessiblePaths=\"-$HUB/.env\"" \
     'PrivateTmp=yes' 'PrivateDevices=yes' 'ProtectKernelTunables=yes' 'ProtectControlGroups=yes' 'ProtectProc=invisible' 'RestrictNamespaces=yes' 'SystemCallFilter=@system-service' 'RestrictAddressFamilies=AF_INET' 'IPAddressDeny=any' 'IPAddressAllow=localhost' 'MemoryMax=256M' '[Install]' 'WantedBy=multi-user.target'
 }
-_d_uptime_wanted() { [ -s "$(_d_uptime_dir)/list.json" ] && [ "$MODE" != --docker ] && [ -n "$(ness_skywire_bin)" ] && [ -d /run/systemd/system ]; }
+_d_uptime_wanted() { [ -s "$(_d_uptime_dir)/list.json" ] && ! _d_in_docker && [ -n "$(ness_skywire_bin)" ] && [ -d /run/systemd/system ]; }
 _d_uptime_ok() {
   _d_uptime_unit | cmp -s - "$_D_UP" && systemctl -q is-active ness-uptime && (: < "/dev/tcp/127.0.0.1/$SKYWIRE_DOOR_PORT") 2>/dev/null && _d_skynet_published "$_D_UP_MESH"
 }

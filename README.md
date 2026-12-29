@@ -65,7 +65,7 @@ Emercoin, the entropy suite and the NESS Suite run; the radio, the mesh, DNS, th
 page says so. If Python is missing, it offers to install it.
 
 It clones the hub (master) into `~/ness.hub.docker.com` and runs `./deploy-ness.sh --hand`: Docker or Podman if one
-runs, otherwise native. In a hurry, without waiting for the proofs: the same line with `| bash -s -- --all`.
+runs, otherwise directly on the computer; without a screen always directly, for only there can it earn. In a hurry, without waiting for the proofs: the same line with `| bash -s -- --all`.
 
 Unzipped the hub by hand (on Windows, or with a tool that drops Unix permissions)? Start it once with
 `bash deploy-ness.sh`: it makes every script executable again, then does the rest.
@@ -281,7 +281,8 @@ tunnel of your own or behind your HTTPS edge; never 0.0.0.0.
 **Every run is a repair**, so run it again whenever something is off. It makes every script executable,
 strips Windows line endings, and frees each port: a leftover of an older deploy or of the native stack is
 stopped, a systemd service is stopped (`systemctl stop`), another project's container is stopped
-(`docker stop`); anything else keeps its port and the hub moves to the next free 466xx port (written to
+(`docker stop`). With containers, the hub's own services that were put directly on the machine no longer start with it.
+Anything else keeps its port and the hub moves to the next free 466xx port (written to
 `.env`), never killing what it does not know. Containers of older deploys or stuck ones (exited,
 unhealthy, restarting) are removed and recreated, volumes kept; whatever is still unhealthy after five
 minutes is recreated once more. Two runs at once: the second waits.
@@ -290,7 +291,7 @@ minutes is recreated once more. Two runs at once: the second waits.
 **Enter fixes all**, `n` none, or type the numbers (`1 3`); `--yes` fixes all without asking. It installs
 missing system packages (python3-venv, python3-pip, build tools and headers for ARM wheels, libnanomsg-dev),
 rebuilds a Python venv that has no pip, moves your `emercoin.conf` off stock ports (backup kept), installs
-and starts **Yggdrasil** (apt), **Skywire** (Skycoin's apt repository, set to the hub's 466xx ports in
+and starts, unless containers do their work, **Yggdrasil** (apt), **Skywire** (Skycoin's apt repository, set to the hub's 466xx ports in
 `/etc/skywire.conf`), **LBRTYnet** (built from Rat's sources) and the **NESS node** (built from
 github.com/skycoin/skycoin at a pinned commit, `ness-node.service`, see below), installs Docker with `--docker`, sets
 `random.trust_cpu=off random.trust_bootloader=off` (after next reboot, backup kept) and raises swap on a

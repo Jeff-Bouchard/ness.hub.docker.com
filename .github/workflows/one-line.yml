@@ -48,8 +48,10 @@ jobs:
           # over SSH, without a screen; at the end the power is cut
           - { release: trixie, on: ubuntu-24.04, who: 'sudo', how: '', headless: true }
           - { release: bookworm, on: ubuntu-24.04-arm, who: 'sudo', how: '', headless: true }
+          # Docker is there, but no screen: NESS goes directly on the computer
+          - { release: trixie, on: ubuntu-24.04, who: 'sudo', how: '', docker: 'docker.io docker-cli docker-compose docker-buildx', headless: true }
     runs-on: ${{ matrix.on }}      # the machine underneath; everything happens in the Debian below
-    name: debian ${{ matrix.release }}, ${{ matrix.on == 'ubuntu-24.04-arm' && 'ARM, ' || '' }}${{ matrix.who }} ${{ matrix.docker && 'with Docker' || '' }}${{ matrix.headless && 'without a screen' || '' }} ${{ matrix.how }}
+    name: debian ${{ matrix.release }}, ${{ matrix.on == 'ubuntu-24.04-arm' && 'ARM, ' || '' }}${{ matrix.who }} ${{ matrix.docker && 'with Docker' || '' }}${{ matrix.docker && matrix.headless && ', ' || '' }}${{ matrix.headless && 'without a screen' || '' }} ${{ matrix.how }}
     timeout-minutes: 358
     steps:
       - uses: actions/checkout@v4
@@ -68,11 +70,14 @@ jobs:
       - name: A power cut, and nobody logs in
         if: ${{ matrix.headless }}
         run: bash hand/tests/power.sh deb
+      - name: The computer restarts, and NESS is in Docker
+        if: ${{ matrix.must }}
+        run: bash hand/tests/either.sh deb
       - if: always()
         run: docker cp deb:/home/ann/run.cast . && docker exec deb sh -c 'cat /tmp/opened || true'
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: "cast debian ${{ matrix.release }} ${{ matrix.who }} ${{ matrix.on }} ${{ matrix.docker && 'with Docker' || '' }}${{ matrix.headless && 'without a screen' || '' }} ${{ matrix.how }}", path: run.cast }
+        with: { name: "cast debian ${{ matrix.release }} ${{ matrix.who }} ${{ matrix.on }} ${{ matrix.docker && 'with Docker' || '' }}${{ matrix.docker && matrix.headless && ', ' || '' }}${{ matrix.headless && 'without a screen' || '' }} ${{ matrix.how }}", path: run.cast }
 
   mesh:      # Skywire alone, against its real network: minutes instead of an hour
     strategy:
@@ -93,6 +98,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: bash hand/tests/power.sh
+      - if: always()
+        run: bash hand/tests/either.sh
       - if: always()
         run: bash hand/tests/numbers.sh
       - if: always()

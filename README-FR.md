@@ -62,7 +62,7 @@ Emercoin, la suite d'entropie et la NESS Suite marchent ; la radio, le réseau m
 Docker, et la page le dit. Si Python manque, elle propose de l'installer.
 
 Elle clone le hub (master) dans `~/ness.hub.docker.com` et lance `./deploy-ness.sh --hand` : Docker ou Podman s'il
-tourne, sinon en natif. Pressé, sans attendre les preuves : la même ligne avec `| bash -s -- --all`.
+tourne, sinon directement sur l'ordinateur ; sans écran toujours directement, car c'est là seulement qu'il peut gagner. Pressé, sans attendre les preuves : la même ligne avec `| bash -s -- --all`.
 
 Hub décompressé à la main (sous Windows, ou avec un outil qui perd les permissions Unix) ? Lancez-le
 une fois avec `bash deploy-ness.sh` : il rend chaque script exécutable de nouveau, puis fait le reste.

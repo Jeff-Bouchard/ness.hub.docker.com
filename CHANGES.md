@@ -7,6 +7,13 @@
 - New licences only with the signed yes of more than half of the licences, and only so many a year.
 - Skywire gets a door to `.dmsg` addresses on such a computer. It leads nowhere else.
 
+## 2026-12-29 — in Docker or directly, never both
+
+- With Docker, the NESS node, LBRTYnet, Skywire and Yggdrasil run in their containers only. If they were put directly on the computer
+  before, they no longer start with it: both would want the same ports, and Docker does not try a second time (`hand/tests/either.sh`).
+- Without a screen, NESS goes directly on the computer, also when Docker is there: only there can it earn. `--docker` still chooses
+  Docker, and whoever has NESS in Docker already keeps it there.
+
 ## 2026-12-28 — without a screen
 
 - The same line over SSH, on a server or a Raspberry Pi: plain words in the terminal, and it says when you may close the window.

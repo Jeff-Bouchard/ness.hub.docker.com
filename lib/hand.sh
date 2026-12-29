@@ -85,7 +85,7 @@ hand_ask() {   # the one question: 0 yes, 1 no. "?" shows the exact list and ask
 }
 
 # Without a screen, once: may this computer earn with Skywire? No answer, or "no", and nothing is given away.
-hand_may_earn() { ness_headless && [ "${MODE:-auto}" != --docker ] && [ -z "$(ness_env_get "$HUB" NESS_EARN)" ]; }
+hand_may_earn() { ness_headless && ! _d_in_docker && [ -z "$(ness_env_get "$HUB" NESS_EARN)" ]; }
 hand_earn() {
   hand_may_earn || return 0
   if ness_virtual; then hand_tell ""; hand_text virtual; return 0; fi

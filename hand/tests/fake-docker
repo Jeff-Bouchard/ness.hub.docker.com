@@ -5,6 +5,8 @@ a, T = sys.argv[1:], os.environ["FAKE_DIR"]
 CAPS = {"emercoin-core": "DAC_OVERRIDE", "lbrtynet": "NET_ADMIN", "skywire": "DAC_OVERRIDE", "ssh-gateway": "SETUID SETGID SYS_CHROOT"}
 if a[0] == "info":
     print("linux")
+elif a[0] == "ps" and "-aq" in a:
+    print(os.environ.get("FAKE_HERE", ""))          # is NESS in containers here already?
 elif a[0] == "inspect" and "-f" in a:
     print("running|healthy") if "Labels" not in a[2] else sys.exit(1)
 elif a[0] == "inspect":

@@ -240,6 +240,20 @@ ness_port_resolve() {
   return 0
 }
 
+# Containers do the work: the same programs must not start directly on this machine as well. At the next start whoever is first
+# takes the port, and Docker does not try a second time. Skywire opens its port only once it has joined its network, so it may be
+# running without being seen at the ports. What is installed and its keys stay; ./deploy-ness.sh --native starts them again.
+ness_native_off() {
+  local u
+  command -v systemctl >/dev/null 2>&1 || return 0
+  for u in ness-start ness-node lbrtynet ness-link ness-link-record skywire; do
+    systemctl is-enabled -q "$u" 2>/dev/null || systemctl is-active -q "$u" 2>/dev/null || continue
+    [ "$u" != skywire ] || grep -qs ":$SKYWIRE_PORT'" "${NESS_SKYWIRE_CONF:-/etc/skywire.conf}" || continue      # somebody's own, on ports of its own
+    _r_say "$u.service: the container does this work here — systemctl disable --now $u"
+    ness_sudo systemctl disable --now "$u" >/dev/null 2>&1 || _r_warn "could not stop $u; it may take a port from the containers at the next start"
+  done
+}
+
 # Every host port this hub publishes, resolved in one pass.
 ness_ports_resolve_all() {
   local rt="${1:-}" v bad=0

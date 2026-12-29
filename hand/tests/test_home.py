@@ -75,6 +75,12 @@ esac
         self.e.update(PATH="%s:%s" % (b, self.e["PATH"]), HOME=str(self.t), FAKE_DIR=str(self.t), LANG="en_US.UTF-8", LC_ALL="en_US.UTF-8", USER="ann", TERM="xterm",
                       SSH_CONNECTION="203.0.113.9 50000 203.0.113.20 2222")
 
+    def directly(self):
+        """The way without containers: ness-native.sh and what it starts are stand-ins, the checks answer as with Docker."""
+        (self.hub / "ness-native.sh").write_text('#!/bin/bash\necho "native $*" >> "$HOME/said"\n')
+        a = self.hub / "assemble.sh"; s = a.read_text(); was = '[ "${ASSEMBLE_NATIVE:-0}" = 1 ] && R=""\n'; assert was in s
+        a.write_text(s.replace(was, '[ "${ASSEMBLE_NATIVE:-0}" != 1 ] || { echo "layers directly" >> "$HOME/said"; R=docker COMPOSE="docker compose"; }\n')); return self
+
     def start(self, *cmd, **env):
         self.out = ""
         self.pid, self.fd = pty.fork()
@@ -156,11 +162,12 @@ if PART == "ask":
 GO = ("bash", "-c", 'exec bash "$HOME/a hub/deploy-ness.sh" --hand --no-update')
 if PART == "install":
     print("the install over SSH, on a computer of one's own")
-    b = Box("install"); b.start(*GO)
+    b = Box("install").directly(); b.start(*GO)
     ck("two questions are announced", b.type("\n", "n for no") and "You answer two questions" in flat(b.before))
     b.type("y\n", "Enter for no:"); b.type(X3 + "\n", "> "); b.type("\n", "Right"); rc = b.end()
     s = flat(b.out)
     ck("ends well, in plain words, with the word to type", rc == 0 and "Your NESS is ready" in s and re.search(r"To see your NESS, type: ness\b", s) and "[ness]" not in s and "deep words" not in s, b.out)
+    ck("directly on this computer, though Docker is here: only there it can earn", "native install" in b.said() and "layers directly" in b.said() and "disable --now skywire" not in b.said(), b.said())
     ck("says when the window may be closed, after the work that needs the person", s.index("Leave this window open for now") < s.index("You may close this window now") < s.index("Your NESS is ready"))
     ck("no address on the network, no QR of one", "http://" not in s and b.env("SUITE_BIND") == "loopback" and b.env("SUITE_BIND_ADDR") == "127.0.0.1")
     ck("the choice is where Skywire reads it, for root alone", (b.t / "sky/ness-earn").read_text().strip() == X3 and (b.t / "sky/ness-earn").stat().st_mode & 0o77 == 0 and b.env("NESS_EARN") == X3 and (b.hub / ".env").stat().st_mode & 0o77 == 0)
@@ -168,10 +175,16 @@ if PART == "install":
     b.start(*GO); b.type("\n", "n for no"); rc = b.end()
     ck("the next time it is not asked again", rc == 0 and "can earn" not in flat(b.before + b.out) and "You answer one question" in flat(b.before))
     b.clean()
+    b = Box("docker").directly(); (b.t / "skywire.conf").write_text("HVHTTPADDR='127.0.0.1:46680'\n"); b.start(*GO, FAKE_HERE="abc", NESS_SKYWIRE_CONF=str(b.t / "skywire.conf")); b.type("\n", "n for no"); rc = b.end(); s = b.said()
+    ck("whoever has NESS in Docker keeps it there: no question about earning, nothing directly", rc == 0 and "can earn" not in flat(b.before + b.out) and "layers directly" not in s and "native install" not in s and not b.env("NESS_EARN"), b.out + s)
+    ck("and the same programs do not start with the computer as well", all("systemctl disable --now " + u in s for u in ("ness-start", "ness-node", "lbrtynet", "ness-link", "skywire")), s)
+    b.start(*GO, FAKE_HERE="abc", NESS_SKYWIRE_CONF="/dev/null"); (b.t / "said").write_text(""); b.type("\n", "n for no"); rc = b.end()
+    ck("somebody's own Skywire on ports of its own is left alone", rc == 0 and "disable --now ness-node" in b.said() and "disable --now skywire" not in b.said(), b.said())
+    b.clean()
 
 if PART == "closed":
     print("the window is closed as soon as it may be")
-    b = Box("closed", env="NESS_EARN=no\n"); b.start(*GO, FAKE_SLEEP="1"); b.type("\n", "n for no"); ok = b.until("You may close this window now"); os.close(b.fd)
+    b = Box("closed", env="NESS_EARN=no\n").directly(); b.start(*GO, FAKE_SLEEP="1"); b.type("\n", "n for no"); ok = b.until("You may close this window now"); os.close(b.fd)
     end = time.time() + 60; ev = b.t / ".ness/hand/events"
     while time.time() < end and "\tdone\t" not in ev.read_text(): time.sleep(.5)
     ck("NESS goes on to the end without it", ok and "\tdone\t" in ev.read_text() and "\tstop\t" not in ev.read_text(), ev.read_text())
@@ -181,7 +194,7 @@ if PART == "closed":
 
 if PART == "rented":
     print("a rented machine, and one that sent its console over the network before")
-    b = Box("rented", virtual=True, env="SUITE_BIND=lan\nSUITE_BIND_ADDR=192.168.1.5\nCONSOLE_TRUST_LAN=192.168.1.0/24\n"); b.start(*GO); b.type("\n", "n for no"); rc = b.end(); s = flat(b.out)
+    b = Box("rented", virtual=True, env="SUITE_BIND=lan\nSUITE_BIND_ADDR=192.168.1.5\nCONSOLE_TRUST_LAN=192.168.1.0/24\n").directly(); b.start(*GO); b.type("\n", "n for no"); rc = b.end(); s = flat(b.out)
     ck("says that it cannot earn here, and asks nothing", rc == 0 and "Skywire pays nothing for those" in s and "Enter for no" not in s and "You answer one question" in flat(b.before) and not b.env("NESS_EARN"), b.out)
     ck("the console is back on this machine alone", [b.env(k) for k in ("SUITE_BIND", "SUITE_BIND_ADDR", "CONSOLE_TRUST_LAN", "CONSOLE_LAN_HOSTS")] == ["loopback", "127.0.0.1", "", ""])
     b.start("bash", str(b.hub / "ness")); ck("the screen says it too", b.until("not possible on a rented or virtual machine")); b.type("q"); b.end(); b.clean()
@@ -261,6 +274,10 @@ if PART == "rules":
     u = sh("_d_boot_unit").stdout; (b.t / "ness-start.service").write_text(u)
     v = subprocess.run(["systemd-analyze", "verify", str(b.t / "ness-start.service")], capture_output=True, text=True) if shutil.which("systemd-analyze") else None
     ck("the start after a power cut runs as the person, not as root of the machine", "User=" in u and 'ness-native.sh" boot' in u and "ProtectSystem" not in u and (v is None or "ness-start" not in v.stderr.replace("Failed to prepare", "")), v and v.stderr or u)
+    real = 'cd "%s"; . "%s/lib/doctor.sh"; engine() { E="docker compose" RT=docker; }; eval "$(sed -n "/^IN_DOCKER=/,/^}/p" deploy-ness.sh)"; doctor_scan >/dev/null 2>&1; printf "%%s\\n" "${DOC_DESC[@]}"' % (b.hub, HUB)
+    floor = lambda t: [w for w in ("Yggdrasil", "Skywire", "NESS node", "LBRTYnet") if w.lower() in t.lower()]
+    ck("with a screen and Docker: the containers bring everything, nothing of it is put directly on the computer", floor(sh(real, DISPLAY=":0", SSH_CONNECTION="").stdout) == [], sh(real, DISPLAY=":0", SSH_CONNECTION="").stdout)
+    ck("without a screen, or without Docker: directly", len(floor(sh(real).stdout)) >= 3 and len(floor(sh(real.replace("engine() {", "engine() { return 1;"), DISPLAY=":0", SSH_CONNECTION="").stdout)) >= 3, sh(real).stdout)
     n = b.hub / "ness-native.sh"; n.write_text(n.read_text().replace("60 : 600", "1 : 1"))      # tries again after a second here, not a minute
     (b.hub / "assemble.sh").write_text('ls "$HOME/.ness/run" >> "$HOME/runs"; echo x >> "$HOME/tries"; [ "$(wc -l < "$HOME/tries")" = 3 ]\n')
     (b.hub / ".env").unlink(missing_ok=True)
