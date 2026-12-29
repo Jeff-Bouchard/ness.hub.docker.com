@@ -66,6 +66,7 @@ ann 'export HUB=$PWD NESS_HOME=$HOME/.ness MODE=--native SUITE_BIND=loopback; . 
   for i in $(seq 40); do _d_sky visor pk >/dev/null 2>&1 && break; sleep 3; done; umask 077; mkdir -p ~/.ness/uptime; echo "$3" > ~/.ness/uptime/key' "$SK" "$PK" "$LK" 2>&1 | tail -4 | no_keys
 ann "$V -I /opt/list.py ~/hub \"\$1\" \"\$2\" > ~/given.json" "$word" "$start"
 say "what the owner does: ./ness licence given.json"; ann 'bash ness licence ~/given.json' </dev/null 2>&1 | no_keys
+logs() { docker exec five systemctl --no-pager -l status ness-uptime skywire chain | no_keys | head -50 | cut -c1-220; docker exec five journalctl -u ness-uptime -u skywire --no-pager -o cat | no_keys | tail -40 | cut -c1-220; ann 'curl -s http://127.0.0.1:46608/mine'; }
 bad=0; ck() { if [ "$2" = "$3" ]; then echo "  ok   $1"; else echo "  FAIL $1: $3"; bad=1; fi; }
 ck "the machine check finds it in order" 0 "$(ann 'export HUB=$PWD NESS_HOME=$HOME/.ness MODE=--native; . lib/ports.sh; . lib/repair.sh; . lib/doctor.sh; ness_ports_load "$HUB" >/dev/null; _d_uptime_wanted && _d_uptime_ok; echo $?' | tail -1)"
 ck "Skywire keeps the hub's rules" 0 "$(docker exec five cat /opt/skywire/skywire.json | python3 -I "$HUB/hand/tests/mesh_rules.py" "$HUB/skywire/stun-emercoin.txt" >&2; echo $?)"
@@ -87,6 +88,7 @@ docker cp -q "$T/try.py" five:/opt/try.py; docker exec five sh -c 'sed "s|^ExecS
 ck "the same program outside the service reaches everything (so the next line means something)" "chain yes, internet yes, own folder yes, the hub yes, the wallet's place yes" "$(docker exec -u ann -e NESS_UPTIME_HOME=/home/ann/.ness/uptime five python3 -I /opt/try.py)"
 ck "inside the service: this machine and its own folder, nothing else" "chain yes, internet no, own folder yes, the hub no, the wallet's place no" "$(docker exec five journalctl -u try -o cat --no-pager | grep '^chain')"
 [ "$(date +%s)" -lt "$start" ] || { say "not ready in time for the start"; bad=1; }
+[ "$bad" = 0 ] || { logs; exit 1; }              # the count means nothing if a machine was not set up
 say "waits for the start"; upto "$start"; say "first cycle"
 if [ "$me" = b ]; then upto $((start + 4 * ROUND)); docker network disconnect five-net five; say "no internet"; sleep 90; docker network connect five-net five; say "internet again"; fi
 upto $((start + CYCLE)); say "second cycle"
@@ -104,5 +106,5 @@ ck "first cycle: all five, also b, which had no internet for 90 seconds" "1+ 2+ 
 ck "second: all but the one that was off" "1+ 2+ 3+ 4+ 5-" "$(sed -n 's/^2  \(.*[+-]\) .*/\1/p' <<< "$got")"
 ck "third: all five again" "1+ 2+ 3+ 4+ 5+" "$(sed -n 's/^3  \(.*[+-]\) .*/\1/p' <<< "$got")"
 ck "what the screen shows is that too" "$([ "$me" = e ] && echo "2 of 3" || echo "3 of 3")" "$(ann 'curl -s http://127.0.0.1:46608/mine' | python3 -I -c 'import json, sys; d = json.load(sys.stdin); print(min(d["yes"], 3) if d["no"] != "0x005" else d["yes"], "of", min(d["of"], 3))')"
-[ "$bad" = 0 ] || { docker exec five journalctl -u ness-uptime -u skywire --no-pager -o cat | no_keys | tail -40 | cut -c1-220; ann 'curl -s http://127.0.0.1:46608/mine'; }
+[ "$bad" = 0 ] || logs
 exit "$bad"

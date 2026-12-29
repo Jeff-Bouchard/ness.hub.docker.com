@@ -18,7 +18,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import rules
 
 HOME = Path(os.environ.get("NESS_UPTIME_HOME") or Path.home() / ".ness" / "uptime")
-PORT = int(os.environ.get("NESS_UPTIME_PORT") or 46608)          # on this machine and, through Skywire, on every node
+MESH = 46608                            # where every licence is asked, over Skywire. The port on this machine may be another one
+PORT = int(os.environ.get("NESS_UPTIME_PORT") or MESH)           # on this machine; Skywire leads callers from MESH to here
 DOOR = int(os.environ.get("NESS_UPTIME_DOOR") or 4445)           # Skywire's resolving proxy for .dmsg
 MOST_BODY, MOST_REPLY, A_MINUTE = 4096, 8 << 20, 120
 
@@ -229,7 +230,7 @@ class Node:
 
 # ── the real world ──────────────────────────────────────────────────────────
 def through_skywire(sky, path, body, seconds=rules.ROUND / 15):
-    """POST to <key>.dmsg:PORT through Skywire's door. Only a Skywire key is ever a target. None when there is no good answer."""
+    """POST to <key>.dmsg:MESH through Skywire's door. Only a Skywire key is ever a target. None when there is no good answer."""
     if not rules.SKY.match(sky):
         return None
     host, data = ("%s.dmsg" % sky).encode(), json.dumps(body).encode()
@@ -239,7 +240,7 @@ def through_skywire(sky, path, body, seconds=rules.ROUND / 15):
             s.sendall(b"\x05\x01\x00")
             if f.read(2) != b"\x05\x00":
                 return None
-            s.sendall(b"\x05\x01\x00\x03" + bytes([len(host)]) + host + PORT.to_bytes(2, "big"))
+            s.sendall(b"\x05\x01\x00\x03" + bytes([len(host)]) + host + MESH.to_bytes(2, "big"))
             r = f.read(4)
             if len(r) < 4 or r[1]:
                 return None

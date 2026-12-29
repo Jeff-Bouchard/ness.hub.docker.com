@@ -381,7 +381,7 @@ class Programs(unittest.TestCase):
     def test_what_comes_back_through_skywire(self):
         """A stand-in for Skywire's door: whatever comes back, the node goes on, and it never asks for anything but <key>.dmsg."""
         good = b'HTTP/1.0 200 OK\r\n\r\n{"a": 1}'; heard = []
-        srv = socket.create_server(("127.0.0.1", 0)); self.addCleanup(srv.close); node.DOOR = srv.getsockname()[1]
+        srv = socket.create_server(("127.0.0.1", 0)); self.addCleanup(srv.close); node.DOOR, node.PORT = srv.getsockname()[1], 47000   # whatever it is here
 
         def serve(reply, hello=b"\x05\x00", go=b"\x05\x00\x00\x01\0\0\0\0\0\0"):
             c, _ = srv.accept(); c.recv(3); c.sendall(hello)
@@ -390,7 +390,7 @@ class Programs(unittest.TestCase):
 
         def ask(*a, **k):
             t = threading.Thread(target=lambda: self.quiet(serve, *a, **k), daemon=True); t.start(); r = node.through_skywire(sky("x"), "/ask", {"q": 1}, 3); t.join(5); return r
-        self.assertEqual(ask(good), {"a": 1}); self.assertEqual(heard[0], b"\x05\x01\x00\x03\x47" + sky("x").encode() + b".dmsg" + node.PORT.to_bytes(2, "big"))
+        self.assertEqual(ask(good), {"a": 1}); self.assertEqual(heard[0], b"\x05\x01\x00\x03\x47" + sky("x").encode() + b".dmsg" + (46608).to_bytes(2, "big"))         # the same port at everybody's
         self.assertEqual(ask(good, go=b"\x05\x00\x00\x03\x02ab\0\0"), {"a": 1})
         for bad in (b"", b"HTTP/1.0 200 OK\r\n\r\n<!doctype html>Connecting", b"HTTP/1.0 403 No\r\n\r\n{}", b"junk", b"\r\n\r\n{}", b"HTTP/1.0 200 OK\r\n\r\n" + b"[" * 200000):
             self.assertIsNone(ask(bad), bad[:40])
