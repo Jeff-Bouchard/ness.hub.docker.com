@@ -116,23 +116,38 @@ open_page() {
 # "on" when that is not this computer's real clock, "off" when it is.
 serve() {
   page > "$T/page.html"
-  P_DIR="$SHOWN" P_EXT="$EXT" P_NAME="$NAME" P_LANG="$L" P_OS="$(windows && echo win || echo linux)" P_REAL="$(date +%z)" P_T="$T" P_FROM=$$ \
-  perl -MIO::Socket::INET -e '
+  P_DIR="$SHOWN" P_EXT="$EXT" P_NAME="$NAME" P_LANG="$L" P_OS="$(windows && echo win || echo linux)" P_REAL="$(date +%z)" P_T="$T" P_FROM=$$ PERL_BADLANG=0 \
+  perl -MIO::Socket::INET -MIO::Select -e '
     my $t = $ENV{P_T}; my $s = IO::Socket::INET->new(LocalAddr => "127.0.0.1", LocalPort => 0, Listen => 20) or exit 1; my $port = $s->sockport;
     $ENV{P_REAL} =~ /([+-])(\d\d)(\d\d)/; my $real = ($1 eq "+" ? -1 : 1) * ($2 * 60 + $3);
     sub put { my ($f, $x) = @_; open(my $h, ">", "$t/$f.new"); print $h $x; close $h; rename "$t/$f.new", "$t/$f"; }
     open(my $h, "<", "$t/page.html"); local $/; my $page = <$h>; close $h; $/ = "\n";
     for my $k (qw(DIR EXT NAME LANG OS)) { my $v = $ENV{"P_$k"}; $v =~ s/([\\"<>&\x27])/sprintf("\\u%04x", ord $1)/ge; $page =~ s/\@$k\@/$v/g; }
-    put("port", "$port\n"); $SIG{PIPE} = "IGNORE"; $SIG{ALRM} = sub { exit 0 };
-    while (1) {
-      alarm 1800; my $c = $s->accept or next; $c->autoflush(1);
-      my $q = eval { local $SIG{ALRM} = sub { die }; alarm 3; my $l = <$c>; my $host = ""; while (my $x = <$c>) { last if $x =~ /^\r?\n/; $host = $1 if $x =~ /^Host:\s*(\S+)/i; } $host eq "127.0.0.1:$port" ? $l : "" } || "";
-      my ($type, $b) = ("text/html; charset=utf-8", "");
-      if ($q =~ m{^GET /(again)? HTTP}) { $b = $page; }
-      elsif ($q =~ m{^GET /look}) { $b = q{<!doctype html><script>fetch("/saw?o=" + new Date().getTimezoneOffset(), {cache: "no-store"}).then(r => r.text()).then(x => parent.postMessage(x, location.origin))</script>}; }
-      elsif ($q =~ m{^GET /saw\?o=(-?\d+)}) { $b = $1 == $real ? "off" : "on"; put("state", time . " $b\n"); }
-      else { print $c "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"; close $c; next; }
-      print $c "HTTP/1.1 200 OK\r\nContent-Type: $type\r\nCache-Control: no-store\r\nContent-Length: " . length($b) . "\r\nConnection: close\r\n\r\n$b"; close $c;
+    put("port", "$port\n"); $SIG{PIPE} = "IGNORE"; my %held; sub here { put("here", scalar(keys %held) . "\n"); }
+    # Browsers keep spare connections open and say nothing on them: all are heard at once, none is waited for.
+    # /here stays open as long as the page is there, and tells it every 2 seconds to look: the clock of a tab in the background is too slow.
+    my $all = IO::Select->new($s); my %in; my ($end, $beat) = (time + 1800, 0);
+    sub answer { my ($c, $q) = @_;
+      my ($l) = $q =~ /^([^\r\n]*)/; my ($host) = $q =~ /^Host:\s*(\S+)/im; $l = "" if ($host || "") ne "127.0.0.1:$port"; my $b;
+      if ($l =~ m{^GET /(again|later)? HTTP}) { $b = $page; }
+      elsif ($l =~ m{^GET /look}) { $b = q{<!doctype html><script>const n = navigator, s = screen; fetch("/saw?o=" + new Date().getTimezoneOffset(), {cache: "no-store"}).then(r => r.text()).then(is => parent.postMessage({is, sees: [Intl.DateTimeFormat().resolvedOptions().timeZone, n.platform, s.width + " x " + s.height, n.hardwareConcurrency]}, location.origin))</script>}; }
+      elsif ($l =~ m{^GET /saw\?o=(-?\d+)}) { $b = $1 == $real ? "off" : "on"; put("state", time . " $b\n"); }
+      print $c defined $b ? "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\nContent-Length: " . length($b) . "\r\nConnection: close\r\n\r\n$b"
+        : "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+    }
+    while (time < $end) {
+      kill(0, $ENV{P_FROM}) or exit; for my $c ($all->can_read(1)) {
+        if ($c == $s) { my $n = $s->accept or next; $n->autoflush(1); $all->add($n); $in{$n} = ["", time, $n]; $end = time + 1800; next; }
+        my $got = sysread($c, my $x, 8192);
+        if ($held{$c}) { next if $got; delete $held{$c}; $all->remove($c); close $c; here(); next; }
+        $in{$c}[0] .= $x if $got;
+        my $whole = $in{$c}[0] =~ /\r?\n\r?\n/; next if $got && !$whole && length $in{$c}[0] < 16384;
+        if ($whole && $in{$c}[0] =~ m{^GET /here HTTP} && $in{$c}[0] =~ /^Host:\s*127\.0\.0\.1:$port\s*$/im) {
+          print $c "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-store\r\n\r\ndata: look\n\n"; $held{$c} = $c; delete $in{$c}; here(); next; }
+        answer($c, $in{$c}[0]) if $whole; $all->remove($c); delete $in{$c}; close $c;
+      }
+      for (grep { $_->[1] < time - 120 } values %in) { my $c = $_->[2]; $all->remove($c); delete $in{$c}; close $c; }
+      if (time - $beat >= 2) { $beat = time; print $_ "data: look\n\n" for values %held; }
     }' &
   SERVER=$!
   local i; for i in $(seq 40); do [ ! -s "$T/port" ] || break; sleep .25; done
@@ -143,30 +158,53 @@ by_hand() {
   say "The page did not open by itself. Open $NAME, type this at the top and press Enter:" "La page ne s'est pas ouverte toute seule. Ouvrez $NAME, tapez ceci en haut et appuyez sur Entrée :"
   printf '\n    http://127.0.0.1:%s/%s\n\n' "$(cat "$T/port")" "$again"
 }
-follow() {   # waits for what the page saw: "on" -> closed -> opened again -> still "on"?
-  local phase=1 t s now off=0 miss=0 again="" i
-  for i in $(seq 1800); do
-    sleep 1; [ -s "$T/state" ] || { miss=$((miss + 1)); [ $miss != 25 ] || by_hand; continue; }; miss=0
-    read -r t s < "$T/state" || continue; now="$(date +%s)"
-    case $phase in
-      1) if [ "$s" = on ]; then
-           echo; bold 32 "♪ The Data Poisoner is on: a page just now did not get to see this computer's real values." "♪ Le Data Poisoner est actif : une page vient de ne pas voir les vraies valeurs de cet ordinateur."
-           say "One last test: close $NAME completely. I open it again and look once more." "Un dernier test : fermez $NAME complètement. Je le rouvre et je regarde encore une fois."; phase=2
-         fi ;;
-      2) if [ $((now - t)) -ge 8 ]; then rm -f "$T/state"; open_page "http://127.0.0.1:$(cat "$T/port")/again"; again=again; phase=3; fi ;;
-      3) if [ "$s" = on ]; then
-           echo; bold 32 "♪ Still on after closing and opening. Done." "♪ Toujours actif après fermeture et réouverture. C'est fait."; notes; sleep 3; return 0
-         fi
-         off=$((off + 1)); [ $off -lt 12 ] || return 1 ;;
-    esac
-  done
-  return 2
+owner() {   # which program holds the page's open line? Its number, or nothing
+  local port x; port="$(cat "$T/port")"
+  if windows; then netstat -ano -p tcp 2>/dev/null | tr -d '\r' | awk -v a="127.0.0.1:$port" '$3 == a && $NF > 0 { print $NF; exit }'; return; fi
+  for x in $(awk -v a="0100007F:$(printf '%04X' "$port")" '$3 == a && $4 == "01" { print $10 }' /proc/net/tcp 2>/dev/null); do
+    find /proc/[0-9]*/fd -lname "socket:\[$x\]" 2>/dev/null | cut -d/ -f3 | head -1
+  done | head -1
 }
-
+alive() { if windows; then ps -W | awk -v p="$1" '$4 == p { f = 1 } END { exit !f }'; else grep -q "^State:[[:space:]]*[^ZX[:space:]]" "/proc/$1/status" 2>/dev/null; fi; }
+follow() {   # waits for what the page saw: "on" -> closed -> opened again -> still "on"?  Ends with 0 well, 1 off, 2 never on, 3 on but not closed
+  local phase=1 t s here who="" shut=0 off=0 miss=0 again="" i
+  for i in $(seq 1800); do
+    sleep 1; here=0; [ ! -s "$T/here" ] || read -r here < "$T/here"
+    if [ $phase = 2 ]; then
+      if [ "$here" != 0 ]; then [ $shut = 0 ] && [ -n "$who" ] || who="$(owner)"; shut=0; continue; fi
+      shut=$((shut + 1)); [ $shut -ge 3 ] || continue
+      if [ -z "$who" ]; then again=later
+      elif ! alive "$who"; then again=again
+      else
+        [ $shut != 5 ] || say "$NAME still runs. If it has more windows, close them too." "$NAME tourne encore. S'il a d'autres fenêtres, fermez-les aussi."
+        [ $shut -ge 25 ] || continue; again=later
+      fi
+      rm -f "$T/state"; open_page "http://127.0.0.1:$(cat "$T/port")/$again"; phase=3; continue
+    fi
+    [ -s "$T/state" ] || { miss=$((miss + 1)); [ $miss != 25 ] || by_hand; continue; }; miss=0
+    read -r t s < "$T/state" || continue
+    if [ $phase = 1 ]; then
+      [ "$s" = on ] || continue
+      echo; bold 32 "♪ The Data Poisoner is on: a page just now did not get to see this computer's real values." "♪ Le Data Poisoner est actif : une page vient de ne pas voir les vraies valeurs de cet ordinateur."
+      say "One last test, when it suits you: close $NAME completely. I open it again and look once more." "Un dernier test, quand vous voulez : fermez $NAME complètement. Je le rouvre et je regarde encore une fois."; phase=2; who="$(owner)"
+    elif [ "$s" = on ]; then
+      echo
+      if [ $again = again ]; then bold 32 "♪ Still on after closing and opening. Done." "♪ Toujours actif après fermeture et réouverture. C'est fait."
+      else
+        bold 32 "♪ On in a newly opened window too." "♪ Actif aussi dans une nouvelle fenêtre."
+        say "$NAME may have kept running in the background, so one thing is not tested yet: a full restart." "$NAME a pu continuer à tourner en arrière-plan. Il reste donc une chose à tester : un vrai redémarrage."
+        say "After the next start of this computer, paste the same line once more. Then I look again." "Après le prochain démarrage de cet ordinateur, collez la même ligne encore une fois. Je regarderai de nouveau."; echo
+      fi
+      notes; sleep 3; return 0
+    else off=$((off + 1)); [ $off -lt 12 ] || return 1; fi
+  done
+  [ $phase = 1 ] && return 2; return 3
+}
 notes() {
   say "Good to know:" "Bon à savoir :"
   say "- It does not hide your internet address. For that, use the tunnels of NESS." "- Il ne cache pas votre adresse internet. Pour cela, utilisez les tunnels de NESS."
   if ! windows; then say "- It tells pages 'Windows', while $NAME itself says 'Linux' with every request. A site that compares the two notices." "- Il dit « Windows » aux pages, alors que $NAME dit « Linux » à chaque requête. Un site qui compare les deux le remarque."; fi
+  say "- A site that tries hard can still find this computer's real time zone and processor. Don't count on it alone." "- Un site qui insiste peut encore trouver le vrai fuseau horaire et le processeur de cet ordinateur. Ne comptez pas que sur lui."
   say "- A site stops working? Click the PrivateNESS icon and pause it." "- Un site ne marche plus ? Cliquez sur l'icône PrivateNESS et mettez en pause."
   say "- Keep the folder $SHOWN: the browser runs it from there." "- Gardez le dossier $SHOWN : le navigateur le lance de là."
   say "- Paste the same line again to bring it up to date and to look again." "- Collez la même ligne pour le mettre à jour et vérifier de nouveau."
@@ -186,30 +224,34 @@ page() { cat <<'PAGE'
   --key: light-dark(#fff, #dfeaf6); --well: light-dark(#e2effb, #1c3d66); --edge: light-dark(#8db8e2, #06172c);
   --sun: #ffc933; --stop: #ff8f7a; --blue: #4890d8; }
 * { box-sizing: border-box; }
-body { margin: 0; min-height: 100dvh; background: var(--sky); color: var(--ink); font: 400 1.2rem/1.45 Fredoka, ui-rounded, "Nunito", system-ui, sans-serif; }
-body[data-is=on] { --sky: light-dark(#ffe08a, #4d3b00); --well: light-dark(#fff1c4, #6b5200); }
+body { margin: 0; min-height: 100dvh; background: var(--sky); color: var(--ink); font: 400 1.1rem/1.4 Fredoka, ui-rounded, "Nunito", system-ui, sans-serif; }
+body[data-is=on] { --sky: light-dark(#ffe08a, #0d2747); --well: light-dark(#fff1c4, #2b4a6e); } body[data-is=on] :is(h1, td:last-child) { color: light-dark(#0d2747, #ffc933); }
+body:is([data-is=on], [data-is=off]) h1 { font-size: clamp(2rem, 5.4vw, 3.6rem); }
 body[data-is=off] { --sky: light-dark(#ffc6ba, #5a1f12); --well: light-dark(#ffe3dc, #7a2f1e); }
-main { max-width: 60rem; margin: 0 auto; padding: clamp(1.2rem, 4vw, 2.6rem) clamp(1.1rem, 4vw, 2.5rem) 3rem; }
-h1 { margin: 0 0 .5rem; font-size: clamp(2rem, 5.4vw, 3.6rem); line-height: 1.06; font-weight: 700; text-wrap: balance; }
+main { max-width: 60rem; margin: 0 auto; padding: clamp(1rem, 3vh, 2.4rem) clamp(1.1rem, 4vw, 2.5rem) 1rem; }
+h1 { margin: 0 0 .4rem; font-size: clamp(1.7rem, 3.6vw, 2.5rem); line-height: 1.1; font-weight: 700; text-wrap: balance; }
 p { margin: 0 0 .9rem; max-width: 40em; text-wrap: pretty; }
 [hidden] { display: none !important; }
-ol { list-style: none; margin: 1.2rem 0; padding: 0; display: grid; gap: .7rem; counter-reset: n; }
-li { counter-increment: n; display: grid; grid-template-columns: 3rem 1fr auto; gap: .4rem 1rem; align-items: center; background: var(--well); border-radius: 1.1rem; padding: .9rem 1.1rem; }
+ol { list-style: none; margin: .8rem 0; padding: 0; display: grid; gap: .5rem; counter-reset: n; }
+li { counter-increment: n; display: grid; grid-template-columns: 3rem minmax(0, 1fr) auto; gap: .4rem 1rem; align-items: center; background: var(--well); border-radius: 1.1rem; padding: .55rem 1.1rem; }
 li::before { content: counter(n); font-size: 2rem; font-weight: 700; text-align: center; }
 li small { display: block; color: var(--soft); font-size: 1rem; }
 code { font: 500 1rem/1.4 ui-monospace, Consolas, monospace; overflow-wrap: anywhere; }
 button { font: inherit; font-weight: 600; cursor: pointer; border: 0; color: #0d2747; background: var(--sun); border-radius: 1rem; padding: .5rem 1.1rem; box-shadow: 0 5px 0 #d69d00; }
 button:active { transform: translateY(4px); box-shadow: 0 1px 0 #d69d00; }
 :focus-visible { outline: 4px solid var(--blue); outline-offset: 3px; }
-.pic { display: inline-flex; align-items: center; gap: .6rem; background: #fff; color: #1f2937; border-radius: .6rem; padding: .55rem .9rem; font: 500 .95rem/1.2 system-ui, sans-serif; white-space: nowrap; }
+.pic { display: inline-flex; align-items: center; gap: .6rem; background: #fff; color: #1f2937; border-radius: .6rem; padding: .55rem .9rem; font: 500 .95rem/1.2 system-ui, sans-serif; } .pic * { white-space: nowrap; } li > .pic, li > button { justify-self: start; }
 .pic i { width: 2.3rem; height: 1.3rem; border-radius: 1rem; background: #0b57d0; position: relative; } .pic i::after { content: ""; position: absolute; right: .18rem; top: .18rem; width: .94rem; height: .94rem; border-radius: 50%; background: #fff; }
 .pic b { border: 1.5px solid #0b57d0; color: #0b57d0; border-radius: 1rem; padding: .25rem .8rem; font-weight: 600; }
 .pic u { text-decoration: none; background: #2f7fe0; color: #fff; padding: .2rem .6rem; border-radius: .3rem; }
 #look { display: flex; gap: .7rem; align-items: center; font-weight: 600; } #look::before { content: ""; width: 1rem; height: 1rem; border-radius: 50%; background: var(--blue); animation: hum 1.2s ease-in-out infinite alternate; }
 @keyframes hum { from { opacity: .25; } to { opacity: 1; } }
-@media (max-width: 700px) { li { grid-template-columns: 2.4rem 1fr; } li > :nth-child(2) { grid-column: 2; } }
+@media (max-width: 700px) { .pic { flex-wrap: wrap; } h1 { overflow-wrap: anywhere; }  li { grid-template-columns: 2.4rem minmax(0, 1fr); } li > :nth-child(2) { grid-column: 2; } }
+@media (max-height: 740px) and (min-width: 701px) { body { font-size: 1rem; } li small { font-size: .95rem; line-height: 1.3; } li::before { font-size: 1.6rem; } main { padding-top: .8rem; } p { margin-bottom: .5rem; } h1 { font-size: 1.8rem; } ol { margin: .5rem 0; gap: .4rem; } }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
 iframe { display: none; }
+table { border-collapse: collapse; margin: 1.4rem 0; } th, td { text-align: left; padding: .5rem 1.6rem .5rem 0; font-weight: 400; color: var(--soft); } tr + tr > * { border-top: 2px solid var(--well); }
+td { font: 500 1.05rem/1.4 ui-monospace, Consolas, monospace; } td:nth-child(2) { text-decoration: line-through; } td:last-child { color: var(--ink); font-weight: 700; } tr:first-child th:last-child { color: var(--ink); font-weight: 600; }
 </style>
 </head>
 <body>
@@ -219,48 +261,66 @@ iframe { display: none; }
   <p><button id="voice" type="button" hidden></button></p>
   <ol id="steps"></ol>
   <p id="look"></p>
+  <table id="proof" hidden></table>
   <p id="more"></p>
 </main>
 <script>
 "use strict";
-const V = { dir: "@DIR@", ext: "@EXT@", name: "@NAME@", lang: "@LANG@", win: "@OS@" === "win" }, again = location.pathname === "/again";
+const V = { dir: "@DIR@", ext: "@EXT@", name: "@NAME@", lang: "@LANG@", win: "@OS@" === "win" }, again = location.pathname !== "/", last = location.pathname === "/later" ? "later" : "end";
 const W = {
  en: { h: "Four clicks, and trackers get nonsense", p: "The files are on this computer already. A browser never lets a program add an extension by itself, so these clicks are yours. This page notices by itself when it works.",
-  copy: "Copy", copied: "Copied", look: "I am looking all the time. Nothing yet.", voice: "Read it to me", hush: "Quiet",
+  copy: "Copy", copied: "Copied", look: "Not on yet. I look every two seconds and tell you here.", voice: "Read it to me", hush: "Quiet",
   s: [["Open the extensions page", "Press Copy, open a new tab, paste it at the top and press Enter:"], ["Switch on Developer mode", "Top right on that page. An older PrivateNESS in the list? Remove it first."],
-      ["Press Load unpacked", "Top left, it appears after step 2."],
-      V.win ? ["Choose the folder", "Paste this at Folder, then press Select Folder:"] : ["Choose the folder", "Click Home on the left, click NESS-Data-Poisoner once, then click Open with the mouse. Enter does not work there."]],
-  dev: "Developer mode", load: "Load unpacked", home: "Home", open: "Open",
-  on: ["It works", "A page just now got made-up values instead of this computer's real ones. One last test: close " + V.name + " completely, all windows. It opens again by itself and looks once more."],
+      V.win ? ["Press Copy here, then Load unpacked there", "It is at the top left of the extensions page and appears after step 2."] : ["Press Load unpacked", "Top left, it appears after step 2."],
+      V.win ? ["Choose the folder", "A window opens. Paste into the line Folder, then press Select Folder."] : ["Choose the folder", "Click Home on the left, click NESS-Data-Poisoner once, then click Open with the mouse. Enter does not work there."]],
+  dev: "Developer mode", load: "Load unpacked", home: "Home", open: "Open", line: "Folder:", pick: "Select Folder", rows: ["Time zone", "System", "Screen", "Processor cores"], cols: ["Really", "Pages see"],
+  on: ["It works", "A page just now got made-up values instead of this computer's real ones. One last test, when it suits you: finish what you have open in other tabs, then close " + V.name + " completely, all windows. It opens again by itself and looks once more."],
+  later: ["On in this new window too", V.name + " may have kept running in the background. After the next start of this computer, paste the same line once more: then I look again."],
+  gone: ["This page has stopped looking", "The window where you pasted the line is closed, or half an hour is over. Paste the line again to go on."],
   end: ["Still on after closing", "The Data Poisoner stays on. You can close this page."],
-  more: "It does not hide your internet address. A site stops working? Click the PrivateNESS icon and pause it. Keep the folder: the browser runs it from there.",
+  more: "It does not hide your internet address, and a site that tries hard can still find the real time zone. A site stops working? Click the PrivateNESS icon and pause it. Keep the folder: the browser runs it from there.",
   wait: ["One moment", "I am looking whether it is still on."],
   off: ["It is off", "Pages see this computer's real values right now. Do not count on it. Open the extensions page: is PrivateNESS there, switched on, and there only once? Remove an older copy. Then reload this page."] },
  fr: { h: "Quatre clics, et les traqueurs reçoivent n'importe quoi", p: "Les fichiers sont déjà sur cet ordinateur. Un navigateur ne laisse jamais un programme ajouter une extension tout seul : ces clics sont donc pour vous. Cette page remarque toute seule quand cela marche.",
-  copy: "Copier", copied: "Copié", look: "Je regarde sans arrêt. Rien encore.", voice: "Lisez-le-moi", hush: "Silence",
+  copy: "Copier", copied: "Copié", look: "Pas encore actif. Je regarde toutes les deux secondes et je vous le dis ici.", voice: "Lisez-le-moi", hush: "Silence",
   s: [["Ouvrez la page des extensions", "Appuyez sur Copier, ouvrez un nouvel onglet, collez en haut et appuyez sur Entrée :"], ["Activez le mode développeur", "En haut à droite de cette page (parfois écrit Developer mode). Un ancien PrivateNESS dans la liste ? Retirez-le d'abord."],
-      ["Cliquez sur Charger l'extension non empaquetée", "En haut à gauche, après l'étape 2 (parfois écrit Load unpacked)."],
-      V.win ? ["Choisissez le dossier", "Collez ceci à la ligne Dossier, puis cliquez sur Sélectionner un dossier :"] : ["Choisissez le dossier", "Cliquez sur Dossier personnel à gauche, une fois sur NESS-Data-Poisoner, puis sur Ouvrir avec la souris. Entrée n'y marche pas."]],
-  dev: "Mode développeur", load: "Charger l'extension…", home: "Dossier personnel", open: "Ouvrir",
-  on: ["Ça marche", "Une page vient de recevoir des valeurs inventées au lieu des vraies valeurs de cet ordinateur. Un dernier test : fermez " + V.name + " complètement, toutes les fenêtres. Il se rouvre tout seul et regarde encore une fois."],
+      V.win ? ["Copiez ici, puis cliquez là-bas sur Charger l'extension non empaquetée", "En haut à gauche de la page des extensions, après l'étape 2 (parfois écrit Load unpacked)."] : ["Cliquez sur Charger l'extension non empaquetée", "En haut à gauche, après l'étape 2 (parfois écrit Load unpacked)."],
+      V.win ? ["Choisissez le dossier", "Une fenêtre s'ouvre. Collez dans la ligne Dossier, puis cliquez sur Sélectionner un dossier."] : ["Choisissez le dossier", "Cliquez sur Dossier personnel à gauche, une fois sur NESS-Data-Poisoner, puis sur Ouvrir avec la souris. Entrée n'y marche pas."]],
+  dev: "Mode développeur", load: "Charger l'extension…", home: "Dossier personnel", open: "Ouvrir", line: "Dossier :", pick: "Sélectionner un dossier", rows: ["Fuseau horaire", "Système", "Écran", "Cœurs du processeur"], cols: ["En vrai", "Ce que voient les pages"],
+  on: ["Ça marche", "Une page vient de recevoir des valeurs inventées au lieu des vraies valeurs de cet ordinateur. Un dernier test, quand vous voulez : terminez ce qui est ouvert dans d'autres onglets, puis fermez " + V.name + " complètement, toutes les fenêtres. Il se rouvre tout seul et regarde encore une fois."],
+  later: ["Actif aussi dans cette nouvelle fenêtre", V.name + " a pu continuer à tourner en arrière-plan. Après le prochain démarrage de cet ordinateur, collez la même ligne encore une fois : je regarderai de nouveau."],
+  gone: ["Cette page ne regarde plus", "La fenêtre où vous avez collé la ligne est fermée, ou une demi-heure est passée. Collez la ligne à nouveau pour continuer."],
   end: ["Toujours actif après fermeture", "Le Data Poisoner reste actif. Vous pouvez fermer cette page."],
-  more: "Il ne cache pas votre adresse internet. Un site ne marche plus ? Cliquez sur l'icône PrivateNESS et mettez en pause. Gardez le dossier : le navigateur le lance de là.",
+  more: "Il ne cache pas votre adresse internet, et un site qui insiste peut encore trouver le vrai fuseau horaire. Un site ne marche plus ? Cliquez sur l'icône PrivateNESS et mettez en pause. Gardez le dossier : le navigateur le lance de là.",
   wait: ["Un instant", "Je regarde s'il est toujours actif."],
   off: ["Il est inactif", "En ce moment, les pages voient les vraies valeurs de cet ordinateur. Ne comptez pas dessus. Ouvrez la page des extensions : PrivateNESS y est-il, activé, et une seule fois ? Retirez une ancienne copie. Puis rechargez cette page."] }
 }[V.lang === "fr" ? "fr" : "en"];
 document.documentElement.lang = V.lang;
 const $ = id => document.getElementById(id), el = (tag, text, cls) => { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; };
 const copyable = text => { const b = el("button", W.copy); b.type = "button"; b.dataset.copy = text; b.onclick = async () => { await navigator.clipboard.writeText(text); b.textContent = W.copied; setTimeout(() => { b.textContent = W.copy; }, 2500); }; return b; };
-const pics = [() => copyable(V.ext), () => { const s = el("span", W.dev, "pic"); s.append(el("i")); return s; }, () => { const s = el("span", "", "pic"); s.append(el("b", W.load)); return s; },
-  () => { if (V.win) return copyable(V.dir); const s = el("span", "", "pic"); s.append(W.home, el("u", "NESS-Data-Poisoner"), el("b", W.open)); return s; }];
-W.s.forEach(([head, how], i) => { const li = el("li"), d = el("div"), sm = el("small", how); d.append(el("strong", head), sm); if (i === 0 || (i === 3 && V.win)) d.append(el("code", i ? V.dir : V.ext)); li.append(d, pics[i]()); $("steps").append(li); });
+const pics = [() => copyable(V.ext), () => { const s = el("span", W.dev, "pic"); s.append(el("i")); return s; }, () => { if (V.win) return copyable(V.dir); const s = el("span", "", "pic"); s.append(el("b", W.load)); return s; },
+  () => { const s = el("span", "", "pic"); s.append(V.win ? W.line : W.home, el("u", V.win ? "…\\NESS-Data-Poisoner" : "NESS-Data-Poisoner"), el("b", V.win ? W.pick : W.open)); return s; }];
+W.s.forEach(([head, how], i) => { const li = el("li"), d = el("div"), sm = el("small", how); d.append(el("strong", head), sm); if (i === 0 || (i === 2 && V.win)) d.append(el("code", i ? V.dir : V.ext)); li.append(d, pics[i]()); $("steps").append(li); });
 let is = "", misses = 0;
 function show(now) {
   if (now === is) return; is = now;
-  const t = { steps: [W.h, W.p], on: W.on, end: W.end, wait: W.wait, off: W.off }[now];
-  document.body.dataset.is = { on: "on", end: "on", off: "off" }[now] || ""; $("h").textContent = t[0]; $("p").textContent = t[1];
-  $("steps").hidden = $("look").hidden = now !== "steps"; $("look").textContent = W.look; $("more").textContent = now === "end" ? W.more : "";
+  const t = { steps: [W.h, W.p], on: W.on, end: W.end, later: W.later, gone: W.gone, wait: W.wait, off: W.off }[now], good = ["on", "end", "later"].includes(now);
+  document.body.dataset.is = good ? "on" : now === "off" ? "off" : ""; document.title = (good ? "♪ " : "") + (now === "steps" ? "Data Poisoner" : t[0]); $("h").textContent = t[0]; $("p").textContent = t[1];
+  $("steps").hidden = $("look").hidden = now !== "steps"; $("look").textContent = W.look; $("more").textContent = now === last ? W.more : ""; $("proof").hidden = now !== "on" || !$("proof").rows.length; if (now === "on") chime();
   if (talking) read();
+}
+// Three quiet notes for whoever is still on the other tab. Browsers allow them only after a click on this page.
+function chime() {
+  if (!navigator.userActivation?.hasBeenActive) return;
+  try { const a = new AudioContext(); [523.25, 659.25, 783.99].forEach((f, i) => { const o = a.createOscillator(), g = a.createGain(), t = a.currentTime + i * .16; o.type = "triangle"; o.frequency.value = f; g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(.1, t + .02); g.gain.exponentialRampToValueAtTime(.0001, t + 1); o.connect(g).connect(a.destination); o.start(t); o.stop(t + 1); }); } catch {}
+}
+// This page was loaded before the extension: what it sees itself is real, as long as its first look says "off".
+const real = [Intl.DateTimeFormat().resolvedOptions().timeZone, navigator.platform, screen.width + " x " + screen.height, navigator.hardwareConcurrency]; let honest = false;
+function prove(sees) {
+  const t = $("proof"); if (!honest || t.rows.length) return;
+  const row = (tag, cells) => { const r = el("tr"); r.append(...cells.map((c, i) => el(i ? tag : "th", String(c)))); t.append(r); };
+  const differ = W.rows.map((name, i) => [name, real[i], sees[i]]).filter(r => String(r[1]) !== String(r[2])); if (!differ.length) return;
+  row("th", ["", ...W.cols]); differ.forEach(r => row("td", r));
 }
 // Only voices that live on this computer: the others send the text away.
 let talking = false;
@@ -276,12 +336,23 @@ show(again ? "wait" : "steps"); offer();
 // What does a page see that is loaded this very moment?
 addEventListener("message", e => {
   if (e.origin !== location.origin) return;
-  if (e.data === "on") { misses = 0; show(again ? "end" : "on"); }
-  else if (again && ++misses >= 5) show("off");
+  document.querySelector("iframe")?.remove();
+  heard = Date.now(); const { is: now, sees } = e.data;
+  if (now === "on") { misses = 0; if (!again) prove(sees); show(again ? last : "on"); return; }
+  if (!again && is === "steps") honest = true;
+  if (is === "gone") show(again ? "wait" : "steps");
+  if (again && ++misses >= 5) show("off");
   else if (!again && is === "on") show("off");
 });
-function look() { document.querySelector("iframe")?.remove(); const f = el("iframe"); f.src = "/look?" + Date.now(); document.body.append(f); }
-look(); setInterval(look, 2000);
+let since = 0;      // a look that is still under way is not cut off, unless it takes very long
+function look() { const old = document.querySelector("iframe"), age = Date.now() - since; if (age < (old ? 8000 : 1500)) return; old?.remove(); since = Date.now(); const f = el("iframe"); f.src = "/look?" + Date.now(); document.body.append(f); }
+let heard = Date.now(), line;
+const hold = () => { line = new EventSource("/here"); line.onmessage = look; };
+hold(); look();
+setInterval(() => {      // the terminal is closed: say so, and do not pretend to look
+  look(); if (line.readyState === 2) hold();
+  if (line.readyState !== 1 && Date.now() - heard > 10000 && is !== last) show("gone");
+}, 2000);
 </script>
 </body>
 </html>
@@ -315,6 +386,8 @@ main() {
     0) return 0 ;;
     1) stop "It is OFF after opening $NAME again: pages see this computer's real values. Do not count on it." "Il est INACTIF après la réouverture de $NAME : les pages voient les vraies valeurs. Ne comptez pas dessus." \
             "Open $EXT. PrivateNESS must be there, switched on, and only once. Then paste the line again." "Ouvrez $EXT. PrivateNESS doit y être, activé, une seule fois. Puis collez la ligne à nouveau." ;;
+    3) echo; bold 33 "It was on when I last looked. The last test is still open." "Il était actif la dernière fois que j'ai regardé. Le dernier test reste à faire."
+       say "Paste the line again when it suits you to close $NAME." "Collez la ligne à nouveau quand vous pourrez fermer $NAME."; echo; return 1 ;;
     *) stop "Half an hour is over and it is not on yet. Paste the line again when you have time." "Une demi-heure est passée et il n'est pas encore actif. Collez la ligne à nouveau quand vous aurez le temps." ;;
   esac
 }

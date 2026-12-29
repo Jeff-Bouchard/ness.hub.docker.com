@@ -148,14 +148,16 @@ def mess():
 def live():
     older = "--older" in arg
     t = Terminal(env)
-    page = lambda: next(p for p in tabs() if p["type"] == "page" and re.match(r"http://127.0.0.1:\d+/(again)?$", p["url"]))
+    page = lambda: next(p for p in tabs() if p["type"] == "page" and re.match(r"http://127.0.0.1:\d+/(again|later)?$", p["url"]))
     if until(lambda: "In which browser?" in t.out or "Dans quel" in t.out or page(), 40) is True:
         os.write(t.fd, b"\r")                       # more than one browser here: Enter takes the first
     ok(bool(until(page, 60)), "the browser opens with the page")
     if not until(page, 1):
         return print(t.out)
-    time.sleep(3)
+    ok(bool(until(lambda: ev(page(), "document.querySelectorAll('li').length") == 4, 5)), "  and it is there at once")
+    time.sleep(2)
     picture("1-steps")
+    ok(ev(page(), "document.documentElement.scrollHeight <= innerHeight"), "  the four steps fit on the screen without scrolling (%s)" % ev(page(), "innerWidth + ' x ' + innerHeight"))
     h = ev(page(), "document.querySelector('h1').textContent")
     ok(ev(page(), "document.body.dataset.is") != "on", "it claims nothing yet: " + h)
     if older:
@@ -192,6 +194,9 @@ def live():
     picture("3-folder")
     click(int(g["WIDTH"]) - 50, int(g["HEIGHT"]) - 24)
     ok(bool(until(lambda: ev(page(), "document.body.dataset.is") == "on", 25)), "the page turns to: it works")
+    ok(ev(page(), "document.title").startswith("\u266a "), "  and the name of its tab too, for who still looks at the other one: " + ev(page(), "document.title"))
+    rows = ev(page(), "[...document.querySelectorAll('#proof tr')].slice(1).map(r => [...r.children].map(c => c.textContent).join(' | ')).join('; ')")
+    ok("|" in rows, "  what is real and what pages see: " + rows)
     op.open("http://127.0.0.1:%d/json/activate/%s" % (PORT, page()["id"]))
     time.sleep(1.5)
     picture("4-works")

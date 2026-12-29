@@ -24,3 +24,4 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: failure()
         with: { name: 'pics ${{ matrix.os }} ${{ matrix.n }}', path: pics }
+# once more with the new server

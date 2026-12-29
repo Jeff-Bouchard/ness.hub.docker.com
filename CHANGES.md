@@ -1,5 +1,13 @@
 # Container and Configuration Changes
 
+## 2026-12-29 — the Data Poisoner page answers at once
+
+- `poisoner.sh`: the page is there at once and stays reachable while other connections are open. It also notices being on when its tab is in the
+  background, and "Done" is said only when the browser was really closed and opened again.
+- On Windows the folder is copied before the folder window opens. The page fits small screens and shows what this computer
+  really is next to what pages see.
+- New test `poisoner/tests/server.sh`. It and `follow.sh` also run in Git Bash on Windows.
+
 ## 2026-12-29 — the Data Poisoner, one line
 
 - `poisoner.sh`: fetches one exact version of the extension, checks every file and shows the four clicks a browser insists on. A page then

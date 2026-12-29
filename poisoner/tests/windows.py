@@ -73,7 +73,7 @@ def read():
 
 threading.Thread(target=read, daemon=True).start()
 said = lambda: re.sub(r"\x1b\[[\d;?]*[A-Za-z]", "", out[0])
-page = lambda: next(p for p in tabs() if p["type"] == "page" and re.match(r"http://127.0.0.1:\d+/(again)?$", p["url"]))
+page = lambda: next(p for p in tabs() if p["type"] == "page" and re.match(r"http://127.0.0.1:\d+/(again|later)?$", p["url"]))
 
 until(lambda: "Enter for 1" in said() or "opens now" in said(), 90)      # the whole list, not only its first line
 found = re.findall(r"^\s+\d  (\w+)\s*$", said(), re.M)
@@ -85,7 +85,7 @@ if not until(page, 1):
     print(said())
     sys.exit(1)
 print("     " + json.load(op.open("http://127.0.0.1:%d/json/version" % PORT))["Browser"])
-time.sleep(3)
+ok(bool(until(lambda: ev(page(), "document.querySelectorAll('li').length") == 4, 5)), "  and it is there at once")
 ok(ev(page(), "document.body.dataset.is") != "on", "it claims nothing yet")
 folder = ev(page(), "[...document.querySelectorAll('code')].pop().textContent")
 ok(folder == os.path.join(os.environ["USERPROFILE"], "NESS-Data-Poisoner") and os.path.exists(folder + "\\manifest.json"), "the folder to paste: %s" % folder)
@@ -100,13 +100,18 @@ ok(win is not None, "the folder window of Windows: %s" % (win.window_text() if w
 if win:
     edit = [d for d in win.descendants(class_name="Edit") if d.is_visible()][-1]      # the line "Folder:"
     print("     labels:", [d.window_text() for d in win.descendants(class_name="Static") if d.is_visible() and d.window_text()])
+    until(lambda: win.is_enabled() and edit.is_enabled(), 10)
     edit.set_edit_text(folder)
+    ok(bool(until(lambda: edit.window_text() == folder, 5)), "the folder is in the line")
     time.sleep(1)
     names = [b.window_text() for b in win.descendants(class_name="Button")]
     button = next(b for b in win.descendants(class_name="Button") if "Select Folder" in b.window_text().replace("&", ""))
-    button.click()
     print("     buttons:", names)
-    print("     the folder window closed:", bool(until(lambda: not win.is_visible(), 10)))
+    for press in range(1, 6):      # a window that is still busy drops a click; a person presses again too
+        button.click()
+        if until(lambda: not win.is_visible(), 3):
+            break
+    ok(not win.is_visible(), "the folder window closes (pressed %d times)" % press)
 works = bool(until(lambda: ev(page(), "document.body.dataset.is") == "on", 40))
 ok(works, "the page turns to: it works")
 if not works:      # what a person would see now

@@ -23,7 +23,7 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
-      - run: bash poisoner/tests/line.sh && bash poisoner/tests/follow.sh
+      - run: bash poisoner/tests/line.sh && bash poisoner/tests/follow.sh && bash poisoner/tests/server.sh
       - run: docker build -q -t desk --build-arg R=${{ matrix.debian }} --build-arg BROWSER=${{ matrix.browser }} poisoner/tests
       - name: An older version, for the control
         run: |
@@ -51,6 +51,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: python -m pip install -q pywinpty websocket-client pywinauto pillow
+      - { shell: bash, run: bash poisoner/tests/follow.sh && bash poisoner/tests/server.sh }
       - run: python -X utf8 -u poisoner/tests/windows.py
       - if: always()
         run: python -c "from PIL import ImageGrab; ImageGrab.grab().save('end.png')"
