@@ -82,11 +82,15 @@ def net(to):
 def can(path):
     try: open(path, "a").close(); return "yes"
     except OSError: return "no"
-print("chain %s, internet %s, own folder %s, the hub %s, the wallet's place %s" % (net(("127.0.0.1", 46663)), net(("1.1.1.1", 443)), can(os.environ["NESS_UPTIME_HOME"] + "/try"), can("/home/ann/hub/try"), can("/home/ann/.ness/try")), flush=True)
+def see(path):
+    try: open(path).close(); return "yes"
+    except OSError: return "no"
+print("chain %s, internet %s, own folder %s, writes to the hub %s, reads the wallet %s, the hub's settings %s, anything else at home %s" % (net(("127.0.0.1", 46663)), net(("1.1.1.1", 443)), can(os.environ["NESS_UPTIME_HOME"] + "/try"),
+      can("/home/ann/hub/uptime/try"), see("/home/ann/.ness/a-wallet"), see("/home/ann/hub/.env"), see("/home/ann/.bashrc")), flush=True)
 P
-docker cp -q "$T/try.py" five:/opt/try.py; docker exec five sh -c 'sed "s|^ExecStart=.*|ExecStart=/usr/bin/python3 -I /opt/try.py|; s|^Restart=.*|Type=oneshot|; /^RestartSec/d; /WantedBy/d" /etc/systemd/system/ness-uptime.service > /run/systemd/system/try.service; systemctl daemon-reload; systemctl start try'
-ck "the same program outside the service reaches everything (so the next line means something)" "chain yes, internet yes, own folder yes, the hub yes, the wallet's place yes" "$(docker exec -u ann -e NESS_UPTIME_HOME=/home/ann/.ness/uptime five python3 -I /opt/try.py)"
-ck "inside the service: this machine and its own folder, nothing else" "chain yes, internet no, own folder yes, the hub no, the wallet's place no" "$(docker exec five journalctl -u try -o cat --no-pager | grep '^chain')"
+docker cp -q "$T/try.py" five:/opt/try.py; ann 'echo x > ~/.ness/a-wallet; [ -f .env ] || echo x > .env'; docker exec five sh -c 'sed "s|^ExecStart=.*|ExecStart=/usr/bin/python3 -I /opt/try.py|; s|^Restart=.*|Type=oneshot|; /^RestartSec/d; /WantedBy/d" /etc/systemd/system/ness-uptime.service > /run/systemd/system/try.service; systemctl daemon-reload; systemctl start try'
+ck "the same program outside the service reaches everything (so the next line means something)" "chain yes, internet yes, own folder yes, writes to the hub yes, reads the wallet yes, the hub's settings yes, anything else at home yes" "$(docker exec -u ann -e NESS_UPTIME_HOME=/home/ann/.ness/uptime five python3 -I /opt/try.py)"
+ck "inside the service: this machine and its own folder, nothing else" "chain yes, internet no, own folder yes, writes to the hub no, reads the wallet no, the hub's settings no, anything else at home no" "$(docker exec five journalctl -u try -o cat --no-pager | grep '^chain')"
 [ "$(date +%s)" -lt "$start" ] || { say "not ready in time for the start"; bad=1; }
 [ "$bad" = 0 ] || { logs; exit 1; }              # the count means nothing if a machine was not set up
 say "waits for the start"; upto "$start"; say "first cycle"

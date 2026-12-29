@@ -383,11 +383,13 @@ _D_UP=/etc/systemd/system/ness-uptime.service
 _D_UP_MESH=46608          # the same on every machine, for they knock there; here it leads to NESS_UPTIME_PORT
 _d_uptime_dir() { echo "${NESS_HOME:-$HOME/.ness}/uptime"; }
 _d_uptime_unit() {
-  local d py="$HUB/ness-suite/.venv/bin/python"; d="$(_d_uptime_dir)"
+  local d base py="$HUB/ness-suite/.venv/bin/python"; d="$(_d_uptime_dir)"
+  base="$("$py" -I -c 'import sys; print(sys.base_prefix)' 2>/dev/null)"; case "$base" in "$HOME"/*|/home/*|/root/*) base=" \"$base\"" ;; *) base="" ;; esac   # a Python in the home folder
   printf '%s\n' '# written by the NESS hub (./ness licence)' '[Unit]' 'Description=NESS up-time count: answers and asks, cannot spend' 'After=network.target' '[Service]' \
     "User=$(id -un)" "Environment=\"NESS_UPTIME_HOME=$d\" NESS_UPTIME_PORT=$NESS_UPTIME_PORT NESS_UPTIME_DOOR=$SKYWIRE_DOOR_PORT NESS_UPTIME_CHAIN=http://127.0.0.1:$CHAIN_GATE_PORT/" \
-    "ExecStart=\"$py\" -I -B \"$HUB/uptime/node.py\" run" 'Restart=always' 'RestartSec=30' 'UMask=0077' 'NoNewPrivileges=yes' 'CapabilityBoundingSet=' 'ProtectSystem=strict' 'ProtectHome=read-only' "ReadWritePaths=\"$d\"" \
-    'PrivateTmp=yes' 'PrivateDevices=yes' 'ProtectKernelTunables=yes' 'ProtectControlGroups=yes' 'RestrictAddressFamilies=AF_INET' 'IPAddressDeny=any' 'IPAddressAllow=localhost' 'MemoryMax=256M' '[Install]' 'WantedBy=multi-user.target'
+    "ExecStart=\"$py\" -I -B \"$HUB/uptime/node.py\" run" 'Restart=always' 'RestartSec=30' 'UMask=0077' 'NoNewPrivileges=yes' 'CapabilityBoundingSet=' 'ProtectSystem=strict' \
+    'ProtectHome=tmpfs' "BindReadOnlyPaths=\"$HUB/uptime\" \"$HUB/ness-suite/.venv\"$base" "BindPaths=\"$d\"" "InaccessiblePaths=\"-$HUB/.env\"" \
+    'PrivateTmp=yes' 'PrivateDevices=yes' 'ProtectKernelTunables=yes' 'ProtectControlGroups=yes' 'ProtectProc=invisible' 'RestrictNamespaces=yes' 'SystemCallFilter=@system-service' 'RestrictAddressFamilies=AF_INET' 'IPAddressDeny=any' 'IPAddressAllow=localhost' 'MemoryMax=256M' '[Install]' 'WantedBy=multi-user.target'
 }
 _d_uptime_wanted() { [ -s "$(_d_uptime_dir)/list.json" ] && [ "$MODE" != --docker ] && [ -n "$(ness_skywire_bin)" ] && [ -d /run/systemd/system ]; }
 _d_uptime_ok() {

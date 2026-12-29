@@ -238,7 +238,7 @@ if PART == "licence":
     b.start("bash", ness, "licence", str(b.t / "list.json")); rc = b.end(); u = unit.read_text() if unit.exists() else ""
     ck("the right one is: it says its number", rc == 0 and "Licence 0x007 answers" in flat(b.out), b.out + b.said())
     ck("Skywire opens the door to Skywire addresses, and leads callers here with their own key", mark.exists() and mark.read_text() == "%d\n" % ports["SKYWIRE_DOOR_PORT"] and "skynet port add 46608 --local-port %d" % ports["NESS_UPTIME_PORT"] in b.said() and "--inject-pk" in b.said())
-    ck("the service: as the person, no rights, reaches this machine alone, writes its own folder alone", all(x in u for x in ("User=", "NoNewPrivileges=yes", "CapabilityBoundingSet=\n", "IPAddressDeny=any\nIPAddressAllow=localhost\n", "ProtectSystem=strict", 'ReadWritePaths="%s"' % UP)) and "User=\n" not in u, u)
+    ck("the service: as the person, no rights, reaches this machine alone, sees its own folder alone", all(x in u for x in ("User=", "NoNewPrivileges=yes", "CapabilityBoundingSet=\n", "IPAddressDeny=any\nIPAddressAllow=localhost\n", "ProtectSystem=strict", 'ProtectHome=tmpfs', 'BindPaths="%s"' % UP, 'BindReadOnlyPaths="%s/uptime" "%s/ness-suite/.venv"' % (b.hub, b.hub))) and "User=\n" not in u, u)
     if shutil.which("systemd-analyze"):
         r = subprocess.run(["systemd-analyze", "verify", str(unit)], capture_output=True, text=True); ck("systemd has nothing against it", "ness-uptime.service:" not in r.stderr, r.stderr)
     b.start("bash", ness); ck("it does not answer: the screen says so", b.until("NESS pay this licence does not answer. Press r"), b.out); b.type("q"); b.end()

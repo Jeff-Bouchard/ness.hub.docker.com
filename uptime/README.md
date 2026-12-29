@@ -53,7 +53,8 @@ The program for voting on a change does not exist yet; the rule that refuses cha
 
 ## What a node may do
 
-The service runs as your user without rights. The system lets it reach this computer only, and write only its own folder. It asks
+The service runs as your user without rights. The system lets it reach this computer only, and it sees only its own folder and its
+program: your wallet, the hub's settings and the rest of your home are not there for it. It asks
 through a door of Skywire's that leads to Skywire addresses and nowhere else, and it is asked through a port that gets the caller's
 key from Skywire itself. Whoever is not on the list gets no answer.
 
