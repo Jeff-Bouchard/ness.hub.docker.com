@@ -14,9 +14,9 @@
 # Nothing is sent anywhere, no administrator rights are used (only to install a browser, if there is
 # none and you say yes). All of it sits in main(), run on the last line: half a download runs nothing.
 
-VERSION=0.23.1
-COMMIT=84de3004c1574cd3088a0059ead79a50fa36f87e
-PRINT=73798cbf562051583a95e469c46caf39fbed118f1bb59d21af8f433a77045ffe     # of all files below
+VERSION=0.23.2
+COMMIT=fe56967f26b0db3abaa9deea139ce183f76dab80
+PRINT=37876a1a73bfe635404aeba19111d6d01284cc003d964c44f45d991ff200ed9e     # of all files below
 FILES="LICENSE PRIVACY.md cleanup-packet.schema.json collector-catalog.json content.js favicon.ico live.html live.js manifest.json ness128x128.png ness16x16.png ness32x32.png ness48x48.png options.html options.js page.js privacy.html rules_analytics.json service_worker.js suite-core.js suite.css suite.html suite.js worm-benji.xsd"
 
 L=en; case "${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}" in fr*) L=fr ;; esac
