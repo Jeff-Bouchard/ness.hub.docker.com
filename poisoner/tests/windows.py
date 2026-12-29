@@ -87,7 +87,10 @@ if not until(page, 1):
     print(said())
     sys.exit(1)
 print("     " + json.load(op.open("http://127.0.0.1:%d/json/version" % PORT))["Browser"])
-ok(bool(until(lambda: ev(page(), "document.querySelectorAll('li').length") == 4, 5)), "  and it is there at once")
+# How long a browser takes to start is its own affair. How long the script let it wait for the page is written down by the browser.
+ok(bool(until(lambda: ev(page(), "document.querySelectorAll('li').length") == 4, 40)), "  with the four steps")
+waited = ev(page(), "(t => Math.round(t.responseEnd - t.requestStart))(performance.getEntriesByType('navigation')[0])")
+ok(waited is not None and waited < 1000, "  and the script answered at once: %s ms (the browser needed %s ms to show it)" % (waited, ev(page(), "Math.round(performance.getEntriesByType('navigation')[0].domContentLoadedEventEnd)")))
 ok(ev(page(), "document.body.dataset.is") != "on", "it claims nothing yet")
 folder = ev(page(), "[...document.querySelectorAll('code')].pop().textContent")
 ok(folder == os.path.join(os.environ["USERPROFILE"], "NESS-Data-Poisoner") and os.path.exists(folder + "\\manifest.json"), "the folder to paste: %s" % folder)

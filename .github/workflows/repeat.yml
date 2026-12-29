@@ -26,4 +26,4 @@ jobs:
         with: { name: 'pics ${{ matrix.os }} ${{ matrix.n }}', path: pics }
 # once more with the new server
 # and with the browser known before it closes
-# and with a door of its own for every try
+# and with a door of its own for every try, and the time the script itself took
