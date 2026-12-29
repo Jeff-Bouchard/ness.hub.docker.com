@@ -6,6 +6,7 @@ Needs: pywinpty, websocket-client, pywinauto.
 """
 import json, os, re, subprocess, sys, tempfile, threading, time, urllib.request
 import websocket
+from PIL import ImageGrab
 from pywinauto import Desktop
 from winpty import PtyProcess
 
@@ -93,7 +94,7 @@ e = until(lambda: next(p for p in tabs() if "://extensions" in p["url"]), 15)
 time.sleep(2)
 ev(e, "chrome.developerPrivate.updateProfileConfiguration({inDeveloperMode:true})")
 time.sleep(1)
-ev(e, "chrome.developerPrivate.loadUnpacked({failQuietly:true}).catch(() => 0); 1", False)
+ev(e, "window.r = 'open'; chrome.developerPrivate.loadUnpacked({failQuietly:true}).then(x => r = 'loaded ' + JSON.stringify(x || 0)).catch(x => r = 'refused: ' + x.message); 1", False)
 win = until(lambda: next(w for w in Desktop(backend="win32").windows(class_name="#32770") if w.is_visible() and w.descendants(class_name="Edit")), 20)
 ok(win is not None, "the folder window of Windows: %s" % (win.window_text() if win else [w.window_text() for w in Desktop(backend="win32").windows()]))
 if win:
@@ -105,7 +106,19 @@ if win:
     button = next(b for b in win.descendants(class_name="Button") if "Select Folder" in b.window_text().replace("&", ""))
     button.click()
     print("     buttons:", names)
-ok(bool(until(lambda: ev(page(), "document.body.dataset.is") == "on", 40)), "the page turns to: it works")
+    print("     the folder window closed:", bool(until(lambda: not win.is_visible(), 10)))
+works = bool(until(lambda: ev(page(), "document.body.dataset.is") == "on", 40))
+ok(works, "the page turns to: it works")
+if not works:      # what a person would see now
+    ImageGrab.grab().save("stuck.png")
+    try:
+        print("     the folder window:", win.is_visible() and [edit.window_text(), [d.window_text() for d in win.descendants(class_name="Button")]])
+    except Exception as x:
+        print("     the folder window is gone:", type(x).__name__)
+    print("     windows:", [w.window_text() for w in Desktop(backend="win32").windows() if w.is_visible() and w.window_text()])
+    print("     loading said:", ev(e, "window.r"))
+    print("     extensions:", ev(e, "chrome.developerPrivate.getExtensionsInfo().then(l => JSON.stringify(l.map(x => [x.name, x.version, x.state, x.path, x.manifestErrors, x.runtimeErrors])))"))
+    print("     the page:", ev(page(), "[document.body.dataset.is, navigator.hardwareConcurrency, new Date().getTimezoneOffset(), document.visibilityState].join()"))
 ok(bool(until(lambda: "Data Poisoner is on" in said(), 10)), "the terminal says so too")
 try:
     call(json.load(op.open("http://127.0.0.1:%d/json/version" % PORT))["webSocketDebuggerUrl"], "Browser.close", {})
