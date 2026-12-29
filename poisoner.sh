@@ -14,9 +14,9 @@
 # Nothing is sent anywhere, no administrator rights are used (only to install a browser, if there is
 # none and you say yes). All of it sits in main(), run on the last line: half a download runs nothing.
 
-VERSION=0.23.2
-COMMIT=fe56967f26b0db3abaa9deea139ce183f76dab80
-PRINT=37876a1a73bfe635404aeba19111d6d01284cc003d964c44f45d991ff200ed9e     # of all files below
+VERSION=0.23.3
+COMMIT=6db33b671b6b75f8e69307486cf1580ee4c17fc5
+PRINT=6dac579b44381b9b87450772cadd61932be448df5b8e297346cf420456e5188d     # of all files below
 FILES="LICENSE PRIVACY.md cleanup-packet.schema.json collector-catalog.json content.js favicon.ico live.html live.js manifest.json ness128x128.png ness16x16.png ness32x32.png ness48x48.png options.html options.js page.js privacy.html rules_analytics.json service_worker.js suite-core.js suite.css suite.html suite.js worm-benji.xsd"
 
 L=en; case "${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}" in fr*) L=fr ;; esac
@@ -113,8 +113,8 @@ open_page() {
 }
 
 # The page, only for this computer (127.0.0.1). It writes what a freshly loaded page got to see to $T/state:
-# "on" when that is not this computer's real clock, "off" when it is, "old" when a version before 0.23.2 still runs:
-# there a new frame shows the real clock. New files alone do not change that, the reload arrow does.
+# "on" when that is not this computer's real clock, "off" when it is, "old" when a version before 0.23.3 still runs:
+# there a new frame or a worker shows the real clock. New files alone do not change that, the reload arrow does.
 serve() {
   page > "$T/page.html"
   P_DIR="$SHOWN" P_EXT="$EXT" P_NAME="$NAME" P_LANG="$L" P_OS="$(windows && echo win || echo linux)" P_REAL="$(date +%z)" P_T="$T" P_FROM=$$ PERL_BADLANG=0 \
@@ -131,7 +131,7 @@ serve() {
     sub answer { my ($c, $q) = @_;
       my ($l) = $q =~ /^([^\r\n]*)/; my ($host) = $q =~ /^Host:\s*(\S+)/im; $l = "" if ($host || "") ne "127.0.0.1:$port"; my $b;
       if ($l =~ m{^GET /(again|later)? HTTP}) { $b = $page; }
-      elsif ($l =~ m{^GET /look}) { $b = q{<!doctype html><script>const n = navigator, s = screen, zone = w => w.Intl.DateTimeFormat().resolvedOptions().timeZone, f = document.createElement("iframe"); f.src = "/in"; document.documentElement.append(f); const old = zone(window[0]) !== zone(window); f.remove(); fetch("/saw?o=" + new Date().getTimezoneOffset() + (old ? "&old" : ""), {cache: "no-store"}).then(r => r.text()).then(is => parent.postMessage({is, sees: [Intl.DateTimeFormat().resolvedOptions().timeZone, n.platform, s.width + " x " + s.height, n.hardwareConcurrency]}, location.origin))</script>}; }
+      elsif ($l =~ m{^GET /look}) { $b = q{<!doctype html><script>const n = navigator, s = screen, zone = w => w.Intl.DateTimeFormat().resolvedOptions().timeZone, f = document.createElement("iframe"); f.src = "/in"; document.documentElement.append(f); const frame = zone(window[0]); f.remove(); const w = new Worker("data:text/javascript,postMessage(Intl.DateTimeFormat().resolvedOptions().timeZone)"); new Promise(r => { w.onmessage = e => r(e.data); w.onerror = () => r(zone(window)); }).then(worker => { const old = [frame, worker].some(z => z !== zone(window)); return fetch("/saw?o=" + new Date().getTimezoneOffset() + (old ? "&old" : ""), {cache: "no-store"}); }).then(r => r.text()).then(is => parent.postMessage({is, sees: [Intl.DateTimeFormat().resolvedOptions().timeZone, n.platform, s.width + " x " + s.height, n.hardwareConcurrency]}, location.origin))</script>}; }
       elsif ($l =~ m{^GET /saw\?o=(-?\d+)(&old)?}) { $b = $1 == $real ? "off" : $2 ? "old" : "on"; put("state", time . " $b\n"); }
       print $c defined $b ? "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\nContent-Length: " . length($b) . "\r\nConnection: close\r\n\r\n$b"
         : "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
@@ -210,7 +210,8 @@ notes() {
   say "Good to know:" "Bon à savoir :"
   say "- It does not hide your internet address. For that, use the tunnels of NESS." "- Il ne cache pas votre adresse internet. Pour cela, utilisez les tunnels de NESS."
   if ! windows; then say "- It tells pages 'Windows', while $NAME itself says 'Linux' with every request. A site that compares the two notices." "- Il dit « Windows » aux pages, alors que $NAME dit « Linux » à chaque requête. Un site qui compare les deux le remarque."; fi
-  say "- A site that tries hard can still find this computer's real time zone and processor. Don't count on it alone." "- Un site qui insiste peut encore trouver le vrai fuseau horaire et le processeur de cet ordinateur. Ne comptez pas que sur lui."
+  say "- In rare cases a site can still find this computer's real time zone and processor. Don't count on it alone." "- Dans de rares cas, un site peut encore trouver le vrai fuseau horaire et le processeur de cet ordinateur. Ne comptez pas que sur lui."
+  say "- Some sites lose push messages and offline use." "- Certains sites perdent les notifications et l'usage hors ligne."
   say "- A site stops working? Click the PrivateNESS icon and pause it." "- Un site ne marche plus ? Cliquez sur l'icône PrivateNESS et mettez en pause."
   say "- Keep the folder $SHOWN: the browser runs it from there." "- Gardez le dossier $SHOWN : le navigateur le lance de là."
   say "- Paste the same line again to bring it up to date and to look again." "- Collez la même ligne pour le mettre à jour et vérifier de nouveau."
@@ -286,7 +287,7 @@ const W = {
   later: ["On in this new window too", V.name + " may have kept running in the background. After the next start of this computer, paste the same line once more: then I look again."],
   gone: ["This page has stopped looking", "The window where you pasted the line is closed, or half an hour is over. Paste the line again to go on."],
   end: ["Still on after closing", "The Data Poisoner stays on. You can close this page."],
-  more: "It does not hide your internet address, and a site that tries hard can still find the real time zone. A site stops working? Click the PrivateNESS icon and pause it. Keep the folder: the browser runs it from there.",
+  more: "It does not hide your internet address, and in rare cases a site can still find the real time zone and processor. Some sites lose push messages and offline use. A site stops working? Click the PrivateNESS icon and pause it. Keep the folder: the browser runs it from there.",
   old: ["One more click for the new version", "The new files are here, but " + V.name + " still runs the older ones. Press Copy, open a new tab, paste it at the top and press Enter. Then press the round arrow on PrivateNESS. This page notices by itself."],
   wait: ["One moment", "I am looking whether it is still on."],
   off: ["It is off", "Pages see this computer's real values right now. Do not count on it. Open the extensions page: is PrivateNESS there, switched on, and there only once? Remove an older copy. Then reload this page."] },
@@ -300,7 +301,7 @@ const W = {
   later: ["Actif aussi dans cette nouvelle fenêtre", V.name + " a pu continuer à tourner en arrière-plan. Après le prochain démarrage de cet ordinateur, collez la même ligne encore une fois : je regarderai de nouveau."],
   gone: ["Cette page ne regarde plus", "La fenêtre où vous avez collé la ligne est fermée, ou une demi-heure est passée. Collez la ligne à nouveau pour continuer."],
   end: ["Toujours actif après fermeture", "Le Data Poisoner reste actif. Vous pouvez fermer cette page."],
-  more: "Il ne cache pas votre adresse internet, et un site qui insiste peut encore trouver le vrai fuseau horaire. Un site ne marche plus ? Cliquez sur l'icône PrivateNESS et mettez en pause. Gardez le dossier : le navigateur le lance de là.",
+  more: "Il ne cache pas votre adresse internet, et dans de rares cas un site peut encore trouver le vrai fuseau horaire et le processeur. Certains sites perdent les notifications et l'usage hors ligne. Un site ne marche plus ? Cliquez sur l'icône PrivateNESS et mettez en pause. Gardez le dossier : le navigateur le lance de là.",
   old: ["Encore un clic pour la nouvelle version", "Les nouveaux fichiers sont là, mais " + V.name + " utilise encore les anciens. Appuyez sur Copier, ouvrez un nouvel onglet, collez en haut et appuyez sur Entrée. Puis cliquez sur la flèche ronde de PrivateNESS. Cette page le remarque toute seule."],
   wait: ["Un instant", "Je regarde s'il est toujours actif."],
   off: ["Il est inactif", "En ce moment, les pages voient les vraies valeurs de cet ordinateur. Ne comptez pas dessus. Ouvrez la page des extensions : PrivateNESS y est-il, activé, et une seule fois ? Retirez une ancienne copie. Puis rechargez cette page."] }

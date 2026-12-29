@@ -88,7 +88,8 @@ Only then does it say that it is on. If it is off, it says **off**.
 
 - It does not hide your internet address. For that, use the tunnels of NESS.
 - On Linux it tells pages "Windows", while the browser itself says "Linux" with every request. A site that compares the two notices.
-- A site that tries hard can still find the real time zone and processor, through the background workers of its page. Don't count on it alone.
+- In rare cases a site can still find the real time zone and processor. Don't count on it alone.
+- Some sites lose push messages and offline use, because their service workers are refused.
 - A site stops working? Click the PrivateNESS icon and pause it.
 - Keep the folder `NESS-Data-Poisoner` in your home: the browser runs it from there. The same line again brings it up to date.
 - An older copy in the browser? Remove it first. The copy from this line is the one that is checked, also after the browser was closed

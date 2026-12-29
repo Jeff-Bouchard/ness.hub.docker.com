@@ -6,7 +6,7 @@
   background, and "Done" is said only when the browser was really closed and opened again.
 - On Windows the folder is copied before the folder window opens. The page fits small screens and shows what this computer
   really is next to what pages see.
-- It installs version 0.23.2: new frames and pop-ups are covered from the start, and request bodies wait for the user's rules.
+- It installs version 0.23.3: frames, pop-ups, workers and worklets are covered from the start, service workers are refused, and request bodies wait for the user's rules.
 - When an older version still runs, the page asks for one click on the reload arrow and says "on" only after it.
 - New test `poisoner/tests/server.sh`. It and `follow.sh` also run in Git Bash on Windows.
 
