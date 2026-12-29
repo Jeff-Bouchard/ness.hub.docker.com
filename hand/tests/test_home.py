@@ -178,8 +178,15 @@ if PART == "install":
     b = Box("docker").directly(); (b.t / "skywire.conf").write_text("HVHTTPADDR='127.0.0.1:46680'\n"); b.start(*GO, FAKE_HERE="abc", NESS_SKYWIRE_CONF=str(b.t / "skywire.conf")); b.type("\n", "n for no"); rc = b.end(); s = b.said()
     ck("whoever has NESS in Docker keeps it there: no question about earning, nothing directly", rc == 0 and "can earn" not in flat(b.before + b.out) and "layers directly" not in s and "native install" not in s and not b.env("NESS_EARN"), b.out + s)
     ck("and the same programs do not start with the computer as well", all("systemctl disable --now " + u in s for u in ("ness-start", "ness-node", "lbrtynet", "ness-link", "skywire")), s)
+    ck("nor does the weekly renewal bring Skywire back, nor the up-time count", "disable --now ness-skywire-update.timer" in s and "disable --now ness-uptime" in s, s)
+    f = flat(b.out); ck("it is told that nothing is earned from Docker, and how to change it, wallets first", "from there a computer cannot earn" in f and "do not move along" in f and "deploy-ness.sh --hand --native" in f, b.out)
+    (b.hub / ".env").write_text((b.hub / ".env").read_text() + "NESS_EARN=no\n")
     b.start(*GO, FAKE_HERE="abc", NESS_SKYWIRE_CONF="/dev/null"); (b.t / "said").write_text(""); b.type("\n", "n for no"); rc = b.end()
-    ck("somebody's own Skywire on ports of its own is left alone", rc == 0 and "disable --now ness-node" in b.said() and "disable --now skywire" not in b.said(), b.said())
+    ck("somebody's own Skywire on ports of its own is left alone", rc == 0 and "disable --now ness-node" in b.said() and "disable --now skywire" not in b.said() and "disable --now ness-skywire-update" not in b.said(), b.said())
+    ck("whoever does not want to earn hears nothing of it", "cannot earn" not in flat(b.out))
+    b.start("bash", "-c", GO[2] + " --native", FAKE_HERE="abc"); b.type("\n", "n for no"); rc = b.end(); s = b.said()
+    ck("--native: all containers of NESS stop first, then it goes directly on the computer", rc == 0 and -1 < s.find("docker stop abc") < s.find("native install"), b.out + s)
+    b.start("bash", "-c", GO[2] + " --native", FAKE_HERE=""); (b.t / "said").write_text(""); b.type("\n", "n for no"); rc = b.end(); ck("and where there are none, none is stopped", rc == 0 and "docker stop" not in b.said(), b.said())
     b.clean()
 
 if PART == "closed":
@@ -274,10 +281,30 @@ if PART == "rules":
     u = sh("_d_boot_unit").stdout; (b.t / "ness-start.service").write_text(u)
     v = subprocess.run(["systemd-analyze", "verify", str(b.t / "ness-start.service")], capture_output=True, text=True) if shutil.which("systemd-analyze") else None
     ck("the start after a power cut runs as the person, not as root of the machine", "User=" in u and 'ness-native.sh" boot' in u and "ProtectSystem" not in u and (v is None or "ness-start" not in v.stderr.replace("Failed to prepare", "")), v and v.stderr or u)
-    real = 'cd "%s"; . "%s/lib/doctor.sh"; engine() { E="docker compose" RT=docker; }; eval "$(sed -n "/^IN_DOCKER=/,/^}/p" deploy-ness.sh)"; doctor_scan >/dev/null 2>&1; printf "%%s\\n" "${DOC_DESC[@]}"' % (b.hub, HUB)
+    real = 'cd "%s"; . "%s/lib/doctor.sh"; engine() { E="docker compose" RT=docker; }; eval "$(sed -n "/^IN_DOCKER=/,/^ness_containers/p" deploy-ness.sh)"; doctor_scan >/dev/null 2>&1; printf "%%s\\n" "${DOC_DESC[@]}"' % (b.hub, HUB)
     floor = lambda t: [w for w in ("Yggdrasil", "Skywire", "NESS node", "LBRTYnet") if w.lower() in t.lower()]
     ck("with a screen and Docker: the containers bring everything, nothing of it is put directly on the computer", floor(sh(real, DISPLAY=":0", SSH_CONNECTION="").stdout) == [], sh(real, DISPLAY=":0", SSH_CONNECTION="").stdout)
     ck("without a screen, or without Docker: directly", len(floor(sh(real).stdout)) >= 3 and len(floor(sh(real.replace("engine() {", "engine() { return 1;"), DISPLAY=":0", SSH_CONNECTION="").stdout)) >= 3, sh(real).stdout)
+    print("  in Docker or directly")
+    sc = b.t / "bin/systemctl"; was = sc.read_text(); (b.t / "enabled").write_text("")
+    sc.write_text('#!/bin/bash\n[ "$1" = is-enabled ] && { grep -qx "${@: -1}" "$HOME/enabled" && echo enabled || { echo disabled; exit 1; }; }\nexit 0\n')
+    def where(own, screen, here, starts, mode="auto"):
+        (b.t / "enabled").write_text(starts)
+        r = sh('cd "%s"; . "%s/lib/doctor.sh"; HUB="%s"; MODE=%s; ness_virtual() { %s; }; engine() { E="docker compose" RT=docker; }; eval "$(sed -n "/^IN_DOCKER=/,/^ness_containers/p" deploy-ness.sh)"; in_docker && echo docker || echo directly'
+               % (b.hub, HUB, b.hub, mode, "false" if own else "true"), FAKE_HERE=here, DISPLAY=":0" if screen else "", SSH_CONNECTION="" if screen else "x")
+        return r.stdout.strip() or r.stderr
+    for what, want, args in (("a computer of one's own without a screen: directly, there it can earn", "directly", (True, False, "", "")),
+                             ("a rented one cannot earn: in Docker, with all its parts", "docker", (False, False, "", "")),
+                             ("with a screen: in Docker", "docker", (True, True, "", "")),
+                             ("NESS runs in Docker here: it stays there", "docker", (True, False, "abc", "")),
+                             ("NESS is in Docker here, but does not run: it stays there", "docker", (True, False, "off:abc", "")),
+                             ("NESS starts directly with this computer: it stays so when Docker is added", "directly", (False, True, "", "ness-start\n")),
+                             ("also when an old try in Docker still lies there", "directly", (False, False, "off:abc", "ness-start\n")),
+                             ("both were set up, and Docker runs: Docker", "docker", (True, False, "abc", "ness-start\n")),
+                             ("whoever says --native gets it", "directly", (False, True, "abc", "", "--native")),
+                             ("whoever says --docker gets it", "docker", (True, False, "", "ness-start\n", "--docker"))):
+        got = where(*args); ck(what, got == want, got)
+    sc.write_text(was)
     n = b.hub / "ness-native.sh"; n.write_text(n.read_text().replace("60 : 600", "1 : 1"))      # tries again after a second here, not a minute
     (b.hub / "assemble.sh").write_text('ls "$HOME/.ness/run" >> "$HOME/runs"; echo x >> "$HOME/tries"; [ "$(wc -l < "$HOME/tries")" = 3 ]\n')
     (b.hub / ".env").unlink(missing_ok=True)

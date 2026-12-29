@@ -120,22 +120,33 @@ engine() {
   return 1
 }
 
-# Containers, or directly on this machine? Decided once, before anything is installed. Without a screen it is directly: only there can
-# the computer earn, and only there does the start after a power cut know the way back. Whoever has NESS in containers already keeps it so.
+# Containers, or directly on this machine? Decided once, before anything is installed. Whoever has NESS already keeps it the way it is.
+# New: in containers, with all its parts. Only a computer of one's own without a screen gets it directly, for only so can it earn.
 IN_DOCKER=""
 in_docker() {
   if [ -z "$IN_DOCKER" ]; then
     IN_DOCKER=no
     case "$MODE" in
       --docker) IN_DOCKER=yes ;;
-      auto) if engine >/dev/null 2>&1 && { ! ness_headless || [ -n "$($RT ps -aq --filter "label=com.docker.compose.project=$(ness_project "$HUB")" 2>/dev/null)" ]; }; then IN_DOCKER=yes; fi ;;
+      auto)
+        if ! engine >/dev/null 2>&1; then :
+        elif [ -n "$(ness_containers -q)" ]; then IN_DOCKER=yes
+        elif [ "$(systemctl is-enabled ness-start 2>/dev/null)" = enabled ]; then :
+        elif [ -n "$(ness_containers -aq)" ] || ! ness_headless || ness_virtual; then IN_DOCKER=yes; fi ;;
     esac
   fi
   [ "$IN_DOCKER" = yes ]
 }
+ness_containers() { $RT ps "$1" --filter "label=com.docker.compose.project=$(ness_project "$HUB")" 2>/dev/null; }
+ness_containers_off() {      # directly on this machine from now on: what runs in containers stops, all of it. Their data stays
+  local c; engine >/dev/null 2>&1 || return 0
+  c="$(ness_containers -q)"; [ -n "$c" ] || return 0
+  say "NESS runs in containers here: they stop, for it goes directly on this machine now (their data stays)"
+  $RT stop $c >/dev/null || die "the containers do not stop; both at once would want the same ports"
+}
 
 why_no_engine() {
-  if [ "$MODE" = auto ] && [ -n "$E" ]; then say "no screen here: directly on this machine, not in Docker (./deploy-ness.sh --docker does that)"; return; fi
+  if [ "$MODE" = auto ] && [ -n "$E" ]; then say "directly on this machine, not in Docker, though it is here (./deploy-ness.sh --docker does that)"; return; fi
   if [ "$MODE" = auto ]; then say "no Docker/Podman the hub can use here — deploying natively (that is the default without one)"; return; fi
   if command -v docker >/dev/null 2>&1; then warn "Docker is installed but not running (./deploy-ness.sh --docker starts it)"
   elif command -v podman >/dev/null 2>&1; then warn "Podman is installed but not answering"
@@ -146,6 +157,7 @@ why_no_engine() {
 native() {
   say "deploying natively (no containers) with ./ness-native.sh"
   ness_ports_load "$HUB" || die "fix the ports above in .env, then rerun"
+  ness_containers_off
   hand_leave
   local rc=0
   if [ "$ASSEMBLE" = 1 ]; then bash "$HUB/ness-native.sh" install && ASSEMBLE_NATIVE=1 bash "$HUB/assemble.sh" || rc=1

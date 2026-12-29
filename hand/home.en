@@ -11,6 +11,7 @@ earn.q=Earn with this computer? Type y for yes, or press Enter for no:
 earn.kept=This computer already has a Skywire reward key: {}
 earn.keep=Go on earning with it? Press Enter for yes, n for no:
 earn.no=All right, no earning. You can change that later: type ness
+docker=NESS runs in Docker on this computer, and from there a computer cannot earn. It can when NESS runs directly on it. The wallets in Docker do not move along: if there are coins in them, send them to a wallet of yours elsewhere first. Then type:
 virtual=This is a rented or virtual machine. Skywire pays nothing for those. NESS works just as well here. To earn, run the same line on a Raspberry Pi or on a computer that is yours.
 key=Where should the coins go? Open your Skycoin wallet, copy the "Account xPub", and paste it here. It cannot spend. It does show Skywire what is in that wallet, so a wallet only for this is best.
 key.never=Never type your secret words here. Nobody from NESS will ever ask for them.

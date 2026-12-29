@@ -9,10 +9,11 @@ MODE=auto
 [ "$(uname -s)" = Linux ] || { echo "This screen is for Linux. Here: ./menu"; exit 1; }
 ness_ports_load "$HUB" >/dev/null 2>&1
 ness_py || { echo "Python is missing. This repairs it: bash $HUB/deploy-ness.sh"; exit 1; }
+sky_here() { [ -n "$(ness_skywire_bin)" ] && [ "$(systemctl is-enabled skywire 2>/dev/null)" != disabled ]; }      # Skywire directly on this computer
 case "${1:-}" in
   "") { : </dev/tty; } 2>/dev/null || { echo "ness needs a terminal"; exit 1; }
       ! ness_virtual || export NESS_VIRTUAL=1
-      { [ -n "$(ness_skywire_bin)" ] && [ "$(systemctl is-enabled skywire 2>/dev/null)" != disabled ]; } || kill -0 "$(cat .ness-deploy.lock/pid 2>/dev/null || echo x)" 2>/dev/null || export NESS_ONLY_DOCKER=1
+      sky_here || kill -0 "$(cat .ness-deploy.lock/pid 2>/dev/null || echo x)" 2>/dev/null || export NESS_ONLY_DOCKER=1
       exec "$NESS_PY" -I hand/home.py "$HUB" screen ;;
   earn) # from the screen: NESS_EARN_NEW is the public key the coins go to, or "no"
       new="${NESS_EARN_NEW:-}"; ness_earn_ok "$new" || exit 1
@@ -25,7 +26,7 @@ case "${1:-}" in
       w() { "$NESS_PY" -I hand/home.py "$HUB" say "$@"; }
       py="$HUB/ness-suite/.venv/bin/python"; export NESS_UPTIME_HOME="${NESS_HOME:-$HOME/.ness}/uptime"
       if [ "${2:-}" = stop ]; then hand_sudo || exit 1; ness_uptime_off; w licence.off; exit 0; fi
-      [ -n "$(ness_skywire_bin)" ] && [ -x "$py" ] && (: < "/dev/tcp/127.0.0.1/$CHAIN_GATE_PORT") 2>/dev/null || { w licence.none; exit 1; }
+      sky_here && [ -x "$py" ] && (: < "/dev/tcp/127.0.0.1/$CHAIN_GATE_PORT") 2>/dev/null || { w licence.none; exit 1; }
       sky="$(_d_sky visor pk 2>/dev/null | grep -oE '\b0[23][0-9a-f]{64}\b' | head -1)"; [ -n "$sky" ] || { w today.off; exit 1; }
       if [ -z "${2:-}" ]; then
         w licence.danger; [ -s "$NESS_UPTIME_HOME/key" ] || { printf '\n  %s ' "$(w licence.q)"; read -r a </dev/tty || exit 1; case "$a" in y|Y|yes|o|O|oui) ;; *) exit 1 ;; esac; }

@@ -11,6 +11,7 @@ earn.q=Gagner des pièces avec cet ordinateur ? Tapez o pour oui, ou appuyez sur
 earn.kept=Cet ordinateur a déjà une clé de paie Skywire : {}
 earn.keep=Continuer à gagner avec elle ? Appuyez sur Entrée pour oui, n pour non :
 earn.no=D'accord, pas de pièces. Vous pouvez changer d'avis plus tard : tapez ness
+docker=NESS tourne dans Docker sur cet ordinateur, et de là un ordinateur ne peut rien gagner. Il le peut quand NESS tourne directement dessus. Les portefeuilles dans Docker ne suivent pas : s'ils contiennent des pièces, envoyez-les d'abord vers un autre portefeuille à vous. Ensuite, tapez :
 virtual=C'est une machine louée ou virtuelle. Skywire ne paie rien pour celles-là. NESS y marche tout aussi bien. Pour gagner des pièces, lancez la même ligne sur un Raspberry Pi ou un ordinateur à vous.
 key=Où envoyer les pièces ? Ouvrez votre portefeuille Skycoin, copiez « Account xPub » et collez-le ici. Cette clé ne peut rien dépenser. Mais elle montre à Skywire ce que contient ce portefeuille : le mieux est un portefeuille réservé à cela.
 key.never=Ne tapez jamais vos mots secrets ici. Personne de NESS ne vous les demandera.

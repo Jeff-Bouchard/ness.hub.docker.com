@@ -11,8 +11,9 @@
 
 - With Docker, the NESS node, LBRTYnet, Skywire and Yggdrasil run in their containers only. If they were put directly on the computer
   before, they no longer start with it: both would want the same ports, and Docker does not try a second time (`hand/tests/either.sh`).
-- Without a screen, NESS goes directly on the computer, also when Docker is there: only there can it earn. `--docker` still chooses
-  Docker, and whoever has NESS in Docker already keeps it there.
+- A computer of one's own without a screen gets NESS directly, also when Docker is there: only so can it earn. The tunnel, the names
+  and the login need Docker, so a rented machine, which cannot earn, gets it there. Whoever has NESS already keeps it the way it is;
+  `--docker` and `--native` choose. With `--native`, NESS's containers stop first; their data stays, and wallets in them do not move along.
 
 ## 2026-12-28 — without a screen
 

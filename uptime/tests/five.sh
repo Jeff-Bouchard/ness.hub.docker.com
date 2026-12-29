@@ -109,6 +109,7 @@ docker cp -q "$T/end.py" five:/opt/end.py; got="$(ann "NESS_UPTIME_HOME=~/.ness/
 ck "first cycle: all five, also b, which had no internet for 90 seconds" "1+ 2+ 3+ 4+ 5+" "$(sed -n 's/^1  \(.*[+-]\) .*/\1/p' <<< "$got")"
 ck "second: all but the one that was off" "1+ 2+ 3+ 4+ 5-" "$(sed -n 's/^2  \(.*[+-]\) .*/\1/p' <<< "$got")"
 ck "third: all five again" "1+ 2+ 3+ 4+ 5+" "$(sed -n 's/^3  \(.*[+-]\) .*/\1/p' <<< "$got")"
-ck "what the screen shows is that too" "$([ "$me" = e ] && echo "2 of 3" || echo "3 of 3")" "$(ann 'curl -s http://127.0.0.1:46608/mine' | python3 -I -c 'import json, sys; d = json.load(sys.stdin); print(min(d["yes"], 3) if d["no"] != "0x005" else d["yes"], "of", min(d["of"], 3))')"
+# the screen leaves out the newest cycle that is over, for its votes are still on their way: two of the three
+ck "what the screen shows is that too, without the newest" "$([ "$me" = e ] && echo "1 of 2" || echo "2 of 2")" "$(ann 'curl -s http://127.0.0.1:46608/mine' | python3 -I -c 'import json, sys; d = json.load(sys.stdin); print(d["yes"], "of", d["of"])')"
 [ "$bad" = 0 ] || logs
 exit "$bad"

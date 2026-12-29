@@ -48,8 +48,10 @@ jobs:
           # over SSH, without a screen; at the end the power is cut
           - { release: trixie, on: ubuntu-24.04, who: 'sudo', how: '', headless: true }
           - { release: bookworm, on: ubuntu-24.04-arm, who: 'sudo', how: '', headless: true }
-          # Docker is there, but no screen: NESS goes directly on the computer
-          - { release: trixie, on: ubuntu-24.04, who: 'sudo', how: '', docker: 'docker.io docker-cli docker-compose docker-buildx', headless: true }
+          # a rented machine: Docker, and no screen
+          - { release: trixie, on: ubuntu-24.04, who: 'sudo', how: '', docker: 'docker.io docker-cli docker-compose docker-buildx', headless: true, must: '0,1,2.5,3,4,5,7' }
+          # a computer of one's own has Docker for other things: NESS goes directly on it
+          - { release: trixie, on: ubuntu-24.04, who: 'sudo', how: '--hand --native', docker: 'docker.io docker-cli docker-compose docker-buildx', headless: true }
     runs-on: ${{ matrix.on }}      # the machine underneath; everything happens in the Debian below
     name: debian ${{ matrix.release }}, ${{ matrix.on == 'ubuntu-24.04-arm' && 'ARM, ' || '' }}${{ matrix.who }} ${{ matrix.docker && 'with Docker' || '' }}${{ matrix.docker && matrix.headless && ', ' || '' }}${{ matrix.headless && 'without a screen' || '' }} ${{ matrix.how }}
     timeout-minutes: 358
@@ -68,7 +70,7 @@ jobs:
           sleep 5; docker exec deb systemctl is-system-running || true
       - run: docker exec -u ann -w /home/ann -e HOME=/home/ann ${{ matrix.headless && '-e "SSH_CONNECTION=203.0.113.9 50000 203.0.113.20 22"' || '-e DISPLAY=:0' }} -e LANG=C.UTF-8 deb python3 /t/real_run.py ${{ matrix.headless && '--headless' || '' }} --branch "$GITHUB_REF_NAME" --minutes 345 --password 'correct horse' ${{ matrix.who != 'sudo' && '--root-password "battery staple"' || '' }} --must '${{ matrix.must || '0,1,2.5,5,7' }}' -- ${{ matrix.how }}
       - name: A power cut, and nobody logs in
-        if: ${{ matrix.headless }}
+        if: ${{ matrix.headless && !matrix.must }}
         run: bash hand/tests/power.sh deb
       - name: The computer restarts, and NESS is in Docker
         if: ${{ matrix.must }}

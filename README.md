@@ -65,7 +65,8 @@ Emercoin, the entropy suite and the NESS Suite run; the radio, the mesh, DNS, th
 page says so. If Python is missing, it offers to install it.
 
 It clones the hub (master) into `~/ness.hub.docker.com` and runs `./deploy-ness.sh --hand`: Docker or Podman if one
-runs, otherwise directly on the computer; without a screen always directly, for only there can it earn. In a hurry, without waiting for the proofs: the same line with `| bash -s -- --all`.
+runs, otherwise directly on the computer; a computer of your own without a screen always directly, for only so
+can it earn. In a hurry, without waiting for the proofs: the same line with `| bash -s -- --all`.
 
 Unzipped the hub by hand (on Windows, or with a tool that drops Unix permissions)? Start it once with
 `bash deploy-ness.sh`: it makes every script executable again, then does the rest.

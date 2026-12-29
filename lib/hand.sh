@@ -87,8 +87,13 @@ hand_ask() {   # the one question: 0 yes, 1 no. "?" shows the exact list and ask
 # Without a screen, once: may this computer earn with Skywire? No answer, or "no", and nothing is given away.
 hand_may_earn() { ness_headless && ! _d_in_docker && [ -z "$(ness_env_get "$HUB" NESS_EARN)" ]; }
 hand_earn() {
+  # a rented machine is told so in any case, in Docker too
+  if ness_headless && ness_virtual && [ -z "$(ness_env_get "$HUB" NESS_EARN)" ]; then hand_tell ""; hand_text virtual; return 0; fi
+  # in Docker nothing is earned: whoever wants to, or was never asked, hears how it can
+  if ness_headless && _d_in_docker && [ "$(ness_env_get "$HUB" NESS_EARN)" != no ]; then
+    hand_tell ""; hand_text docker; hand_tell ""; hand_tell "    bash $HUB/deploy-ness.sh --hand --native"; return 0
+  fi
   hand_may_earn || return 0
-  if ness_virtual; then hand_tell ""; hand_text virtual; return 0; fi
   ness_py || { _d_apt python3 && ness_py; } || return 0      # a yes to the list was a yes to Python
   local k; k="$(NESS_EARN_BEFORE="$(ness_earn_kept)" "$NESS_PY" -I "$HUB/hand/home.py" "$HUB" ask)" || return 0
   ! ness_earn_ok "$k" || ness_env_set "$HUB" NESS_EARN "$k"
