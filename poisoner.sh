@@ -14,9 +14,9 @@
 # Nothing is sent anywhere, no administrator rights are used (only to install a browser, if there is
 # none and you say yes). All of it sits in main(), run on the last line: half a download runs nothing.
 
-VERSION=0.23.0
-COMMIT=c0f1b305ce81e2926e41c42299ab85b758dbb525
-PRINT=93d1f5bf47d9794ebf54656f327915034c9ed83649fbd79ee4679173e8e7341e     # of all files below, after mend()
+VERSION=0.23.1
+COMMIT=84de3004c1574cd3088a0059ead79a50fa36f87e
+PRINT=73798cbf562051583a95e469c46caf39fbed118f1bb59d21af8f433a77045ffe     # of all files below
 FILES="LICENSE PRIVACY.md cleanup-packet.schema.json collector-catalog.json content.js favicon.ico live.html live.js manifest.json ness128x128.png ness16x16.png ness32x32.png ness48x48.png options.html options.js page.js privacy.html rules_analytics.json service_worker.js suite-core.js suite.css suite.html suite.js worm-benji.xsd"
 
 L=en; case "${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}" in fr*) L=fr ;; esac
@@ -32,49 +32,6 @@ yes_no() {   # Enter = yes
 windows() { case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) return 0 ;; *) return 1 ;; esac; }
 print_of() { ( cd "$1" && for f in $FILES; do sha256sum < "$f" | cut -c1-64; done | sha256sum | cut -c1-64 ) 2>/dev/null; }
 
-# The two halves of 0.23.0 find each other right after installing, but not after the browser was
-# restarted: then the browser runs them the other way round. This lets the first one wait for the
-# second. It goes away as soon as a version with this in it is fetched above.
-mend() {
-  local s old new
-  s="$(cat "$1/page.js"; echo x)"; s="${s%x}"
-  old="  emit('pn-pair', channel);
-  const persona = answer;
-  if (!persona) return;
-"
-  new="  const greet = () => { answer = undefined; emit('pn-pair', channel); if (answer) protect(answer); return !!answer; };
-  // The browser does not promise which of the two runs first: right after installing it is
-  // content.js, after a restart of the browser it is this script. Then nobody answers yet, and
-  // content.js calls ('pn-here') as soon as it is there, still before the page's first line.
-  if (!greet()) {
-    const here = () => { apply(Native.off, window, ['pn-here', here]); greet(); };
-    apply(Native.on, window, ['pn-here', here]);
-    apply(Native.setTimeout, window, [() => apply(Native.off, window, ['pn-here', here]), 0]);
-  }
-
-  function protect(persona) {
-"
-  s="${s/"$old"/"$new"}"
-  old="  install(window);
-})();
-"
-  new="  install(window);
-  }
-})();
-"
-  printf '%s' "${s/"$old"/"$new"}" > "$1/page.js"
-  s="$(cat "$1/content.js"; echo x)"; s="${s%x}"
-  old="  void refresh();
-})();
-"
-  new="  // After a restart of the browser page.js ran before us and is waiting to be called.
-  if (!channel) window.dispatchEvent(new CustomEvent('pn-here'));
-  void refresh();
-})();
-"
-  printf '%s' "${s/"$old"/"$new"}" > "$1/content.js"
-}
-
 fetch() {   # the exact version into $1, or nothing
   local u="https://github.com/Jeff-Bouchard/privateness-data-poisoner/archive/$COMMIT.tar.gz" i f
   mkdir -p "$1"
@@ -84,7 +41,6 @@ fetch() {   # the exact version into $1, or nothing
   done
   tar -xzf "$T/a.tgz" -C "$T" 2>/dev/null || return 1
   for f in $FILES; do cp "$T/privateness-data-poisoner-$COMMIT/$f" "$1/$f" 2>/dev/null || return 1; done
-  mend "$1"
   [ "$(print_of "$1")" = "$PRINT" ]
 }
 

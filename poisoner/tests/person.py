@@ -4,8 +4,8 @@
 The line is pasted into a real terminal, the real page opens, the real buttons are pressed with the
 mouse (Home, the folder, Open), the browser is closed and must come back protected.
   person.py                   all of that; the script must end well
-  person.py --unmended        the control: the files as they are published in 0.23.0, which stop
-                              protecting after a restart. The script must notice it and say OFF
+  person.py --older           the control: version 0.23.0, whose protection ends with a restart.
+                              The script must notice it and say OFF
   person.py --mess            a wrong download, a strange folder, no screen: nothing may break
 Needs: a normal user, Xvfb around it, openbox, xdotool, python3-websocket. --shots DIR keeps pictures.
 """
@@ -146,7 +146,7 @@ def mess():
 
 
 def live():
-    unmended = "--unmended" in arg
+    older = "--older" in arg
     t = Terminal(env)
     page = lambda: next(p for p in tabs() if p["type"] == "page" and re.match(r"http://127.0.0.1:\d+/(again)?$", p["url"]))
     if until(lambda: "In which browser?" in t.out or "Dans quel" in t.out or page(), 40) is True:
@@ -158,7 +158,7 @@ def live():
     picture("1-steps")
     h = ev(page(), "document.querySelector('h1').textContent")
     ok(ev(page(), "document.body.dataset.is") != "on", "it claims nothing yet: " + h)
-    if unmended:
+    if older:
         for f in ("page.js", "content.js"):
             shutil.copy(os.environ["POISONER_REPO"] + "/" + f, folder + "/" + f)
     ext = ev(page(), "document.querySelector('code').textContent")
@@ -200,14 +200,14 @@ def live():
     os.kill(old, signal.SIGTERM)
     print("     (the browser is closed)")
     ok(bool(until(lambda: pid() != old and page(), 40)), "it opens again by itself")
-    if unmended:
+    if older:
         ok(bool(until(lambda: ev(page(), "document.body.dataset.is") == "off", 40)), "control: the page notices that nothing is protected any more")
     else:
         ok(bool(until(lambda: ev(page(), "document.body.dataset.is") == "on", 30)), "the page: still on after closing")
     picture("5-again")
     rc = t.end(40)
     said = re.sub(r"\x1b\[[\d;]*m", "", t.out)
-    if unmended:
+    if older:
         ok(rc == 1 and "It is OFF" in said and "Done." not in said, "control: the terminal says OFF and ends with 1")
     else:
         ok(rc == 0 and ("Done." in said or "C'est fait." in said), "the terminal says done and ends with 0")
