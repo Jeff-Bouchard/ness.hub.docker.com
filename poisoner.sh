@@ -170,9 +170,10 @@ follow() {   # waits for what the page saw: "on" -> closed -> opened again -> st
   local phase=1 t s here who="" shut=0 off=0 miss=0 again="" i
   for i in $(seq 1800); do
     sleep 1; here=0; [ ! -s "$T/here" ] || read -r here < "$T/here"
+    # Which browser is it? Asked while the page is there: when it is closed, nobody can tell any more.
+    if [ "$here" = 0 ]; then shut=$((shut + 1)); else [ $shut = 0 ] || who=""; shut=0; [ -n "$who" ] || [ $phase = 3 ] || who="$(owner)"; fi
     if [ $phase = 2 ]; then
-      if [ "$here" != 0 ]; then [ $shut = 0 ] && [ -n "$who" ] || who="$(owner)"; shut=0; continue; fi
-      shut=$((shut + 1)); [ $shut -ge 3 ] || continue
+      [ $shut -ge 3 ] || continue
       if [ -z "$who" ]; then again=later
       elif ! alive "$who"; then again=again
       else
@@ -186,7 +187,7 @@ follow() {   # waits for what the page saw: "on" -> closed -> opened again -> st
     if [ $phase = 1 ]; then
       [ "$s" = on ] || continue
       echo; bold 32 "♪ The Data Poisoner is on: a page just now did not get to see this computer's real values." "♪ Le Data Poisoner est actif : une page vient de ne pas voir les vraies valeurs de cet ordinateur."
-      say "One last test, when it suits you: close $NAME completely. I open it again and look once more." "Un dernier test, quand vous voulez : fermez $NAME complètement. Je le rouvre et je regarde encore une fois."; phase=2; who="$(owner)"
+      say "One last test, when it suits you: close $NAME completely. I open it again and look once more." "Un dernier test, quand vous voulez : fermez $NAME complètement. Je le rouvre et je regarde encore une fois."; phase=2; [ $shut = 0 ] || shut=1
     elif [ "$s" = on ]; then
       echo
       if [ $again = again ]; then bold 32 "♪ Still on after closing and opening. Done." "♪ Toujours actif après fermeture et réouverture. C'est fait."

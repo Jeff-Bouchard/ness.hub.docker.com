@@ -5,15 +5,17 @@ ok() { if [ "$1" = 0 ]; then echo "ok   $2"; else echo "BAD  $2"; bad=1; fi; }
 sed '$d' poisoner.sh > "$W/parts.sh"
 # One word per second:  on off   the page is there and says so      quiet  it is there and says nothing (a tab in the background)
 #                       tab      only the page was closed           gone   the browser has ended
+#                       blink    it says on, and the browser has ended within the same second
+#                       other    on, but in a browser that was started anew: another number
 try() {   # prints what is said, then "rc N"
   ( . "$W/parts.sh"; T="$(mktemp -d "$W/XXXXXX")"; L=en NAME=Brave EXT=brave://extensions SHOWN=/home/ann/NESS-Data-Poisoner; echo 4711 > "$T/port"
     n=0; clock=1000; w=""; set -- $1
     open_page() { echo "OPENS $1"; }
     date() { echo $clock; }
-    owner() { [ "${WHO-77}" = "" ] || echo "${WHO-77}"; }
-    alive() { [ "$w" != gone ]; }
+    owner() { [ "${WHO-77}" = "" ] || case "$w" in tab|gone|blink) ;; other) echo 88 ;; *) echo "${WHO-77}" ;; esac; }
+    alive() { case "$w" in gone|blink) return 1 ;; tab88) [ "$1" = 88 ] ;; esac; }
     sleep() { clock=$((clock + 1)); n=$((n + 1)); w="${STEPS[$((n - 1))]:-$LAST}"
-      case "$w" in on|off) echo "$clock $w" > "$T/state"; echo 1 > "$T/here" ;; quiet) echo 1 > "$T/here" ;; *) echo 0 > "$T/here" ;; esac; }
+      case "$w" in on|off) echo "$clock $w" > "$T/state"; echo 1 > "$T/here" ;; other) echo "$clock on" > "$T/state"; echo 1 > "$T/here" ;; blink) echo "$clock on" > "$T/state"; echo 0 > "$T/here" ;; quiet) echo 1 > "$T/here" ;; *) echo 0 > "$T/here" ;; esac; }
     STEPS=("$@"); LAST="${STEPS[$((${#STEPS[@]} - 1))]}"
     follow; echo "rc $?" ) 2>&1
 }
@@ -33,4 +35,7 @@ o="$(try "on on $(many 40 tab) on")"
 ok $? "only the page was closed: it says the browser still runs, and does not claim a restart"
 o="$(WHO="" try "on on $(many 40 gone) on")"; ! grep -q "Still on after\|Done" <<< "$o" && grep -q "next start" <<< "$o"; ok $? "it cannot tell whether the browser ended: no claim either"
 o="$(try "on gone on $(many 9 on) $(many 9 gone) on")"; [ "$(grep -c OPENS <<< "$o")" = 1 ] && grep -q "Still on after" <<< "$o"; ok $? "the page is loaded again: not taken for closed"
+o="$(try "off off blink $(many 9 gone) on")"; grep -q "OPENS http://127.0.0.1:4711/again" <<< "$o" && grep -q "Still on after" <<< "$o" && grep -q "rc 0" <<< "$o"
+ok $? "the browser is closed in the very second in which it says on: it still knows which one it was"
+o="$(try "off off blink other other $(many 40 tab88) on")"; ! grep -q "Still on after\|Done" <<< "$o" && grep -q "still runs" <<< "$o"; ok $? "  and one that was started anew is another one: it is not taken for closed"
 rm -rf "${W:?}"; exit $bad

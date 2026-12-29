@@ -85,6 +85,7 @@ après la fermeture du navigateur. C'est seulement alors qu'elle dit qu'il est a
 
 - Il ne cache pas votre adresse internet. Pour cela, utilisez les tunnels de NESS.
 - Sous Linux, il dit « Windows » aux pages, alors que le navigateur dit « Linux » à chaque requête. Un site qui compare les deux le remarque.
+- Un site qui insiste peut encore trouver le vrai fuseau horaire et le processeur, par les programmes d'arrière-plan de sa page. Ne comptez pas que sur lui.
 - Un site ne marche plus ? Cliquez sur l'icône PrivateNESS et mettez en pause.
 - Gardez le dossier `NESS-Data-Poisoner` dans votre dossier personnel : le navigateur le lance de là. La même ligne le met à jour.
 - Une ancienne copie dans le navigateur ? Retirez-la d'abord. La copie de cette ligne est celle qui est vérifiée, aussi après la fermeture
