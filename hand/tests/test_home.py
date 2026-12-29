@@ -278,6 +278,11 @@ if PART == "rules":
     ck("without a screen: SSH, or no desktop at all; not under a desktop", [sh("ness_headless").returncode, sh("ness_headless", SSH_CONNECTION="").returncode, sh("ness_headless", DISPLAY=":0").returncode] == [0, 0, 1])
     ck("a public address is still refused, one of a tunnel is not", sh('SUITE_BIND=8.8.8.8 ness_bind_load "$HUB"').returncode == 1 and sh('SUITE_BIND=10.7.0.1 SUITE_LAN_CIDR=10.7.0.0/24 ness_bind_load "$HUB"').returncode == 0)
     ck("only a key or no is ever handed on", [sh("ness_earn_ok '%s'" % x).returncode for x in ("no", X3, MINE, "", "$(id)", "x; id", "a b")] == [0, 0, 0, 1, 1, 1, 1])
+    names = []                                               # all of these are read into one shell: a name given twice overwrites the first
+    for f in ("lib/ports.sh", "lib/repair.sh", "lib/hand.sh", "lib/doctor.sh", "deploy-ness.sh"):
+        for l in (HUB / f).read_text().splitlines():
+            names += re.findall(r"^([A-Za-z_]\w*)\(\)", l) + (re.findall(r"(?:^|\s)(_[A-Z]+_[A-Z_]+)=(?=\S)", l) if re.match(r"_[A-Z]+_[A-Z_]+=", l) else [])
+    twice = sorted({n for n in names if names.count(n) > 1}); ck("no name is given twice in what runs together", len(names) > 100 and not twice, " ".join(twice) or str(len(names)))
     u = sh("_d_boot_unit").stdout; (b.t / "ness-start.service").write_text(u)
     v = subprocess.run(["systemd-analyze", "verify", str(b.t / "ness-start.service")], capture_output=True, text=True) if shutil.which("systemd-analyze") else None
     ck("the start after a power cut runs as the person, not as root of the machine", "User=" in u and 'ness-native.sh" boot' in u and "ProtectSystem" not in u and (v is None or "ness-start" not in v.stderr.replace("Failed to prepare", "")), v and v.stderr or u)

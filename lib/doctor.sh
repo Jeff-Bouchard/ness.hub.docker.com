@@ -92,7 +92,7 @@ doctor_scan() {
   if [ -d /run/systemd/system ] && _d_in_docker && [ "${RT:-}" != podman ]; then
     if _d_keep_ok; then _d_ok "NESS's containers come back after a restart, the network first"
     else _d_bad "after a restart some of NESS's containers could stay off"
-      _d_add "start NESS again after a restart, the network first (${_D_KEEP##*/}: root's own copy of lib/keep.sh; it starts this project's containers and nothing else)" _dfix_keep; fi
+      _d_add "start NESS again after a restart, the network first (${_D_BACK##*/}: root's own copy of lib/keep.sh; it starts this project's containers and nothing else)" _dfix_keep; fi
   fi
 
   # NESS's ports lie among those Linux gives to outgoing connections: without a word of ours one of them can be taken at a start
@@ -335,16 +335,16 @@ _d_boot_unit() {
 }
 # NESS in Docker: what Docker does not do by itself after a restart (lib/keep.sh). As root, for whoever may talk to Docker is root
 # anyway; from root's own copy, without a network, and it can write nowhere
-_D_KEEP=/etc/systemd/system/ness-containers.service
+_D_BACK=/etc/systemd/system/ness-containers.service
 _d_keep_unit() {
   printf '%s\n' '# written by the NESS hub' '[Unit]' 'Description=NESS in Docker comes back after a restart, the network first' 'After=docker.service' 'PartOf=docker.service' \
     '[Service]' "ExecStart=/bin/sh /usr/local/lib/ness/keep.sh $(ness_project "$HUB")" 'Environment=DOCKER_CONFIG=/nonexistent' 'Restart=always' 'RestartSec=10' \
     'NoNewPrivileges=yes' 'CapabilityBoundingSet=CAP_SYS_PTRACE' 'ProtectSystem=strict' 'ProtectHome=yes' 'PrivateTmp=yes' 'PrivateNetwork=yes' 'RestrictAddressFamilies=AF_UNIX' \
     '[Install]' 'WantedBy=multi-user.target docker.service'
 }
-_d_keep_ok() { _d_keep_unit | cmp -s - "$_D_KEEP" && cmp -s "$HUB/lib/keep.sh" /usr/local/lib/ness/keep.sh && systemctl -q is-enabled ness-containers 2>/dev/null; }
+_d_keep_ok() { _d_keep_unit | cmp -s - "$_D_BACK" && cmp -s "$HUB/lib/keep.sh" /usr/local/lib/ness/keep.sh && systemctl -q is-enabled ness-containers 2>/dev/null; }
 _dfix_keep() {
-  ness_sudo mkdir -p /usr/local/lib/ness && ness_sudo install -m 644 "$HUB/lib/keep.sh" /usr/local/lib/ness/keep.sh && _d_keep_unit | ness_sudo tee "$_D_KEEP" >/dev/null \
+  ness_sudo mkdir -p /usr/local/lib/ness && ness_sudo install -m 644 "$HUB/lib/keep.sh" /usr/local/lib/ness/keep.sh && _d_keep_unit | ness_sudo tee "$_D_BACK" >/dev/null \
     && ness_sudo systemctl daemon-reload && ness_sudo systemctl enable ness-containers >/dev/null 2>&1 && ness_sudo systemctl restart ness-containers
 }
 _dfix_cmd()  { ness_sudo ln -sfn "$HUB/ness" "$_D_CMD"; }
