@@ -74,6 +74,27 @@ Unzipped the hub by hand (on Windows, or with a tool that drops Unix permissions
 Already have the hub? `./deploy-ness.sh` does the same, and it is also the repair: run it whenever
 something is off. Every day: `./menu`. Your own Emercoin node is reused if it runs. See [doc/NATIVE.md](doc/NATIVE.md).
 
+### The Data Poisoner in your browser: one line
+
+```bash
+u=https://raw.githubusercontent.com/Jeff-Bouchard/ness.hub.docker.com/master/poisoner.sh; (for i in 1 2 3 4 5; do wget -T20 -t2 -qO- $u || curl -m60 -fsSL $u && exit; sleep 3; done; echo 'echo "GitHub did not answer. Check the internet connection, then paste the line again."') 2>/dev/null | bash
+```
+
+On the computer where you use Brave or Chromium: Debian and relatives, or Windows in Git Bash. It fetches one exact version of the
+[Data Poisoner](https://github.com/Jeff-Bouchard/privateness-data-poisoner) (PrivateNESS), checks every file, and opens a page that shows
+four clicks. A browser never lets a program add an extension by itself, so these four stay yours. The page then looks for itself: it loads a
+fresh page and compares what that one gets to see with the real computer. It does so now, and once more after you closed the browser.
+Only then does it say that it is on. If it is off, it says **off**.
+
+- It does not hide your internet address. For that, use the tunnels of NESS.
+- On Linux it tells pages "Windows", while the browser itself says "Linux" with every request. A site that compares the two notices.
+- A site stops working? Click the PrivateNESS icon and pause it.
+- Keep the folder `NESS-Data-Poisoner` in your home: the browser runs it from there. The same line again brings it up to date.
+- An older copy in the browser? Remove it first. The copy from this line is the one that is checked, also after the browser was closed
+  and opened again.
+
+Firefox cannot carry it, and it was not tried on a Mac.
+
 ### Umbrel: your own store, no approval from anyone
 
 On umbrelOS 2.1.1 or newer: **App Store**, the three dots at the top, **Community App Stores**, paste this address and add it:

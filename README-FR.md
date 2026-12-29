@@ -71,6 +71,27 @@ une fois avec `bash deploy-ness.sh` : il rend chaque script exécutable de nouve
 Vous avez déjà le hub ? `./deploy-ness.sh` fait la même chose, et c'est aussi la réparation : relancez-le
 dès que quelque chose cloche. Au quotidien : `./menu`. Votre propre nœud Emercoin est réutilisé s'il tourne. Voir [doc/NATIVE.md](doc/NATIVE.md).
 
+### Le Data Poisoner dans votre navigateur : une ligne
+
+```bash
+u=https://raw.githubusercontent.com/Jeff-Bouchard/ness.hub.docker.com/master/poisoner.sh; (for i in 1 2 3 4 5; do wget -T20 -t2 -qO- $u || curl -m60 -fsSL $u && exit; sleep 3; done; echo 'echo "GitHub ne répond pas. Vérifiez la connexion internet, puis collez la ligne à nouveau."') 2>/dev/null | bash
+```
+
+Sur l'ordinateur où vous utilisez Brave ou Chromium : Debian et apparentés, ou Windows dans Git Bash. Elle télécharge une version exacte du
+[Data Poisoner](https://github.com/Jeff-Bouchard/privateness-data-poisoner) (PrivateNESS), vérifie chaque fichier et ouvre une page qui montre
+quatre clics. Un navigateur ne laisse jamais un programme ajouter une extension tout seul : ces quatre-là restent donc à vous. Ensuite la page
+regarde elle-même : elle charge une page neuve et compare ce que celle-ci voit avec le vrai ordinateur. Une fois tout de suite, et une fois
+après la fermeture du navigateur. C'est seulement alors qu'elle dit qu'il est actif. S'il est inactif, elle dit **inactif**.
+
+- Il ne cache pas votre adresse internet. Pour cela, utilisez les tunnels de NESS.
+- Sous Linux, il dit « Windows » aux pages, alors que le navigateur dit « Linux » à chaque requête. Un site qui compare les deux le remarque.
+- Un site ne marche plus ? Cliquez sur l'icône PrivateNESS et mettez en pause.
+- Gardez le dossier `NESS-Data-Poisoner` dans votre dossier personnel : le navigateur le lance de là. La même ligne le met à jour.
+- Une ancienne copie dans le navigateur ? Retirez-la d'abord. La copie de cette ligne est celle qui est vérifiée, aussi après la fermeture
+  et la réouverture du navigateur.
+
+Firefox ne peut pas le porter, et la ligne n'a pas été essayée sur un Mac.
+
 ### Umbrel : votre propre magasin, sans l'accord de personne
 
 Sur umbrelOS 2.1.1 ou plus récent : **App Store**, les trois points en haut, **App Stores Communautaires**, collez cette adresse et ajoutez-la :

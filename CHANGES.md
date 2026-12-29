@@ -1,5 +1,12 @@
 # Container and Configuration Changes
 
+## 2026-12-29 — the Data Poisoner, one line
+
+- `poisoner.sh`: fetches one exact version of the extension, checks every file and shows the four clicks a browser insists on. A page then
+  looks for itself what a fresh page gets to see, once now and once after the browser was closed. "On" is said only when it was seen.
+- In the copy it installs, the two halves of the extension find each other in whichever order the browser starts them.
+  `poisoner/tests/` does it all with real clicks: Chromium and Brave on Debian, Edge on Windows.
+
 ## 2026-12-29 — was the node on?
 
 - `uptime/`: holders of a licence ask each other over Skywire and say yes or no, every three hours. Anybody with a licence adds up

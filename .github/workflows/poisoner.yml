@@ -1,0 +1,59 @@
+name: Data Poisoner
+
+# poisoner.sh with a person's clicks in real browsers: Debian 12 and 13 with Chromium and Brave, Windows with
+# Git Bash. The control uses the files as they were published: the script must notice and say OFF.
+on:
+  push:
+    branches: [master, 'claude/gallant-mayer-ffklms']
+    paths: ['poisoner.sh', 'poisoner/**', '.github/workflows/poisoner.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  debian:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        debian: [trixie, bookworm]
+        browser: [chromium, brave]
+    name: debian ${{ matrix.debian }}, ${{ matrix.browser }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash poisoner/tests/line.sh
+      - run: docker build -q -t desk --build-arg R=${{ matrix.debian }} --build-arg BROWSER=${{ matrix.browser }} poisoner/tests
+      - name: The published files, for the control
+        run: |
+          c="$(sed -n 's/^COMMIT=//p' poisoner.sh)"; mkdir x
+          curl -m90 --retry 4 -fsSL "https://github.com/Jeff-Bouchard/privateness-data-poisoner/archive/$c.tar.gz" | tar -xz -C x --strip-components 1
+      - run: docker run -d --name desk --shm-size=512m --cap-add SYS_ADMIN --security-opt seccomp=unconfined --security-opt apparmor=unconfined -v "$PWD:/hub:ro" -v "$PWD/x:/x:ro" desk sleep 3000
+      - { name: From the line to the restart, run: docker exec -u ann -e HOME=/home/ann desk xvfb-run -a -s "-screen 0 1280x900x24" python3 -B /hub/poisoner/tests/person.py --shots /shots }
+      - { name: The same in French, if: '!cancelled()', run: docker exec -u ann -e HOME=/home/ann -e WORDS=fr_FR.UTF-8 -e LANGUAGE=fr desk xvfb-run -a -s "-screen 0 1280x900x24" python3 -B /hub/poisoner/tests/person.py }
+      - { name: 'Control: files that stop protecting', if: '!cancelled()', run: docker exec -u ann -e HOME=/home/ann -e POISONER_REPO=/x desk xvfb-run -a -s "-screen 0 1280x900x24" python3 -B /hub/poisoner/tests/person.py --unmended }
+      - { name: When things go wrong, if: '!cancelled()', run: docker exec -u ann -e HOME=/home/ann desk xvfb-run -a -s "-screen 0 1280x900x24" python3 -B /hub/poisoner/tests/person.py --mess }
+      - if: always()
+        run: docker cp desk:/shots shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: 'pictures ${{ matrix.debian }} ${{ matrix.browser }}', path: shots }
+
+  windows:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
+    name: ${{ matrix.os }}, Git Bash
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: python -m pip install -q pywinpty websocket-client pywinauto pillow
+      - run: python -X utf8 -u poisoner/tests/windows.py
+      - if: always()
+        run: python -c "from PIL import ImageGrab; ImageGrab.grab().save('end.png')"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: 'picture ${{ matrix.os }}', path: end.png }
