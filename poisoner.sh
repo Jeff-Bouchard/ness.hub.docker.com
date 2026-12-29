@@ -104,7 +104,7 @@ browsers() {   # one per line: name <tab> its page for extensions <tab> how to s
   local n p a
   if windows; then
     while IFS='|' read -r n p a; do
-      for b in "$PROGRAMFILES" "$(printenv 'ProgramFiles(x86)')" "$LOCALAPPDATA"; do
+      for b in "$PROGRAMFILES" "${PROGRAMFILES% (x86)} (x86)" "$LOCALAPPDATA"; do      # Git Bash hides the name with brackets
         [ -n "$b" ] && b="$(cygpath -u "$b")/$p" && [ -f "$b" ] && { printf '%s\t%s\t%s\n' "$n" "$a" "$b"; break; }
       done
     done <<'E'
@@ -183,10 +183,15 @@ serve() {
   [ -s "$T/port" ]
 }
 
+by_hand() {
+  say "The page did not open by itself. Open $NAME, type this at the top and press Enter:" "La page ne s'est pas ouverte toute seule. Ouvrez $NAME, tapez ceci en haut et appuyez sur Entrée :"
+  printf '\n    http://127.0.0.1:%s/\n\n' "$(cat "$T/port")"
+}
 follow() {   # waits for what the page saw: "on" -> closed -> opened again -> still "on"?
   local phase=1 t s now off=0 i
   for i in $(seq 1800); do
-    sleep 1; read -r t s < "$T/state" 2>/dev/null || continue; now="$(date +%s)"
+    sleep 1; [ -s "$T/state" ] || { [ "$i" != 25 ] || by_hand; continue; }
+    read -r t s < "$T/state" || continue; now="$(date +%s)"
     case $phase in
       1) if [ "$s" = on ]; then
            echo; bold 32 "♪ The Data Poisoner is on: a page just now did not get to see this computer's real values." "♪ Le Data Poisoner est actif : une page vient de ne pas voir les vraies valeurs de cet ordinateur."

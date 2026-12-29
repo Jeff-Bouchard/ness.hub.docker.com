@@ -75,6 +75,8 @@ said = lambda: re.sub(r"\x1b\[[\d;?]*[A-Za-z]", "", out[0])
 page = lambda: next(p for p in tabs() if p["type"] == "page" and re.match(r"http://127.0.0.1:\d+/(again)?$", p["url"]))
 
 until(lambda: "In which browser?" in said() or "opens now" in said(), 90)
+found = re.findall(r"^\s+\d  (\w+)\s*$", said(), re.M)
+ok(found == ["Edge", "Chrome"], "it finds the browsers of this Windows: %s" % found)
 if "In which browser?" in said():
     term.write("\r")
 ok(bool(until(page, 60)), "the browser opens with the page")
@@ -95,7 +97,8 @@ ev(e, "chrome.developerPrivate.loadUnpacked({failQuietly:true}).catch(() => 0); 
 win = until(lambda: next(w for w in Desktop(backend="win32").windows(class_name="#32770") if w.is_visible() and w.descendants(class_name="Edit")), 20)
 ok(win is not None, "the folder window of Windows: %s" % (win.window_text() if win else [w.window_text() for w in Desktop(backend="win32").windows()]))
 if win:
-    edit = win.descendants(class_name="Edit")[-1]
+    edit = [d for d in win.descendants(class_name="Edit") if d.is_visible()][-1]      # the line "Folder:"
+    print("     labels:", [d.window_text() for d in win.descendants(class_name="Static") if d.is_visible() and d.window_text()])
     edit.set_edit_text(folder)
     time.sleep(1)
     names = [b.window_text() for b in win.descendants(class_name="Button")]

@@ -128,6 +128,17 @@ def mess():
     t.end(20)
     ok(not os.path.exists(folder) and "Data Poisoner:" not in t.out, "half a download does nothing")
     run("without a screen it says so", "no screen", 1, {"DISPLAY": "", "WAYLAND_DISPLAY": ""})
+    broken = open(home + "/.bin/" + name).read()
+    open(home + "/.bin/" + name, "w").write("#!/bin/sh\nexit 1\n")      # a browser that does not start
+    t = Terminal(env)
+    until(lambda: "Enter for 1" in t.out, 10) and os.write(t.fd, b"\r")
+    at = until(lambda: re.search(r"type this at the top.*?(http://127.0.0.1:\d+/)", t.out, re.S), 60)
+    ok(bool(at) and b"Four clicks" in op.open(at.group(1), timeout=5).read(), "a browser that does not start: it gives the address to type")
+    ok("No such file" not in t.out and "line " not in t.out, "  and no program talk")
+    if bad:
+        print(t.out)
+    os.kill(t.pid, signal.SIGINT)
+    open(home + "/.bin/" + name, "w").write(broken)
     open(folder + "/page.js", "a").write("//x")
     run("a changed file is put right", "every file checked", 0, args="--files")
     dead = "http://127.0.0.1:9"

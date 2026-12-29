@@ -8,5 +8,5 @@ RUN if [ "$BROWSER" = brave ]; then \
       curl -fsSLo /usr/share/keyrings/brave-browser-archive-keyring.gpg https://brave-browser-apt-release.s3.brave.com/brave-browser-archive-keyring.gpg \
       && echo "deb [signed-by=/usr/share/keyrings/brave-browser-archive-keyring.gpg] https://brave-browser-apt-release.s3.brave.com/ stable main" > /etc/apt/sources.list.d/brave.list \
       && apt-get update -q && apt-get install -y -q --no-install-recommends brave-browser >/dev/null; \
-    else apt-get install -y -q --no-install-recommends chromium >/dev/null; fi
+    else apt-get install -y -q chromium chromium-sandbox >/dev/null; fi
 RUN useradd -m -s /bin/bash ann && mkdir -m 777 /shots
