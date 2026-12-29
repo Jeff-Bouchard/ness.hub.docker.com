@@ -36,7 +36,7 @@ bash -c '. "$1/parts.sh"; T="$1/u"; mkdir "$T"; L=en NAME=Brave EXT=x SHOWN=y; s
 sleep 4; if [ -s "$W/pid" ] && ! kill -0 "$(cat "$W/pid")" 2>/dev/null; then echo "ok   the terminal is closed: the server ends too"; else echo "BAD  the server lives on"; kill "$(cat "$W/pid")"; exit 1; fi
 # The program that holds the page's line is found by its number, and one that has ended is not taken for running.
 ( T="$W/v"; mkdir "$T"; serve; port="$(cat "$T/port")"; exec 9<>"/dev/tcp/127.0.0.1/$port"; printf 'GET /here HTTP/1.1\r\nHost: 127.0.0.1:%s\r\n\r\n' "$port" >&9; sleep 1
-  me="$BASHPID"; ! windows || me="$(cat "/proc/$BASHPID/winpid")"
+  me="$BASHPID"; ! windows || me="$(cat "/proc/$me/winpid")"
   o="$(owner)"; r=0; { [ "$o" = "$me" ] && alive "$o"; } || { echo "BAD  the holder: '$o', not $me"; r=1; }
   if windows; then sleep 60 & n=$!; w="$(cat "/proc/$n/winpid")"; alive "$w" || { echo "BAD  a running program is not found"; r=1; }; kill $n; wait $n 2>/dev/null
   else perl -e 'my $k = fork; if (!$k) { exit 0 } open(my $h, ">", $ARGV[0]); print $h $k; close $h; sleep 3' "$T/dead" & sleep 1; w="$(cat "$T/dead")"; fi
