@@ -283,6 +283,8 @@ tunnel of your own or behind your HTTPS edge; never 0.0.0.0.
 strips Windows line endings, and frees each port: a leftover of an older deploy or of the native stack is
 stopped, a systemd service is stopped (`systemctl stop`), another project's container is stopped
 (`docker stop`). With containers, the hub's own services that were put directly on the machine no longer start with it.
+On Linux, `ness-containers.service` brings the containers back after a restart in the right order. Docker Desktop (Windows, Mac) has no
+such helper: if something is off after a restart there, run it again.
 Anything else keeps its port and the hub moves to the next free 466xx port (written to
 `.env`), never killing what it does not know. Containers of older deploys or stuck ones (exited,
 unhealthy, restarting) are removed and recreated, volumes kept; whatever is still unhealthy after five

@@ -15,6 +15,14 @@ if [ -n "${1:-}" ]; then
   ck "after the restart the same parts run again" "$was" "$(parts)"
   ck "and the console answers" 200 "$(console)"
   ck "nothing of it starts directly on the computer as well" "" "$(for u in ness-node lbrtynet skywire ness-start; do [ "$(docker exec "$C" systemctl is-enabled "$u" 2>/dev/null)" != enabled ] || echo "$u"; done)"
+  # what holds the network restarts alone, as after a crash: the others have to move to the new one
+  docker exec "$C" docker restart lbrtynet >/dev/null
+  apart() { docker exec "$C" sh -c 'n() { readlink "/proc/$(docker inspect -f "{{.State.Pid}}" "$1")/ns/net"; }; l=$(n lbrtynet)
+    for c in $(docker ps -q); do case "$(docker inspect -f "{{.HostConfig.NetworkMode}}" $c)" in container:*) [ "$(n $c)" = "$l" ] || docker inspect -f "{{.Name}}" $c ;; esac; done'; }
+  echo "in the old network: $(apart | tr '\n' ' ')"
+  for i in $(seq 90); do sleep 5; [ -z "$(apart)" ] && [ "$(parts)" = "$was" ] && [ "$(console)" = 200 ] && break; done; echo "after $((i * 5)) s"
+  ck "LBRTYnet restarts alone: all are in its new network, and the console answers" "none, 200, $was" "$(a="$(apart)"; echo "${a:-none}, $(console), $(parts)")"
+  docker exec "$C" journalctl -u ness-containers --no-pager -o cat | tail -12
   [ "$bad" = 0 ] || { docker exec "$C" docker ps -a; docker exec "$C" journalctl -u docker --no-pager -o cat | grep -i 'fail\|error' | tail -15 | cut -c1-300; }
   rm -rf "${T:?}"; exit $bad
 fi
@@ -48,10 +56,40 @@ machine() {   # <with|without> the repair
   sleep 12; docker exec "$C" docker ps --format '{{.Names}}' > "$T/$1.after"
   docker exec "$C" systemctl is-enabled ness-node lbrtynet skywire others 2>&1 | tr '\n' ' ' > "$T/$1.enabled"; docker rm -f -v "$C" >/dev/null
 }
-machine with & machine without & wait
+# Docker starts all at once and does not try again: here something holds a port of NESS for the first 30 seconds after the restart,
+# so what holds the network fails, and with it all that shares it. Then what holds the network restarts alone, as after a crash.
+order() {   # <kept|loose>: with NESS's keeper (lib/keep.sh), and without
+  local C="either-$1" i; docker rm -f -v "$C" >/dev/null 2>&1
+  docker run -d --name "$C" --privileged --cgroupns=host -v /sys/fs/cgroup:/sys/fs/cgroup:rw --tmpfs /run -v /var/lib/docker -v "$HUB:/hub:ro" -v "$T:/t:ro" either >/dev/null
+  up() { for i in $(seq 40); do docker exec "$C" docker info >/dev/null 2>&1 && break; sleep 1; done; }; up
+  ps() { docker exec "$C" docker ps --format '{{.Names}}' | sort | tr '\n' ' '; }
+  net() { docker exec "$C" sh -c 'for n in part1 part2; do docker exec $n /busybox ip addr | grep -c "inet 172"; done' | tr '\n' ' '; }
+  docker exec -u ann "$C" bash /t/parts || return 1
+  [ "$1" = loose ] || docker exec -u ann -e HOME=/home/ann -w /hub "$C" bash -c 'HUB=/hub MODE=--docker COMPOSE_PROJECT_NAME=nesstest; . lib/ports.sh; . lib/repair.sh; . lib/doctor.sh; _dfix_keep && _d_keep_ok' || return 1
+  docker kill "$C" >/dev/null; docker start "$C" >/dev/null; up; ps > "$T/$1.at"; for i in $(seq 14); do sleep 5; [ "$(ps)" = "ness part1 part2 " ] && break; done; ps > "$T/$1.back"
+  docker exec "$C" docker start ness part1 part2 >/dev/null 2>&1; net > "$T/$1.net"
+  docker exec "$C" docker restart -t1 ness >/dev/null; for i in $(seq 12); do sleep 5; [ "$(net)" = "1 1 " ] && break; done; net > "$T/$1.crash"
+  local since='docker inspect -f "{{.State.StartedAt}}" ness part1 part2'; was="$(docker exec "$C" sh -c "$since")"; sleep 25; [ "$was" = "$(docker exec "$C" sh -c "$since")" ] && echo quiet > "$T/$1.quiet"
+  docker exec "$C" journalctl -u ness-containers --no-pager -o cat > "$T/$1.said" 2>&1; docker rm -f -v "$C" >/dev/null
+}
+cat > "$T/parts" <<'S'
+set -e
+mkdir /tmp/i; cp /bin/busybox /tmp/i/; tar -C /tmp/i -c . | docker import - small >/dev/null
+r() { n="$1" l="$2"; shift 2; docker run -d --name "$n" --restart unless-stopped --label "com.docker.compose.project=$l" "$@" small /busybox sleep 99999 >/dev/null; }
+r ness nesstest -p 127.0.0.1:46680:1; for n in part1 part2 stopped; do r $n nesstest --network container:ness; done; docker stop -t1 stopped >/dev/null
+r stranger else -p 127.0.0.1:46681:1
+printf '[Unit]\nDefaultDependencies=no\nBefore=docker.service\n[Service]\nExecStart=/usr/bin/python3 -c "import socket,time; a=[socket.create_server((chr(49)+chr(50)+chr(55)+\\".0.0.1\\",p)) for p in (46680,46681)]; time.sleep(30)"\n[Install]\nWantedBy=sysinit.target\n' | sudo tee /etc/systemd/system/holds.service >/dev/null
+sudo systemctl enable holds 2>/dev/null
+S
+machine with & machine without & order kept & order loose & wait
 ck "with the repair: NESS in Docker runs" ness "$(cat "$T/with.first")"
 ck "and again after the restart of the computer" ness "$(cat "$T/with.after")"
 ck "NESS's own services are off, another program's is left alone" "disabled disabled disabled enabled " "$(cat "$T/with.enabled")"
 ck "without it, it runs only until the restart (so the test means something)" "first: ness, then: " "first: $(cat "$T/without.first"), then: $(cat "$T/without.after")"
-[ "$bad" = 0 ] || for w in with without; do echo "--- $w"; cat "$T/$w.said"; done
+ck "a port is taken at the start, so all of it fails" "" "$(cat "$T/kept.at")"
+ck "the keeper brings it back; what the person stopped and other people's things it leaves alone" "ness part1 part2 " "$(cat "$T/kept.back")"
+ck "only what holds the network restarts: the others get the new one" "1 1 , then 1 1 " "$(cat "$T/kept.net"), then $(cat "$T/kept.crash")"
+ck "and then it keeps quiet" quiet "$(cat "$T/kept.quiet" 2>/dev/null)"
+ck "without it nothing comes back, and the others stay without a network (so the test means something)" "'', then 0 0 " "'$(cat "$T/loose.back")', then $(cat "$T/loose.crash")"
+[ "$bad" = 0 ] || for w in with without kept; do echo "--- $w"; cat "$T/$w.said"; done
 rm -rf "${T:?}"; exit $bad

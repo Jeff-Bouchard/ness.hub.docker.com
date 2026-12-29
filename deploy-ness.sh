@@ -139,7 +139,9 @@ in_docker() {
 }
 ness_containers() { $RT ps "$1" --filter "label=com.docker.compose.project=$(ness_project "$HUB")" 2>/dev/null; }
 ness_containers_off() {      # directly on this machine from now on: what runs in containers stops, all of it. Their data stays
-  local c; engine >/dev/null 2>&1 || return 0
+  local c
+  ! systemctl is-enabled -q ness-containers 2>/dev/null || ness_sudo systemctl disable --now ness-containers >/dev/null 2>&1
+  engine >/dev/null 2>&1 || return 0
   c="$(ness_containers -q)"; [ -n "$c" ] || return 0
   say "NESS runs in containers here: they stop, for it goes directly on this machine now (their data stays)"
   $RT stop $c >/dev/null || die "the containers do not stop; both at once would want the same ports"

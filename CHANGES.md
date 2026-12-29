@@ -11,6 +11,9 @@
 
 - With Docker, the NESS node, LBRTYnet, Skywire and Yggdrasil run in their containers only. If they were put directly on the computer
   before, they no longer start with it: both would want the same ports, and Docker does not try a second time (`hand/tests/either.sh`).
+- On Linux, `ness-containers.service` (`lib/keep.sh`) brings NESS's containers back after a restart, LBRTYnet first, because the others
+  share its network. When LBRTYnet alone starts again, it moves the others to the new network. It touches no other container, and what
+  somebody stopped stays stopped.
 - A computer of one's own without a screen gets NESS directly, also when Docker is there: only so can it earn. The tunnel, the names
   and the login need Docker, so a rented machine, which cannot earn, gets it there. Whoever has NESS already keeps it the way it is;
   `--docker` and `--native` choose. With `--native`, NESS's containers stop first; their data stays, and wallets in them do not move along.

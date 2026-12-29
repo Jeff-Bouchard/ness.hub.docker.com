@@ -252,7 +252,9 @@ dans votre propre tunnel ou derrière votre frontal HTTPS ; jamais 0.0.0.0.
 **Chaque lancement est une réparation** : relancez-le dès que quelque chose cloche. Il rend chaque script
 exécutable, retire les fins de ligne Windows et libère chaque port : un reste d'ancien déploiement ou de la
 pile native est arrêté, un service systemd est arrêté (`systemctl stop`), le conteneur d'un autre projet est
-arrêté (`docker stop`) ; tout le reste garde son port et le hub passe au prochain port 466xx libre (écrit
+arrêté (`docker stop`). Avec des conteneurs, les services du hub installés directement sur la machine ne démarrent plus avec elle.
+Sous Linux, `ness-containers.service` relance les conteneurs dans le bon ordre après un redémarrage. Docker Desktop (Windows, Mac) n'a
+pas cette aide : si quelque chose manque après un redémarrage, relancez-le. Tout le reste garde son port et le hub passe au prochain port 466xx libre (écrit
 dans `.env`), sans jamais tuer ce qu'il ne connaît pas. Les conteneurs d'anciens déploiements ou bloqués
 (arrêtés, en mauvaise santé, qui redémarrent) sont supprimés et recréés, volumes conservés. Deux lancements
 en même temps : le second attend.

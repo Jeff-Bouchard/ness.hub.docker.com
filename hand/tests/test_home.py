@@ -284,6 +284,13 @@ if PART == "rules":
     real = 'cd "%s"; . "%s/lib/doctor.sh"; engine() { E="docker compose" RT=docker; }; eval "$(sed -n "/^IN_DOCKER=/,/^ness_containers/p" deploy-ness.sh)"; doctor_scan >/dev/null 2>&1; printf "%%s\\n" "${DOC_DESC[@]}"' % (b.hub, HUB)
     floor = lambda t: [w for w in ("Yggdrasil", "Skywire", "NESS node", "LBRTYnet") if w.lower() in t.lower()]
     ck("with a screen and Docker: the containers bring everything, nothing of it is put directly on the computer", floor(sh(real, DISPLAY=":0", SSH_CONNECTION="").stdout) == [], sh(real, DISPLAY=":0", SSH_CONNECTION="").stdout)
+    if os.path.isdir("/run/systemd/system"):
+        after = lambda t: "start NESS again after a restart, the network first" in t
+        ck("in Docker its own keeper is offered, in plain words; directly on the computer it is not", after(sh(real, DISPLAY=":0", SSH_CONNECTION="").stdout) and not after(sh(real).stdout), sh(real, DISPLAY=":0", SSH_CONNECTION="").stdout)
+    ck("the keeper has a sentence of its own", "after a power cut" in sh('hand_plain "start NESS again after a restart, the network first (x: root'"'"'s own copy)"').stdout, sh('hand_plain "start NESS again after a restart, the network first"').stdout)
+    u = sh("_d_keep_unit").stdout; (b.t / "ness-containers.service").write_text(u)
+    v = subprocess.run(["systemd-analyze", "verify", str(b.t / "ness-containers.service")], capture_output=True, text=True) if shutil.which("systemd-analyze") else None
+    ck("it runs root's own copy, for this project alone, and has next to no rights", re.search(r"^ExecStart=/bin/sh %s/local/lib/ness/keep\.sh [a-z0-9][a-z0-9_-]*$" % re.escape(str(b.t)), u, re.M) and "CapabilityBoundingSet=CAP_SYS_PTRACE\n" in u and str(b.hub) not in u and (v is None or "ness-containers.service:" not in v.stderr), u + (v.stderr if v else ""))
     ck("without a screen, or without Docker: directly", len(floor(sh(real).stdout)) >= 3 and len(floor(sh(real.replace("engine() {", "engine() { return 1;"), DISPLAY=":0", SSH_CONNECTION="").stdout)) >= 3, sh(real).stdout)
     print("  in Docker or directly")
     sc = b.t / "bin/systemctl"; was = sc.read_text(); (b.t / "enabled").write_text("")
