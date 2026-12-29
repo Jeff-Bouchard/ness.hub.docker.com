@@ -1,5 +1,12 @@
 # Container and Configuration Changes
 
+## 2026-12-29 — was the node on?
+
+- `uptime/`: holders of a licence ask each other over Skywire and say yes or no, every three hours. Anybody with a licence adds up
+  the same result. No wallet, no payment, no internet addresses, and off unless a signed list was put there (`./ness licence`).
+- New licences only with the signed yes of more than half of the licences, and only so many a year.
+- Skywire gets a door to `.dmsg` addresses on such a computer. It leads nowhere else.
+
 ## 2026-12-28 — without a screen
 
 - The same line over SSH, on a server or a Raspberry Pi: plain words in the terminal, and it says when you may close the window.

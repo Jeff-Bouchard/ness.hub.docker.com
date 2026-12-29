@@ -245,6 +245,8 @@ free and names whoever holds one; `./resolve_port_conflicts.sh` prints the same 
 | `NESS_LINK_PORT` | 46671/udp | public | NESS link to other hubs (works without an open port, over a relay) |
 | `SUITE_MESH_PORT` | 46603 | 127.0.0.1, Skynet | the console over Skywire (owner/guest by Skywire key) |
 | `NESS_WALLET_MESH_PORT` | 46604 | 127.0.0.1, Skynet | the NESS node for Skywire tab wallets (read + inject, `NESS_WALLET_MESH`) |
+| `NESS_UPTIME_PORT` | 46608 | 127.0.0.1, Skywire, only with a licence | the up-time count ([uptime/](uptime/README.md)); answers the other licences |
+| `SKYWIRE_DOOR_PORT` | 46609 | 127.0.0.1, only with a licence | Skywire's door to `.dmsg` addresses, and to nothing else |
 | `SSH_GATEWAY_PORT` | 46622 | public | EmerSSH gateway (pubkey only) |
 | `DNS_PORT` | 46653 | 127.0.0.1 | DNS resolver for Emercoin's names (UDP + TCP) |
 | `SKYWIRE_PORT` | 46680 | 127.0.0.1 | Skywire visor UI |

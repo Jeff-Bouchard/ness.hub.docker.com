@@ -214,6 +214,8 @@ chaque port est libre et nomme qui l'occupe ; `./resolve_port_conflicts.sh` donn
 | `NESS_LINK_PORT` | 46671/udp | public | lien NESS vers d'autres hubs (marche aussi sans port ouvert, par un relais) |
 | `SUITE_MESH_PORT` | 46603 | 127.0.0.1, Skynet | la console par Skywire (propriétaire/invité par clé Skywire) |
 | `NESS_WALLET_MESH_PORT` | 46604 | 127.0.0.1, Skynet | le nœud NESS pour les portefeuilles Skywire dans l'onglet (lecture + injection, `NESS_WALLET_MESH`) |
+| `NESS_UPTIME_PORT` | 46608 | 127.0.0.1, Skywire, seulement avec une licence | le compte de présence ([uptime/](uptime/README.md)) ; répond aux autres licences |
+| `SKYWIRE_DOOR_PORT` | 46609 | 127.0.0.1, seulement avec une licence | la porte de Skywire vers les adresses `.dmsg`, et vers rien d'autre |
 | `SSH_GATEWAY_PORT` | 46622 | public | Passerelle EmerSSH (clé publique seulement) |
 | `DNS_PORT` | 46653 | 127.0.0.1 | Résolveur DNS NVS (UDP + TCP) |
 | `SKYWIRE_PORT` | 46680 | 127.0.0.1 | Interface du visor Skywire |

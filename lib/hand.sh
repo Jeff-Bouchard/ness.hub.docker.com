@@ -60,7 +60,7 @@ hand_plain() {   # what the machine check wants to do, in plain words; what has 
   local k=""
   case "$1" in
     "install packages"*|*venv*) k=small ;;      emercoin.conf*) k=emercoin ;;
-    "install Python"*) k=python ;;
+    "install Python"*) k=python ;;              "start the up-time count"*) k=uptime ;;
     *"on Skynet"*) k=phone ;;                   *wallets:*) k=wallets ;;
     *[Dd]ocker*) k=docker ;;                    *Yggdrasil*) k=yggdrasil ;;
     *Skywire*) k=skywire ;;                     "take the NESS link off"*) k=unlink ;;

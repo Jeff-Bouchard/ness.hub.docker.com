@@ -126,6 +126,10 @@ doctor_scan() {
         elif _d_skynet_published "$NESS_WALLET_MESH_PORT"; then _d_ok "NESS node for Skywire tab wallets on the mesh (port $NESS_WALLET_MESH_PORT, $(_d_wallet_mode))"
         else _d_bad "NESS node not offered to Skywire tab wallets yet"
           _d_add "offer this NESS node to Skywire tab wallets: <this visor's key>:$NESS_WALLET_MESH_PORT, read + inject only, $(_d_wallet_mode) keys" _dfix_wallet_publish; fi
+        if ! _d_uptime_wanted; then :
+        elif _d_uptime_ok; then _d_ok "up-time count: this licence answers and asks"
+        else _d_bad "up-time count: the service of this licence does not run as it should"
+          _d_add "start the up-time count for this licence: it answers and asks over Skywire, and cannot spend" _dfix_uptime; fi
       else _d_bad "Skywire installed, not running"; _d_add "start Skywire now and at boot (systemctl enable --now skywire)" _dfix_skywire_start; fi
     elif _d_has_apt; then _d_bad "Skywire not installed"; _d_add "install Skywire from Skycoin's apt repository (skyrepo.deb, then skywire-bin), on 466xx ports, and start it" "_dfix_skywire && _dfix_skywire_ports && _dfix_skywire_start"; fi
     # the NESS node (Privateness): this box's chain, and the node Skywire tab wallets use over the mesh
@@ -372,6 +376,41 @@ _dfix_wallet_publish() {
   _d_sky skynet port add "$NESS_WALLET_MESH_PORT" --label "NESS-node" --desc "Privateness (NESS) node for Skywire wallets: read + inject" \
     --inject-pk --landing=false || return 1
   _d_skynet_published "$NESS_WALLET_MESH_PORT" && _d_ok "NESS node offered to tab wallets: <this visor's key>:$NESS_WALLET_MESH_PORT"
+}
+# A licence for the up-time count (uptime/node.py): only where its owner put a signed list (./ness licence <file>).
+# The service answers and asks, through Skywire alone: systemd lets it reach this machine and nothing else, and write its own folder only.
+_D_UP=/etc/systemd/system/ness-uptime.service
+_D_UP_MESH=46608          # the same on every machine, for they knock there; here it leads to NESS_UPTIME_PORT
+_d_uptime_dir() { echo "${NESS_HOME:-$HOME/.ness}/uptime"; }
+_d_uptime_unit() {
+  local d py="$HUB/ness-suite/.venv/bin/python"; d="$(_d_uptime_dir)"
+  printf '%s\n' '# written by the NESS hub (./ness licence)' '[Unit]' 'Description=NESS up-time count: answers and asks, cannot spend' 'After=network.target' '[Service]' \
+    "User=$(id -un)" "Environment=\"NESS_UPTIME_HOME=$d\" NESS_UPTIME_PORT=$NESS_UPTIME_PORT NESS_UPTIME_DOOR=$SKYWIRE_DOOR_PORT NESS_UPTIME_CHAIN=http://127.0.0.1:$CHAIN_GATE_PORT/" \
+    "ExecStart=\"$py\" -I -B \"$HUB/uptime/node.py\" run" 'Restart=always' 'RestartSec=30' 'UMask=0077' 'NoNewPrivileges=yes' 'CapabilityBoundingSet=' 'ProtectSystem=strict' 'ProtectHome=read-only' "ReadWritePaths=\"$d\"" \
+    'PrivateTmp=yes' 'PrivateDevices=yes' 'ProtectKernelTunables=yes' 'ProtectControlGroups=yes' 'RestrictAddressFamilies=AF_INET' 'IPAddressDeny=any' 'IPAddressAllow=localhost' 'MemoryMax=256M' '[Install]' 'WantedBy=multi-user.target'
+}
+_d_uptime_wanted() { [ -s "$(_d_uptime_dir)/list.json" ] && [ "$MODE" != --docker ] && [ -n "$(ness_skywire_bin)" ] && [ -d /run/systemd/system ]; }
+_d_uptime_ok() {
+  _d_uptime_unit | cmp -s - "$_D_UP" && systemctl -q is-active ness-uptime && (: < "/dev/tcp/127.0.0.1/$SKYWIRE_DOOR_PORT") 2>/dev/null && _d_skynet_published "$_D_UP_MESH"
+}
+_dfix_uptime() {
+  local i
+  if [ "$(ness_sudo cat /opt/skywire/ness-uptime 2>/dev/null)" != "$SKYWIRE_DOOR_PORT" ] || ! _d_sky_private_ok; then
+    _d_sky_private_ok || _dfix_sky_private || return 1
+    printf '%s\n' "$SKYWIRE_DOOR_PORT" | ness_sudo sh -c 'umask 077; cat > /opt/skywire/ness-uptime' && ness_sudo systemctl restart skywire || return 1
+  fi
+  for i in $(seq 40); do      # Skywire takes a moment; it keeps the port itself from then on
+    _d_sky skynet port add "$_D_UP_MESH" --local-port "$NESS_UPTIME_PORT" --label "NESS-uptime" --desc "NESS up-time count, for licences only" --inject-pk --landing=false --skynet=false >/dev/null 2>&1
+    _d_skynet_published "$_D_UP_MESH" && break; [ "$i" != 40 ] || { _d_bad "Skywire does not answer"; return 1; }; sleep 3
+  done
+  _d_uptime_unit | ness_sudo tee "$_D_UP" >/dev/null && ness_sudo systemctl daemon-reload && ness_sudo systemctl enable ness-uptime >/dev/null 2>&1 && ness_sudo systemctl restart ness-uptime || return 1
+  sleep 3; _d_uptime_ok && _d_ok "up-time count: this licence answers and asks"
+}
+ness_uptime_off() {      # the key and the list stay where they are, the list under another name
+  ness_sudo systemctl disable --now ness-uptime >/dev/null 2>&1; ness_sudo rm -f "$_D_UP"; ness_sudo systemctl daemon-reload
+  _d_sky skynet port rm "$_D_UP_MESH" >/dev/null 2>&1
+  if ness_sudo test -e /opt/skywire/ness-uptime; then ness_sudo rm -f /opt/skywire/ness-uptime; ness_sudo systemctl restart skywire; fi
+  [ ! -e "$(_d_uptime_dir)/list.json" ] || mv "$(_d_uptime_dir)/list.json" "$(_d_uptime_dir)/list.off"
 }
 _dfix_nessnode() {
   # the script brings its own pinned Go

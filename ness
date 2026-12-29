@@ -21,5 +21,19 @@ case "${1:-}" in
       ness_earn_apply >/dev/null 2>&1 && exit 0
       [ "$new" != no ] || exit 3                   # the no stays
       ness_env_set "$HUB" NESS_EARN "${old:-no}"; ness_earn_apply >/dev/null 2>&1; exit 1 ;;
-  *) echo "usage: ness"; exit 2 ;;
+  licence) # ness licence: this computer's line for the list; ness licence <file>: the signed list; ness licence stop
+      w() { "$NESS_PY" -I hand/home.py "$HUB" say "$@"; }
+      py="$HUB/ness-suite/.venv/bin/python"; export NESS_UPTIME_HOME="${NESS_HOME:-$HOME/.ness}/uptime"
+      if [ "${2:-}" = stop ]; then hand_sudo || exit 1; ness_uptime_off; w licence.off; exit 0; fi
+      [ -n "$(ness_skywire_bin)" ] && [ -x "$py" ] && (: < "/dev/tcp/127.0.0.1/$CHAIN_GATE_PORT") 2>/dev/null || { w licence.none; exit 1; }
+      sky="$(_d_sky visor pk 2>/dev/null | grep -oE '\b0[23][0-9a-f]{64}\b' | head -1)"; [ -n "$sky" ] || { w today.off; exit 1; }
+      if [ -z "${2:-}" ]; then
+        w licence.danger; [ -s "$NESS_UPTIME_HOME/key" ] || { printf '\n  %s ' "$(w licence.q)"; read -r a </dev/tty || exit 1; case "$a" in y|Y|yes|o|O|oui) ;; *) exit 1 ;; esac; }
+        key="$("$py" -I -B uptime/node.py key)" || exit 1
+        w licence.send; printf '\n%s %s\n\n' "$key" "$sky"; w licence.keep "$NESS_UPTIME_HOME/key"; exit 0
+      fi
+      why="$("$py" -I -B uptime/node.py take "$2" "$sky" 2>&1)" || { w licence.bad "${why#\[uptime\] }"; exit 1; }
+      hand_sudo || exit 1
+      _dfix_uptime && w licence.on "$why" || { w apply.no; exit 1; } ;;
+  *) echo "usage: ness, or ness licence [file | stop]"; exit 2 ;;
 esac

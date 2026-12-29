@@ -20,6 +20,7 @@ fix.kernel=One start-up setting, so that chance does not depend on whoever made 
 fix.swap=More room for memory on the disk
 fix.command=The word ness, which opens your NESS here
 fix.boot=NESS starts again by itself after a power cut
+fix.uptime=The up-time count for your NESS licence. It answers the other licences and cannot spend anything
 fix.ports=No other program can get in the way when NESS starts
 ask.no=All right. Nothing was changed.
 page=A page with a piano opens in your browser. Watch it light up.

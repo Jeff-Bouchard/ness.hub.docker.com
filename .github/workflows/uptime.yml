@@ -1,24 +1,39 @@
 name: Was the node on
 
-# uptime/: two machines ask each other over Skywire's real network. No secrets, no wallet, nothing that can pay.
+# uptime/: the rules with 26 pretend nodes, and five real machines over Skywire's real network.
+# No secrets, no wallet, nothing that can pay; licences, limits and addresses are made up.
 on:
   push:
     branches: ['claude/gallant-mayer-ffklms']
-    paths: ['uptime/**', '.github/workflows/uptime.yml']
+    paths: ['uptime/**', 'ness', 'hand/home.*', 'skywire/**', 'lib/doctor.sh', '.github/workflows/uptime.yml']
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  two:
+  rules:
+    runs-on: ubuntu-24.04
+    container: python:3.13-slim-trixie
+    name: 26 pretend nodes, and the second look
+    timeout-minutes: 15
+    outputs:
+      start: ${{ steps.when.outputs.start }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: when
+        run: echo "start=$(( ($(date +%s) + 660 + 809) / 810 * 810 ))" >> "$GITHUB_OUTPUT"
+      - run: python -m pip install -q "$(grep ^cryptography ness-suite/requirements.txt)" && python uptime/tests/test_uptime.py && python uptime/tests/test_check.py
+
+  five:
+    needs: rules
     strategy:
       fail-fast: false
       matrix:
-        side: [a, b]
+        me: [a, b, c, d, e]
     runs-on: ubuntu-24.04
-    name: two machines, ${{ matrix.side }}
-    timeout-minutes: 40
+    name: five machines, ${{ matrix.me }}
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
-      - run: bash uptime/tests/two.sh ${{ matrix.side }} "${{ github.run_id }}-${{ github.run_attempt }}"
+      - run: bash uptime/tests/five.sh ${{ matrix.me }} "${{ github.run_id }}-${{ github.run_attempt }}" "${{ needs.rules.outputs.start }}"

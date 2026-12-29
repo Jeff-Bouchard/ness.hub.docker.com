@@ -8,7 +8,7 @@ HUB = pathlib.Path(__file__).resolve().parents[2]
 PART = os.environ.get("PART", "")
 if not PART:
     runs = [subprocess.Popen([sys.executable, *sys.argv], env={**os.environ, "PART": x}, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-            for x in ("keys", "ask", "install", "closed", "rented", "screen", "rules")]
+            for x in ("keys", "ask", "install", "closed", "rented", "screen", "licence", "rules")]
     outs = [x.communicate()[0] for x in runs]
     print("\n".join(outs)); sys.exit(any(x.returncode for x in runs))
 bad = 0
@@ -62,6 +62,7 @@ class Box:
         if skywire:
             (b / "skywire").write_text(say % "skywire" + """case "$*" in
   *"visor pk"*) echo %s ;;
+  *"skynet port ls"*) grep -o "skynet port [ar][dm][dm]* [0-9]*" "$HOME/said" | tail -1 | grep add ;;
   *"tp ls"*) echo '[{"type":"sudph"},{"type":"stcpr"},{"type":"dmsg"}]' ;;
   *"ut tpd"*) echo "[2026] INFO something"; printf '[{"pk":"%s","on":true,"version":"v1","daily":{"%%s":"%%s"}}]' "$(date -u +%%F)" "$(cat %s/up)" ;;
   *"reward lookup"*) echo '[{"pk":"%s","days":7,"history":[{"date":"a","amount":1.25,"share":1,"sent":true},{"date":"b","amount":2,"share":1,"sent":true},{"date":"c","amount":9,"share":1,"sent":false}]}]' ;;
@@ -212,6 +213,43 @@ if PART == "screen":
     b.start("bash", str(b.hub / "ness")); b.type("e", "close this screen"); b.type("n\n", "Type n to stop"); b.until("> ", 5); os.write(b.fd, b"wrong\n")
     ck("without the password nothing changes, and it says so", b.until("Nothing was changed") and b.env("NESS_EARN") == X3 and (b.t / "sky/ness-earn").read_text().strip() == X3, b.out)
     os.kill(b.pid, signal.SIGKILL); b.clean()
+
+if PART == "licence":
+    print("a licence for the up-time count")
+    import socketserver, threading
+    ports = {}
+    for k in ("CHAIN_GATE_PORT", "SKYWIRE_DOOR_PORT"):               # somebody is there; what they say is tested in uptime/tests
+        s = socketserver.ThreadingTCPServer(("127.0.0.1", 0), socketserver.BaseRequestHandler); threading.Thread(target=s.serve_forever, daemon=True).start(); ports[k] = s.server_address[1]
+    s = socketserver.TCPServer(("127.0.0.1", 0), socketserver.BaseRequestHandler); ports["NESS_UPTIME_PORT"] = s.server_address[1]; s.server_close()
+    b = Box("licence", env="".join("%s=%s\n" % x for x in ports.items())); ness, UP = str(b.hub / "ness"), b.t / ".ness/uptime"
+    v = b.hub / "ness-suite/.venv/bin"; shutil.rmtree(v.parent, ignore_errors=True); v.mkdir(parents=True); unit = b.t / "etc/ness-uptime.service"; mark = b.t / "sky/ness-uptime"
+    b.start("bash", ness, "licence"); ck("without NESS on this computer itself: it says why not", b.end() == 1 and "outside Docker" in flat(b.out) and not UP.exists(), b.out)
+    (v / "python").write_text('#!/bin/sh\nexec "%s" "$@"\n' % sys.executable); (v / "python").chmod(0o755)
+    b.start("bash", ness, "licence"); ck("first the danger, then the question", b.until(r"Is someone looking for you\? Then do not run a paid node.*Type y for yes"), b.out)
+    b.type("\n"); ck("Enter is a no, and nothing was made", b.end() == 1 and not (UP / "key").exists())
+    b.start("bash", ness, "licence"); b.type("y\n", "Type y for yes"); rc = b.end(); line = re.search(r"^([0-9a-f]{64}) (0[23][0-9a-f]{64})$", plain(b.out), re.M)
+    ck("yes: one line to send, with two public keys, and the secret one is not in it", rc == 0 and line and line[2] == PK and (UP / "key").read_text().strip() not in b.out and "cannot spend" in flat(b.out), b.out)
+    ck("the key is for this person alone", oct((UP / "key").stat().st_mode & 0o777) == "0o600")
+    b.start("bash", ness, "licence"); ck("asked again: the same line, no question", b.end() == 0 and line[0] in plain(b.out) and "Type y" not in b.out)
+    own = lambda *a: subprocess.run([sys.executable, "-I", str(HUB / "uptime/owner.py"), *a], env={"NESS_OWNER_HOME": str(b.t / "owner")}, capture_output=True, text=True)
+    (b.t / "lines").write_text("0x007 %s\n" % line[0]); day = time.strftime("%Y-%m-%d", time.gmtime(time.time() - 86400)); o = own("first", str(b.t / "lines"), day, "2"); (b.t / "list.json").write_text(o.stdout)
+    (b.t / "wrong.json").write_text(o.stdout.replace(line[1], line[1][::-1]))
+    b.start("bash", ness, "licence", str(b.t / "wrong.json")); ck("a list that was changed is not taken over", b.end() == 1 and "not taken over" in flat(b.out) and not unit.exists() and not mark.exists(), b.out)
+    b.start("bash", ness, "licence", str(b.t / "list.json")); rc = b.end(); u = unit.read_text() if unit.exists() else ""
+    ck("the right one is: it says its number", rc == 0 and "Licence 0x007 answers" in flat(b.out), b.out + b.said())
+    ck("Skywire opens the door to Skywire addresses, and leads callers here with their own key", mark.exists() and mark.read_text() == "%d\n" % ports["SKYWIRE_DOOR_PORT"] and "skynet port add 46608 --local-port %d" % ports["NESS_UPTIME_PORT"] in b.said() and "--inject-pk" in b.said())
+    ck("the service: as the person, no rights, reaches this machine alone, writes its own folder alone", all(x in u for x in ("User=", "NoNewPrivileges=yes", "CapabilityBoundingSet=\n", "IPAddressDeny=any\nIPAddressAllow=localhost\n", "ProtectSystem=strict", 'ReadWritePaths="%s"' % UP)) and "User=\n" not in u, u)
+    if shutil.which("systemd-analyze"):
+        r = subprocess.run(["systemd-analyze", "verify", str(unit)], capture_output=True, text=True); ck("systemd has nothing against it", "ness-uptime.service:" not in r.stderr, r.stderr)
+    b.start("bash", ness); ck("it does not answer: the screen says so", b.until("NESS pay this licence does not answer. Press r"), b.out); b.type("q"); b.end()
+    e = dict(x.split("=", 1) for x in __import__("shlex").split(re.search("^Environment=(.*)$", u, re.M)[1])); cmd = __import__("shlex").split(re.search("^ExecStart=(.*)$", u, re.M)[1])
+    n = subprocess.Popen(cmd, env={**b.e, **e}, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    b.start("bash", ness); ck("it runs: this week so far, in cycles", b.until(r"NESS pay 0 of (7|8|9|1\d) so far this week"), b.out + ("" if n.poll() is None else n.stdout.read())); b.type("q"); b.end()
+    b.start("bash", ness, LC_ALL="fr_CA.UTF-8"); ck("in French", b.until(r"0 sur \d+ jusqu'ici cette semaine"), b.out); b.type("q"); b.end()
+    n.terminate(); n.wait()
+    b.start("bash", ness, "licence", "stop"); ck("stop: service, door and port are gone, the key stays", b.end() == 0 and not unit.exists() and not mark.exists() and "skynet port rm 46608" in b.said() and (UP / "key").exists() and not (UP / "list.json").exists(), b.out)
+    b.start("bash", ness); ck("and the screen is as without a licence", b.until("NESS pay has not started yet")); b.type("q"); b.end()
+    b.start("bash", ness, "licence", str(b.t / "list.json")); ck("and on again", b.end() == 0 and unit.exists()); b.clean()
 
 if PART == "rules":
     print("what the scripts promise")

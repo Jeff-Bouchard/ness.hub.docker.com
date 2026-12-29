@@ -1,6 +1,7 @@
 """Your NESS in one screen, in a terminal: over SSH, on a Raspberry Pi without a monitor, anywhere (./ness starts it).
 
     home.py <hub> screen      the screen; one letter does one thing
+    home.py <hub> say <word>  one sentence of the screen, for the ./ness script
     home.py <hub> ask         only the question about earning; prints the choice: a public key, "no", or nothing
 
 It shows and asks. It holds no key that can spend, takes none, and changes nothing by itself: what the person
@@ -249,7 +250,7 @@ class Now:
                 ok = op.open("http://127.0.0.1:%d/console" % int(port), timeout=5).status == 200
             except (OSError, ValueError):
                 ok = False
-            self.put(suite=ok, step=step())
+            self.put(suite=ok, step=step(), week=week(op))
             time.sleep(5)
 
     def far(self):
@@ -263,6 +264,18 @@ class Now:
                     self.put(up=uptime(sky("ut", "tpd", "--v", "v2", "--visors", k, "--json"), k, day))
                     self.put(paid=paid(sky("reward", "lookup", k, "-n", "7", "--json", seconds=125), k))
             self.turn.wait(300); self.turn.clear()
+
+
+def week(op):
+    """This licence's cycles, from the service on this machine (uptime/node.py). None: this computer has no licence."""
+    if not (STATE.parent / "uptime" / "list.json").exists():
+        return None
+    try:
+        with op.open("http://127.0.0.1:%d/mine" % int(env_file().get("NESS_UPTIME_PORT", "46608")), timeout=20) as r:
+            d = json.loads(r.read(4096))
+        return {k: d[k] if d[k] is None else str(d[k])[:8] for k in ("no", "week", "yes", "of", "last") if k in d}
+    except (OSError, ValueError, KeyError, TypeError):
+        return {}
 
 
 def step():
@@ -308,7 +321,14 @@ def draw(t, d, virtual):
         if d.get("sky") is not False:
             p = d.get("paid")
             add("paid", w("ask") if "paid" not in d else w("paid.none") if not p else w("paid.days", "%.3f" % p), D if "paid" not in d else "")
-    add("coin", w("coin.soon"))
+    c = d.get("week")
+    if c is None: add("coin", w("coin.soon"))
+    elif not c: add("coin", w("coin.off"), R)
+    elif c.get("no") is None: add("coin", w("coin.not"), Y)
+    elif c.get("week") is None: add("coin", w("coin.soon"))
+    else:
+        add("coin", w("coin.new") if c["of"] == "0" else w("coin.week", c["yes"], c["of"]), G)
+        if c.get("last") is not None: rows.append(" " * 16 + w("coin.last", c["last"], 56))
     head = "  %s♪ %s%s" % (Y, w("on", os.uname().nodename.split(".")[0][:30]), Z)
     menu = ["   %s%s%s  %s" % (Y, k, Z, w(k)) for k in "pcerq"]
     t.put("\033[H\033[2J\n" + "\n".join([head, ""] + rows + [""] + menu) + "\n\n  ")
@@ -390,6 +410,8 @@ if __name__ == "__main__":
             print(ask_earn(T, os.environ.get("NESS_EARN_BEFORE", "")))
         except KeyboardInterrupt:
             print("")
+    elif sys.argv[2:3] == ["say"] and sys.argv[3:]:
+        print("\n".join("  " + l for l in textwrap.wrap(w(sys.argv[3], *sys.argv[4:]), 74)))
     elif sys.argv[2:] == ["screen"]:
         screen()
     else:
