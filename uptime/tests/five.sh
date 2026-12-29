@@ -55,7 +55,7 @@ RUN printf '[Service]\nExecStart=/usr/bin/python3 -I /opt/chain.py\nRestart=alwa
 CMD ["/sbin/init"]
 D
 docker network create five-net >/dev/null; mkdir "$T/hub"; cp -r "$HUB/." "$T/hub"; rm -rf "$T/hub/.git"; chmod -R a+rX "$T"
-sed -i "s/^ROUND, CYCLE = 600, 10800 .*/ROUND, CYCLE = $ROUND, $CYCLE/" "$T/hub/uptime/rules.py"; grep -q "^ROUND, CYCLE = $ROUND, $CYCLE\$" "$T/hub/uptime/rules.py" || { echo "the rules look different"; exit 1; }
+sed -i "s/^ROUND, CYCLE = 600, 10800\$/ROUND, CYCLE = $ROUND, $CYCLE/" "$T/hub/uptime/rules.py"; grep -q "^ROUND, CYCLE = $ROUND, $CYCLE\$" "$T/hub/uptime/rules.py" || { echo "the rules look different"; exit 1; }
 docker create --name five --network five-net --privileged --cgroupns=host -v /sys/fs/cgroup:/sys/fs/cgroup:rw --tmpfs /run five-deb >/dev/null
 docker cp -q "$T/chain.py" five:/opt/chain.py; docker start five >/dev/null; sleep 5; docker cp -q "$T/hub" five:/home/ann/hub; docker cp -q "$T/list.py" five:/opt/list.py; docker exec five chown -R ann:ann /home/ann/hub
 ann 'python3 -m venv ness-suite/.venv && ness-suite/.venv/bin/python -m pip install -q "$(grep ^cryptography ness-suite/requirements.txt)"' 2>&1 | tail -3
