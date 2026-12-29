@@ -23,7 +23,7 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
-      - run: bash poisoner/tests/line.sh
+      - run: bash poisoner/tests/line.sh && bash poisoner/tests/follow.sh
       - run: docker build -q -t desk --build-arg R=${{ matrix.debian }} --build-arg BROWSER=${{ matrix.browser }} poisoner/tests
       - name: The published files, for the control
         run: |

@@ -74,7 +74,7 @@ threading.Thread(target=read, daemon=True).start()
 said = lambda: re.sub(r"\x1b\[[\d;?]*[A-Za-z]", "", out[0])
 page = lambda: next(p for p in tabs() if p["type"] == "page" and re.match(r"http://127.0.0.1:\d+/(again)?$", p["url"]))
 
-until(lambda: "In which browser?" in said() or "opens now" in said(), 90)
+until(lambda: "Enter for 1" in said() or "opens now" in said(), 90)      # the whole list, not only its first line
 found = re.findall(r"^\s+\d  (\w+)\s*$", said(), re.M)
 ok(found == ["Edge", "Chrome"], "it finds the browsers of this Windows: %s" % found)
 if "In which browser?" in said():

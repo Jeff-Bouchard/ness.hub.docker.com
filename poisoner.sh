@@ -185,19 +185,19 @@ serve() {
 
 by_hand() {
   say "The page did not open by itself. Open $NAME, type this at the top and press Enter:" "La page ne s'est pas ouverte toute seule. Ouvrez $NAME, tapez ceci en haut et appuyez sur Entrée :"
-  printf '\n    http://127.0.0.1:%s/\n\n' "$(cat "$T/port")"
+  printf '\n    http://127.0.0.1:%s/%s\n\n' "$(cat "$T/port")" "$again"
 }
 follow() {   # waits for what the page saw: "on" -> closed -> opened again -> still "on"?
-  local phase=1 t s now off=0 i
+  local phase=1 t s now off=0 miss=0 again="" i
   for i in $(seq 1800); do
-    sleep 1; [ -s "$T/state" ] || { [ "$i" != 25 ] || by_hand; continue; }
+    sleep 1; [ -s "$T/state" ] || { miss=$((miss + 1)); [ $miss != 25 ] || by_hand; continue; }; miss=0
     read -r t s < "$T/state" || continue; now="$(date +%s)"
     case $phase in
       1) if [ "$s" = on ]; then
            echo; bold 32 "♪ The Data Poisoner is on: a page just now did not get to see this computer's real values." "♪ Le Data Poisoner est actif : une page vient de ne pas voir les vraies valeurs de cet ordinateur."
            say "One last test: close $NAME completely. I open it again and look once more." "Un dernier test : fermez $NAME complètement. Je le rouvre et je regarde encore une fois."; phase=2
          fi ;;
-      2) if [ $((now - t)) -ge 8 ]; then rm -f "$T/state"; open_page "http://127.0.0.1:$(cat "$T/port")/again"; phase=3; fi ;;
+      2) if [ $((now - t)) -ge 8 ]; then rm -f "$T/state"; open_page "http://127.0.0.1:$(cat "$T/port")/again"; again=again; phase=3; fi ;;
       3) if [ "$s" = on ]; then
            echo; bold 32 "♪ Still on after closing and opening. Done." "♪ Toujours actif après fermeture et réouverture. C'est fait."; notes; sleep 3; return 0
          fi
