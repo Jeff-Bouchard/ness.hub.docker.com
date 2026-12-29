@@ -178,8 +178,8 @@ def live():
     time.sleep(1.5)
     bar = "document.querySelector('extensions-manager').shadowRoot.querySelector('extensions-toolbar').shadowRoot"
 
-    def press(what, where=bar):      # with the mouse, where the button really is on the screen
-        at = ev(e, "(r=>[screenX+(outerWidth-innerWidth)/2+r.x+r.width/2,screenY+outerHeight-innerHeight+r.y+r.height/2].join())(%s.querySelector('%s').getBoundingClientRect())" % (where, what))
+    def press(what, where=bar):      # with the mouse, where the button really is on the screen (Brave has a bar on the right)
+        at = ev(e, "(r=>[screenX+Math.min((outerWidth-innerWidth)/2,4)+r.x+r.width/2,screenY+outerHeight-innerHeight+r.y+r.height/2].join())(%s.querySelector('%s').getBoundingClientRect())" % (where, what))
         x("mousemove", *[str(int(float(v))) for v in at.split(",")])
         time.sleep(.3)
         x("click", "1")
@@ -203,7 +203,7 @@ def live():
     click(int(g["WIDTH"]) - 50, int(g["HEIGHT"]) - 24)
     if older:
         ok(bool(until(lambda: ev(page(), "!document.querySelector('#arrow').hidden"), 25)), "an older version runs: the page asks for one more click: " + str(ev(page(), "document.querySelector('h1').textContent")))
-        ok(ev(page(), "document.body.dataset.is") != "on" and "is on" not in t.out and "round arrow" in t.out, "  and neither the page nor the terminal says it is on")
+        ok(ev(page(), "document.body.dataset.is") != "on" and until(lambda: "round arrow" in t.out, 10) is True and "is on" not in t.out, "  and neither the page nor the terminal says it is on")
         for f in new:
             open(folder + "/" + f, "wb").write(new[f])
         op.open("http://127.0.0.1:%d/json/activate/%s" % (PORT, page()["id"]))
@@ -211,6 +211,7 @@ def live():
         picture("3-arrow")
         op.open("http://127.0.0.1:%d/json/activate/%s" % (PORT, e["id"]))
         time.sleep(1.5)
+        picture("3-reload")
         press("#dev-reload-button", "document.querySelector('extensions-manager').shadowRoot.querySelector('extensions-item-list').shadowRoot.querySelector('extensions-item').shadowRoot")
     ok(bool(until(lambda: ev(page(), "document.body.dataset.is") == "on", 25)), "the page turns to: it works")
     ok(ev(page(), "document.title").startswith("\u266a "), "  and the name of its tab too, for who still looks at the other one: " + ev(page(), "document.title"))

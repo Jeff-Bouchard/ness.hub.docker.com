@@ -92,7 +92,7 @@ ok(bool(until(lambda: ev(page(), "document.querySelectorAll('li').length") == 4,
 waited = ev(page(), "(t => Math.round(t.responseEnd - t.requestStart))(performance.getEntriesByType('navigation')[0])")
 ok(waited is not None and waited < 1000, "  and the script answered at once: %s ms (the browser needed %s ms to show it)" % (waited, ev(page(), "Math.round(performance.getEntriesByType('navigation')[0].domContentLoadedEventEnd)")))
 ok(ev(page(), "document.body.dataset.is") != "on", "it claims nothing yet")
-folder = ev(page(), "[...document.querySelectorAll('code')].pop().textContent")
+folder = ev(page(), "[...document.querySelectorAll('#steps code')].pop().textContent")
 ok(folder == os.path.join(os.environ["USERPROFILE"], "NESS-Data-Poisoner") and os.path.exists(folder + "\\manifest.json"), "the folder to paste: %s" % folder)
 op.open(urllib.request.Request("http://127.0.0.1:%d/json/new?chrome://extensions/" % PORT, method="PUT"))
 e = until(lambda: next(p for p in tabs() if "://extensions" in p["url"]), 15)
