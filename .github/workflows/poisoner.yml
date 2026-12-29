@@ -1,7 +1,7 @@
 name: Data Poisoner
 
 # poisoner.sh with a person's clicks in real browsers: Debian 12 and 13 with Chromium and Brave, Windows with
-# Git Bash. The control uses version 0.23.0: the script must notice and say OFF.
+# Git Bash. The control runs version 0.23.0: the page must ask for the reload arrow, and say OFF when protection ends.
 on:
   push:
     branches: [master, 'claude/gallant-mayer-ffklms']

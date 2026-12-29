@@ -113,7 +113,8 @@ open_page() {
 }
 
 # The page, only for this computer (127.0.0.1). It writes what a freshly loaded page got to see to $T/state:
-# "on" when that is not this computer's real clock, "off" when it is.
+# "on" when that is not this computer's real clock, "off" when it is, "old" when a version before 0.23.2 still runs:
+# there a new frame shows the real clock. New files alone do not change that, the reload arrow does.
 serve() {
   page > "$T/page.html"
   P_DIR="$SHOWN" P_EXT="$EXT" P_NAME="$NAME" P_LANG="$L" P_OS="$(windows && echo win || echo linux)" P_REAL="$(date +%z)" P_T="$T" P_FROM=$$ PERL_BADLANG=0 \
@@ -130,8 +131,8 @@ serve() {
     sub answer { my ($c, $q) = @_;
       my ($l) = $q =~ /^([^\r\n]*)/; my ($host) = $q =~ /^Host:\s*(\S+)/im; $l = "" if ($host || "") ne "127.0.0.1:$port"; my $b;
       if ($l =~ m{^GET /(again|later)? HTTP}) { $b = $page; }
-      elsif ($l =~ m{^GET /look}) { $b = q{<!doctype html><script>const n = navigator, s = screen; fetch("/saw?o=" + new Date().getTimezoneOffset(), {cache: "no-store"}).then(r => r.text()).then(is => parent.postMessage({is, sees: [Intl.DateTimeFormat().resolvedOptions().timeZone, n.platform, s.width + " x " + s.height, n.hardwareConcurrency]}, location.origin))</script>}; }
-      elsif ($l =~ m{^GET /saw\?o=(-?\d+)}) { $b = $1 == $real ? "off" : "on"; put("state", time . " $b\n"); }
+      elsif ($l =~ m{^GET /look}) { $b = q{<!doctype html><script>const n = navigator, s = screen, zone = w => w.Intl.DateTimeFormat().resolvedOptions().timeZone, f = document.createElement("iframe"); f.src = "/in"; document.documentElement.append(f); const old = zone(window[0]) !== zone(window); f.remove(); fetch("/saw?o=" + new Date().getTimezoneOffset() + (old ? "&old" : ""), {cache: "no-store"}).then(r => r.text()).then(is => parent.postMessage({is, sees: [Intl.DateTimeFormat().resolvedOptions().timeZone, n.platform, s.width + " x " + s.height, n.hardwareConcurrency]}, location.origin))</script>}; }
+      elsif ($l =~ m{^GET /saw\?o=(-?\d+)(&old)?}) { $b = $1 == $real ? "off" : $2 ? "old" : "on"; put("state", time . " $b\n"); }
       print $c defined $b ? "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\nContent-Length: " . length($b) . "\r\nConnection: close\r\n\r\n$b"
         : "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
     }
@@ -167,7 +168,7 @@ owner() {   # which program holds the page's open line? Its number, or nothing
 }
 alive() { if windows; then ps -W | awk -v p="$1" '$4 == p { f = 1 } END { exit !f }'; else grep -q "^State:[[:space:]]*[^ZX[:space:]]" "/proc/$1/status" 2>/dev/null; fi; }
 follow() {   # waits for what the page saw: "on" -> closed -> opened again -> still "on"?  Ends with 0 well, 1 off, 2 never on, 3 on but not closed
-  local phase=1 t s here who="" shut=0 off=0 miss=0 again="" i
+  local phase=1 t s here who="" shut=0 off=0 miss=0 again="" told="" i
   for i in $(seq 1800); do
     sleep 1; here=0; [ ! -s "$T/here" ] || read -r here < "$T/here"
     # Which browser is it? Asked while the page is there: when it is closed, nobody can tell any more.
@@ -184,6 +185,10 @@ follow() {   # waits for what the page saw: "on" -> closed -> opened again -> st
     fi
     [ -s "$T/state" ] || { miss=$((miss + 1)); [ $miss != 25 ] || by_hand; continue; }; miss=0
     read -r t s < "$T/state" || continue
+    if [ "$s" = old ]; then
+      [ -n "$told" ] || { told=1; echo; say "The files are new, but $NAME still runs the older version. Open $EXT and press the round arrow on PrivateNESS." "Les fichiers sont à jour, mais $NAME utilise encore l'ancienne version. Ouvrez $EXT et cliquez sur la flèche ronde de PrivateNESS."; }
+      continue
+    fi
     if [ $phase = 1 ]; then
       [ "$s" = on ] || continue
       echo; bold 32 "♪ The Data Poisoner is on: a page just now did not get to see this computer's real values." "♪ Le Data Poisoner est actif : une page vient de ne pas voir les vraies valeurs de cet ordinateur."
@@ -251,6 +256,7 @@ button:active { transform: translateY(4px); box-shadow: 0 1px 0 #d69d00; }
 @media (max-height: 740px) and (min-width: 701px) { body { font-size: 1rem; } li small { font-size: .95rem; line-height: 1.3; } li::before { font-size: 1.6rem; } main { padding-top: .8rem; } p { margin-bottom: .5rem; } h1 { font-size: 1.8rem; } ol { margin: .5rem 0; gap: .4rem; } }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
 iframe { display: none; }
+#arrow { display: flex; flex-wrap: wrap; gap: .6rem 1rem; align-items: center; background: var(--well); border-radius: 1.1rem; padding: 1rem 1.1rem; margin: .8rem 0; }
 table { border-collapse: collapse; margin: 1.4rem 0; } th, td { text-align: left; padding: .5rem 1.6rem .5rem 0; font-weight: 400; color: var(--soft); } tr + tr > * { border-top: 2px solid var(--well); }
 td { font: 500 1.05rem/1.4 ui-monospace, Consolas, monospace; } td:nth-child(2) { text-decoration: line-through; } td:last-child { color: var(--ink); font-weight: 700; } tr:first-child th:last-child { color: var(--ink); font-weight: 600; }
 </style>
@@ -261,6 +267,7 @@ td { font: 500 1.05rem/1.4 ui-monospace, Consolas, monospace; } td:nth-child(2) 
   <p id="p"></p>
   <p><button id="voice" type="button" hidden></button></p>
   <ol id="steps"></ol>
+  <div id="arrow" hidden><code></code><span class="pic">PrivateNESS <b>↻</b></span></div>
   <p id="look"></p>
   <table id="proof" hidden></table>
   <p id="more"></p>
@@ -280,6 +287,7 @@ const W = {
   gone: ["This page has stopped looking", "The window where you pasted the line is closed, or half an hour is over. Paste the line again to go on."],
   end: ["Still on after closing", "The Data Poisoner stays on. You can close this page."],
   more: "It does not hide your internet address, and a site that tries hard can still find the real time zone. A site stops working? Click the PrivateNESS icon and pause it. Keep the folder: the browser runs it from there.",
+  old: ["One more click for the new version", "The new files are here, but " + V.name + " still runs the older ones. Press Copy, open a new tab, paste it at the top and press Enter. Then press the round arrow on PrivateNESS. This page notices by itself."],
   wait: ["One moment", "I am looking whether it is still on."],
   off: ["It is off", "Pages see this computer's real values right now. Do not count on it. Open the extensions page: is PrivateNESS there, switched on, and there only once? Remove an older copy. Then reload this page."] },
  fr: { h: "Quatre clics, et les traqueurs reçoivent n'importe quoi", p: "Les fichiers sont déjà sur cet ordinateur. Un navigateur ne laisse jamais un programme ajouter une extension tout seul : ces clics sont donc pour vous. Cette page remarque toute seule quand cela marche.",
@@ -293,6 +301,7 @@ const W = {
   gone: ["Cette page ne regarde plus", "La fenêtre où vous avez collé la ligne est fermée, ou une demi-heure est passée. Collez la ligne à nouveau pour continuer."],
   end: ["Toujours actif après fermeture", "Le Data Poisoner reste actif. Vous pouvez fermer cette page."],
   more: "Il ne cache pas votre adresse internet, et un site qui insiste peut encore trouver le vrai fuseau horaire. Un site ne marche plus ? Cliquez sur l'icône PrivateNESS et mettez en pause. Gardez le dossier : le navigateur le lance de là.",
+  old: ["Encore un clic pour la nouvelle version", "Les nouveaux fichiers sont là, mais " + V.name + " utilise encore les anciens. Appuyez sur Copier, ouvrez un nouvel onglet, collez en haut et appuyez sur Entrée. Puis cliquez sur la flèche ronde de PrivateNESS. Cette page le remarque toute seule."],
   wait: ["Un instant", "Je regarde s'il est toujours actif."],
   off: ["Il est inactif", "En ce moment, les pages voient les vraies valeurs de cet ordinateur. Ne comptez pas dessus. Ouvrez la page des extensions : PrivateNESS y est-il, activé, et une seule fois ? Retirez une ancienne copie. Puis rechargez cette page."] }
 }[V.lang === "fr" ? "fr" : "en"];
@@ -302,12 +311,13 @@ const copyable = text => { const b = el("button", W.copy); b.type = "button"; b.
 const pics = [() => copyable(V.ext), () => { const s = el("span", W.dev, "pic"); s.append(el("i")); return s; }, () => { if (V.win) return copyable(V.dir); const s = el("span", "", "pic"); s.append(el("b", W.load)); return s; },
   () => { const s = el("span", "", "pic"); s.append(V.win ? W.line : W.home, el("u", V.win ? "…\\NESS-Data-Poisoner" : "NESS-Data-Poisoner"), el("b", V.win ? W.pick : W.open)); return s; }];
 W.s.forEach(([head, how], i) => { const li = el("li"), d = el("div"), sm = el("small", how); d.append(el("strong", head), sm); if (i === 0 || (i === 2 && V.win)) d.append(el("code", i ? V.dir : V.ext)); li.append(d, pics[i]()); $("steps").append(li); });
+$("arrow").firstChild.textContent = V.ext; $("arrow").firstChild.after(copyable(V.ext));
 let is = "", misses = 0;
 function show(now) {
   if (now === is) return; is = now;
-  const t = { steps: [W.h, W.p], on: W.on, end: W.end, later: W.later, gone: W.gone, wait: W.wait, off: W.off }[now], good = ["on", "end", "later"].includes(now);
+  const t = { steps: [W.h, W.p], on: W.on, end: W.end, later: W.later, gone: W.gone, wait: W.wait, off: W.off, old: W.old }[now], good = ["on", "end", "later"].includes(now);
   document.body.dataset.is = good ? "on" : now === "off" ? "off" : ""; document.title = (good ? "♪ " : "") + (now === "steps" ? "Data Poisoner" : t[0]); $("h").textContent = t[0]; $("p").textContent = t[1];
-  $("steps").hidden = $("look").hidden = now !== "steps"; $("look").textContent = W.look; $("more").textContent = now === last ? W.more : ""; $("proof").hidden = now !== "on" || !$("proof").rows.length; if (now === "on") chime();
+  $("arrow").hidden = now !== "old"; $("steps").hidden = $("look").hidden = now !== "steps"; $("look").textContent = W.look; $("more").textContent = now === last ? W.more : ""; $("proof").hidden = now !== "on" || !$("proof").rows.length; if (now === "on") chime();
   if (talking) read();
 }
 // Three quiet notes for whoever is still on the other tab. Browsers allow them only after a click on this page.
@@ -340,6 +350,8 @@ addEventListener("message", e => {
   document.querySelector("iframe")?.remove();
   heard = Date.now(); const { is: now, sees } = e.data;
   if (now === "on") { misses = 0; if (!again) prove(sees); show(again ? last : "on"); return; }
+  if (now === "old") { misses = 0; if (is !== "on" && is !== last) show("old"); return; }
+  if (is === "old") show(again ? "wait" : "steps");
   if (!again && is === "steps") honest = true;
   if (is === "gone") show(again ? "wait" : "steps");
   if (again && ++misses >= 5) show("off");

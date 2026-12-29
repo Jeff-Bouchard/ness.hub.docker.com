@@ -4,7 +4,8 @@
 The line is pasted into a real terminal, the real page opens, the real buttons are pressed with the
 mouse (Home, the folder, Open), the browser is closed and must come back protected.
   person.py                   all of that; the script must end well
-  person.py --older           the control: version 0.23.0, whose protection ends with a restart.
+  person.py --older           the control: version 0.23.0 still runs, so the page must ask for the reload arrow. After the arrow it
+                              is on. Then the old files come back, whose protection ends with a restart: it must say OFF.
                               The script must notice it and say OFF
   person.py --mess            a wrong download, a strange folder, no screen: nothing may break
 Needs: a normal user, Xvfb around it, openbox, xdotool, python3-websocket. --shots DIR keeps pictures.
@@ -164,8 +165,12 @@ def live():
     h = ev(page(), "document.querySelector('h1').textContent")
     ok(ev(page(), "document.body.dataset.is") != "on", "it claims nothing yet: " + h)
     if older:
-        for f in ("page.js", "content.js"):
-            shutil.copy(os.environ["POISONER_REPO"] + "/" + f, folder + "/" + f)
+        new = {f: open(folder + "/" + f, "rb").read() for f in ("page.js", "content.js")}
+
+        def before():
+            for f in new:
+                shutil.copy(os.environ["POISONER_REPO"] + "/" + f, folder + "/" + f)
+        before()
     ext = ev(page(), "document.querySelector('code').textContent")
     ok(ext in ("chrome://extensions", "brave://extensions"), "the address to copy: %s" % ext)
     op.open(urllib.request.Request("http://127.0.0.1:%d/json/new?chrome://extensions/" % PORT, method="PUT"))
@@ -173,8 +178,8 @@ def live():
     time.sleep(1.5)
     bar = "document.querySelector('extensions-manager').shadowRoot.querySelector('extensions-toolbar').shadowRoot"
 
-    def press(what):      # with the mouse, where the button really is on the screen
-        at = ev(e, "(r=>[screenX+(outerWidth-innerWidth)/2+r.x+r.width/2,screenY+outerHeight-innerHeight+r.y+r.height/2].join())(%s.querySelector('%s').getBoundingClientRect())" % (bar, what))
+    def press(what, where=bar):      # with the mouse, where the button really is on the screen
+        at = ev(e, "(r=>[screenX+(outerWidth-innerWidth)/2+r.x+r.width/2,screenY+outerHeight-innerHeight+r.y+r.height/2].join())(%s.querySelector('%s').getBoundingClientRect())" % (where, what))
         x("mousemove", *[str(int(float(v))) for v in at.split(",")])
         time.sleep(.3)
         x("click", "1")
@@ -196,6 +201,17 @@ def live():
     click(260, 84)
     picture("3-folder")
     click(int(g["WIDTH"]) - 50, int(g["HEIGHT"]) - 24)
+    if older:
+        ok(bool(until(lambda: ev(page(), "!document.querySelector('#arrow').hidden"), 25)), "an older version runs: the page asks for one more click: " + str(ev(page(), "document.querySelector('h1').textContent")))
+        ok(ev(page(), "document.body.dataset.is") != "on" and "is on" not in t.out and "round arrow" in t.out, "  and neither the page nor the terminal says it is on")
+        for f in new:
+            open(folder + "/" + f, "wb").write(new[f])
+        op.open("http://127.0.0.1:%d/json/activate/%s" % (PORT, page()["id"]))
+        time.sleep(1.5)
+        picture("3-arrow")
+        op.open("http://127.0.0.1:%d/json/activate/%s" % (PORT, e["id"]))
+        time.sleep(1.5)
+        press("#dev-reload-button", "document.querySelector('extensions-manager').shadowRoot.querySelector('extensions-item-list').shadowRoot.querySelector('extensions-item').shadowRoot")
     ok(bool(until(lambda: ev(page(), "document.body.dataset.is") == "on", 25)), "the page turns to: it works")
     ok(ev(page(), "document.title").startswith("\u266a "), "  and the name of its tab too, for who still looks at the other one: " + ev(page(), "document.title"))
     rows = ev(page(), "[...document.querySelectorAll('#proof tr')].slice(1).map(r => [...r.children].map(c => c.textContent).join(' | ')).join('; ')")
@@ -204,6 +220,8 @@ def live():
     time.sleep(1.5)
     picture("4-works")
     ok("Data Poisoner is on" in t.out or "est actif" in t.out, "the terminal says so too")
+    if older:
+        before()
     old = pid()
     os.kill(old, signal.SIGTERM)
     print("     (the browser is closed)")

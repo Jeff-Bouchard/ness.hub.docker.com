@@ -15,7 +15,7 @@ try() {   # prints what is said, then "rc N"
     owner() { [ "${WHO-77}" = "" ] || case "$w" in tab|gone|blink) ;; other) echo 88 ;; *) echo "${WHO-77}" ;; esac; }
     alive() { case "$w" in gone|blink) return 1 ;; tab88) [ "$1" = 88 ] ;; esac; }
     sleep() { clock=$((clock + 1)); n=$((n + 1)); w="${STEPS[$((n - 1))]:-$LAST}"
-      case "$w" in on|off) echo "$clock $w" > "$T/state"; echo 1 > "$T/here" ;; other) echo "$clock on" > "$T/state"; echo 1 > "$T/here" ;; blink) echo "$clock on" > "$T/state"; echo 0 > "$T/here" ;; quiet) echo 1 > "$T/here" ;; *) echo 0 > "$T/here" ;; esac; }
+      case "$w" in on|off|old) echo "$clock $w" > "$T/state"; echo 1 > "$T/here" ;; other) echo "$clock on" > "$T/state"; echo 1 > "$T/here" ;; blink) echo "$clock on" > "$T/state"; echo 0 > "$T/here" ;; quiet) echo 1 > "$T/here" ;; *) echo 0 > "$T/here" ;; esac; }
     STEPS=("$@"); LAST="${STEPS[$((${#STEPS[@]} - 1))]}"
     follow; echo "rc $?" ) 2>&1
 }
@@ -38,4 +38,6 @@ o="$(try "on gone on $(many 9 on) $(many 9 gone) on")"; [ "$(grep -c OPENS <<< "
 o="$(try "off off blink $(many 9 gone) on")"; grep -q "OPENS http://127.0.0.1:4711/again" <<< "$o" && grep -q "Still on after" <<< "$o" && grep -q "rc 0" <<< "$o"
 ok $? "the browser is closed in the very second in which it says on: it still knows which one it was"
 o="$(try "off off blink other other $(many 40 tab88) on")"; ! grep -q "Still on after\|Done" <<< "$o" && grep -q "still runs" <<< "$o"; ok $? "  and one that was started anew is another one: it is not taken for closed"
+o="$(try "old old old on $(many 9 gone) on")"; [ "$(grep -c "round arrow" <<< "$o")" = 1 ] && grep -q "Still on after" <<< "$o"; ok $? "an older version still runs: it asks for the arrow, once, and goes on after it"
+o="$(try "old")"; ! grep -q "is on" <<< "$o" && grep -q "rc 2" <<< "$o"; ok $? "  and without the arrow it claims nothing"
 rm -rf "${W:?}"; exit $bad
