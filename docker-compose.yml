@@ -46,8 +46,9 @@ services:
     # weave derives node_id from the first non-loopback MAC. Pin it if the
     # node identity must survive container re-creation:
     # mac_address: "02:42:ac:11:00:42"
-    sysctls:
+    sysctls:                        # the last one: no outgoing connection in here takes a port that a part of NESS needs
       - "${LBRTYNET_SYSCTL:-net.ipv4.conf.all.accept_redirects=0}"   # lib/ports.sh: IPv6 for Yggdrasil, where this machine has it
+      - net.ipv4.ip_local_reserved_ports=42424,46600-46699
     stop_grace_period: 15s          # weave joins a 10 s heartbeat thread on SIGTERM
     volumes:
       - lbrtynet-conf:/etc/lbrtynet

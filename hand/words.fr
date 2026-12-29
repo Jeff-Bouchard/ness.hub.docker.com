@@ -20,6 +20,7 @@ fix.kernel=Un réglage de démarrage, pour que le hasard ne dépende pas du fabr
 fix.swap=Plus de place sur le disque pour la mémoire
 fix.command=Le mot ness, qui ouvre votre NESS ici
 fix.boot=NESS redémarre tout seul après une panne de courant
+fix.ports=Aucun autre programme ne peut gêner NESS au démarrage
 ask.no=D'accord. Rien n'a été changé.
 page=Une page avec un piano s'ouvre dans votre navigateur. Regardez-le s'allumer.
 page.again=Page fermée ? Elle est ici :

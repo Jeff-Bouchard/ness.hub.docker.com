@@ -54,8 +54,9 @@ services:
       - "26661:26661"           # Emercoin: other Emercoin nodes
     environment:
       LBRTY_PEER_MANIFEST_URL: ""
-    sysctls:
+    sysctls:                        # the last one: no outgoing connection in here takes a port that a part of NESS needs
       - net.ipv4.conf.all.accept_redirects=0
+      - net.ipv4.ip_local_reserved_ports=42424,46600-46699
     stop_grace_period: 15s
     volumes:
       - ${APP_DATA_DIR}/data/lbrtynet-conf:/etc/lbrtynet

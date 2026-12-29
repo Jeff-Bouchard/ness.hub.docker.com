@@ -56,7 +56,8 @@ def follow(a, b):
 
 def case(kind):
     """early: nothing was on the disk yet | late: something was, the last names were not | write: Emercoin was told to write"""
-    base = 47000 + 40 * ["early", "late", "write"].index(kind) + 4 * random.randrange(8)
+    # below 32768: above, any outgoing connection may sit on the port while box B is off (hand/tests/ports.sh)
+    base = 27000 + 40 * ["early", "late", "write"].index(kind) + 4 * random.randrange(8)
     a, b = Box("names-%s-a" % kind, base, 3600), Box("names-%s-b" % kind, base + 2, 1 if kind == "write" else 3600)
     to, bad = a("getnewaddress"), []
     a("generatetoaddress", 40, to)

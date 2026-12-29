@@ -210,6 +210,16 @@ ness_port_holder() {
   return 1
 }
 
+# Can a server open this port? ness_port_holder names those who listen; an outgoing connection of any program can sit
+# on a port as well, and for a minute after its end. Asked on Linux, where the 466xx lie among the ports for such connections.
+ness_port_usable() {
+  [ "$(uname -s)" = Linux ] || return 0
+  "${NESS_PY:-python3}" -c 'import errno, socket, sys
+s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+try: s.bind(("0.0.0.0", int(sys.argv[1])))
+except OSError as e: sys.exit(3 if e.errno == errno.EADDRINUSE else 0)' "$1" 2>/dev/null; [ $? != 3 ]
+}
+
 # ── is a floor component installed natively? (one definition for deploy, doctor, menu, status) ──
 # LBRTYnet: Rat's make install puts weave in /usr/local/bin and the peerd blade in /opt/lbrty/blades.
 # Never "command -v weave": /usr/bin/weave is TeX's WEB tool (texlive-binaries), not LBRTYnet.

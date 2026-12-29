@@ -2,7 +2,7 @@ manifestVersion: 2.1.1
 id: privateness-hub
 category: networking
 name: NESS
-version: "1.0.1"
+version: "1.0.2"
 tagline: Your own private network, names, keys and node
 description: >-
   NESS is a complete private network that runs on your own machine and asks nobody for permission.
@@ -44,6 +44,7 @@ gallery:
 dependencies: []
 releaseNotes: >-
   After a power cut your Emercoin node makes its list of names anew, and it keeps the chain it has read.
+  No other connection can take a port that a part of NESS needs.
 backupIgnore:
   - data/emercoin/blocks
   - data/emercoin/chainstate

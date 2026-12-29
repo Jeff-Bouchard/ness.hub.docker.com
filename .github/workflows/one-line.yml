@@ -96,6 +96,8 @@ jobs:
       - if: always()
         run: bash hand/tests/numbers.sh
       - if: always()
+        run: bash hand/tests/ports.sh
+      - if: always()
         run: python3 hand/tests/names.py
 
   windows-parts:

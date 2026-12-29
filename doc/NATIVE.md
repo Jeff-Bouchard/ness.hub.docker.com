@@ -42,3 +42,4 @@ If another program holds the suite's port, `start` names it instead of claiming 
 
 **Headless box.** Type `ness`: it opens the console on your phone (Skywire) or your own computer (SSH), encrypted. The
 suite itself stays on 127.0.0.1. After a power cut `ness-start.service` starts everything again, layer by layer.
+`ness-ports.service` keeps the ports 42424 and 46600 to 46699 out of other programs' outgoing connections.

@@ -86,6 +86,13 @@ doctor_scan() {
     fi
   fi
 
+  # NESS's ports lie among those Linux gives to outgoing connections: without a word of ours one of them can be taken at a start
+  if [ -e "$_D_KEPT" ] && ! grep -qE '^[^ ]+ /proc/sys [^ ]+ ro' /proc/mounts; then      # in some containers nobody may set it
+    if _d_ports_kept < "$_D_KEPT" && { [ ! -d /run/systemd/system ] || _d_ports_unit | cmp -s - "$_D_PORTS"; }; then _d_ok "NESS's ports are kept free"
+    else _d_bad "an outgoing connection of any program could take one of NESS's ports"
+      _d_add "keep the ports 42424 and 46600-46699 out of outgoing connections, at every start of this machine (${_D_PORTS##*/}; what others keep free stays so)" _dfix_ports; fi
+  fi
+
   # 5. the mandatory floor around Emercoin: Yggdrasil, Skywire, LBRTYnet (native)
   if [ "$(uname -s)" = Linux ] && [ "$MODE" != --docker ]; then
     if command -v yggdrasil >/dev/null 2>&1; then
@@ -283,6 +290,26 @@ ness_earn_apply() {
   fi
   ness_sudo rm -f /opt/skywire/ness-earn.todo
   _d_ok "Skywire: $([ "$want" = no ] && echo "not earning, private rules" || echo "earning, as its owner chose")"
+}
+
+# Linux gives outgoing connections the ports 32768 to 60999, so any program could sit on one of NESS's when NESS starts, and
+# Docker does not try again. Ports in the kernel's list below are never given out like that; who asks for one by number gets it.
+# Added to what is in the list already, before there is a network.
+_D_KEPT=/proc/sys/net/ipv4/ip_local_reserved_ports _D_PORTS=/etc/systemd/system/ness-ports.service
+_D_KEEP="o=\"\$(cat $_D_KEPT)\"; echo \"\${o:+\$o,}42424,46600-46699\" > $_D_KEPT"
+_d_ports_kept() { tr ',' '\n' | awk -F- '{ b = NF > 1 ? $2 : $1; if ($1 <= 42424 && b >= 42424) x = 1; if ($1 <= 46600 && b >= 46699) y = 1 } END { exit !(x && y) }'; }
+_d_ports_unit() {
+  printf '%s\n' '# written by the NESS hub' '[Unit]' "Description=NESS's ports stay out of outgoing connections" 'DefaultDependencies=no' "ConditionPathIsReadWrite=/proc/sys/net/" \
+    'After=systemd-sysctl.service' 'Before=network-pre.target docker.service ness-start.service shutdown.target' 'Wants=network-pre.target' 'Conflicts=shutdown.target' \
+    '[Service]' 'Type=oneshot' 'RemainAfterExit=yes' "ExecStart=/bin/sh -c '${_D_KEEP//\$/\$\$}'" '[Install]' 'WantedBy=multi-user.target'
+}
+_dfix_ports() {
+  if [ "${NESS_IMAGE_BUILD:-0}" = 1 ] || [ -d /run/systemd/system ]; then
+    _d_ports_unit | ness_sudo tee "$_D_PORTS" >/dev/null && ness_sudo systemctl enable ness-ports >/dev/null 2>&1 || return 1
+    [ "${NESS_IMAGE_BUILD:-0}" != 1 ] || return 0
+    ness_sudo systemctl daemon-reload || return 1
+  fi
+  ness_sudo sh -c "$_D_KEEP" && _d_ports_kept < "$_D_KEPT"
 }
 
 # A machine without a screen: the word "ness" opens its screen, and after a power cut everything starts again

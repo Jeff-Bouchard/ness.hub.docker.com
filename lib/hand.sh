@@ -67,7 +67,7 @@ hand_plain() {   # what the machine check wants to do, in plain words; what has 
     *"NESS link"*) k=link ;;                    *"NESS node"*|*ness-node*) k=node ;;
     *LBRTYnet*) k=radio ;;                      kernel:*) k=kernel ;;
     "the command ness"*) k=command ;;           "start NESS again"*) k=boot ;;
-    *swap*) k=swap ;;
+    "keep the ports"*) k=ports ;;               *swap*) k=swap ;;
   esac
   [ -n "$k" ] && hand_word "fix.$k" || printf '%s\n' "$1"
 }

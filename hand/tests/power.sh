@@ -20,9 +20,9 @@ if [ "$C" = --quick ]; then
 FROM debian:trixie
 RUN apt-get update -q && apt-get install -y -q --no-install-recommends systemd systemd-sysv dbus python3 procps sudo curl git
 RUN useradd -m -s /bin/bash -G sudo ann && echo "ann ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/ann && chmod 440 /etc/sudoers.d/ann
-CMD ["/sbin/init"]
+CMD ["/sbin/init", "--log-target=console"]
 D
-  docker run -d --name "$C" --privileged --cgroupns=host -v /sys/fs/cgroup:/sys/fs/cgroup:rw --tmpfs /run -v "$HUB:/hub:ro" "$C" >/dev/null; sleep 4
+  docker run -d -t --name "$C" --privileged --cgroupns=host -v /sys/fs/cgroup:/sys/fs/cgroup:rw --tmpfs /run -v "$HUB:/hub:ro" "$C" >/dev/null; sleep 4
   as_ann bash -s "$was" <<'S' || { echo "could not prepare"; exit 1; }
 mkdir "a hub" && cd "a hub" && (cd /hub && tar -c --exclude=.git --exclude='.env*' --exclude=film --exclude=voice .) | tar -x
 sed -i 's/60 : 600/2 : 2/' ness-native.sh; sed -i 's/RestartSec=60/RestartSec=2/' lib/doctor.sh; echo "$1" > ~/was
@@ -41,7 +41,7 @@ P
 python3 "$HOME/s.py" </dev/null >/dev/null 2>&1 & sleep 1
 A
 HUB="$PWD" MODE=auto; . lib/ports.sh; . lib/repair.sh; . lib/hand.sh; . lib/doctor.sh
-ness_ports_load "$HUB" >/dev/null && ness_headless && _dfix_cmd && _dfix_boot && mkdir -p ~/.ness/run ~/.ness/hand && echo 1 > ~/.ness/run/suite.pid && echo "1 46601" > ness-suite/ness-suite.pid
+ness_ports_load "$HUB" >/dev/null && ness_headless && _dfix_cmd && _dfix_boot && echo net.ipv4.ip_local_reserved_ports=48270-48279 | sudo tee /etc/sysctl.d/90-other.conf >/dev/null && _dfix_ports && mkdir -p ~/.ness/run ~/.ness/hand && echo 1 > ~/.ness/run/suite.pid && echo "1 46601" > ness-suite/ness-suite.pid
 [ "$1" != installing ] || { mkdir .ness-deploy.lock && echo 1 > .ness-deploy.lock/pid; }
 S
 fi
@@ -52,6 +52,10 @@ echo "ness-start: ${s:-no answer} after $((i * 5)) s, ${again:-?} times started 
 [ "$s" = active ] || bad "NESS did not start again"
 as_ann python3 - --screen < "$HUB/hand/tests/real_run.py" || bad "the screen does not say that NESS runs"
 [ "$(docker exec "$C" systemctl show ness-start -p User --value)" = ann ] || bad "it should run as the person"
+kept="$(docker exec "$C" cat /proc/sys/net/ipv4/ip_local_reserved_ports)"; echo "kept free of outgoing connections: $kept"
+case ",$kept," in *,42424,*46600-46699,*) ;; *) bad "NESS's ports are not kept free" ;; esac
+[ "${1:-}" != --quick ] || case "$kept" in *48270-48279) ;; *) bad "what another program keeps free was lost" ;; esac
+loop="$([ "${1:-}" != --quick ] || docker logs "$C" 2>&1 | grep -i 'ordering cycle' | head -3)"; [ -z "$loop" ] || bad "the order of the start contradicts itself: $loop"
 if [ "${1:-}" != --quick ]; then      # the chain it had read is still there, and its list of names was made anew
   docker exec "$C" journalctl -u ness-start --no-pager -o cat | grep -E 'emercoind (started|is up)|list of names' | head -3
   docker exec "$C" grep -hE 'Scanning blockchain for names|init message: Loading wallet' /home/ann/.emercoin/debug.log | tail -2

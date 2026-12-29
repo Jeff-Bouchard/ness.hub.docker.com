@@ -7,6 +7,9 @@
 - After a restart, a process number NESS wrote down before counts only if NESS's own program still has it. Other programs are left alone.
 - Emercoin after a power cut (`emercoin-core/keep.sh`): it makes its list of names anew from its own blocks, and it writes the chain to
   the disk every ten minutes while it reads it, then every hour. Docker gives it two minutes to stop. `hand/tests/names.py` compares two nodes.
+- NESS's ports (42424, 46600 to 46699) stay out of outgoing connections, on the machine (`ness-ports.service`) and inside the containers,
+  so that none of them is taken when NESS starts. What others keep free stays so. If a connection sits on one already, NESS waits for its
+  end, or takes another port. `hand/tests/ports.sh`.
 - On Windows with only `py`, NESS uses the Python behind it.
 - `ness`: one word, one screen. It shows whether NESS runs and what the computer earns, and opens NESS on your phone (Skywire) or
   your own computer (SSH), encrypted.

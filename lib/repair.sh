@@ -156,6 +156,7 @@ ness_port_next_free() {
   for p in $(seq 46600 46699); do
     [[ "$used" == *" $p "* ]] && continue
     ness_port_holder "$p" >/dev/null 2>&1 && continue
+    ness_port_usable "$p" || continue
     echo "$p"; return 0
   done
   return 1
@@ -172,7 +173,12 @@ _ness_protected_unit() {
 # ness_port_resolve VAR PORT [RUNTIME]  — returns 0 when PORT (or its replacement) is usable.
 ness_port_resolve() {
   local var="$1" p="$2" rt="${3:-}" hub="${HUB:-.}" proj owners line pid comm unit scope cmd acted=0 c name cproj
-  ness_port_holder "$p" >/dev/null 2>&1 || return 0
+  if ! ness_port_holder "$p" >/dev/null 2>&1; then     # nobody listens there, but a connection may sit on it (lib/ports.sh)
+    ness_port_usable "$p" && return 0
+    _r_say "port $p: a connection of another program uses it, waiting for its end"
+    for ((c = 0; c < ${NESS_PORT_WAIT:-70}; c += 2)); do sleep 2; ness_port_usable "$p" && return 0; done
+    rt="" acted=2                                       # it stays: nobody is stopped for it, the hub moves (3.)
+  fi
   proj="$(ness_project "$hub")"
 
   # 1. a container publishes it: ours is fine; another project's is stopped
