@@ -109,6 +109,12 @@ if os.name != "nt":
 is_open()
 for q in ALL:
     ok(door(q) == YES, f"open, all well: {q} is yes")
+if bad:         # the guest never says why, so the test does: every step of the door, and the guest with its reason
+    loud = hub + "/home/loud.sh"
+    text = open(hub + "/home/door.sh").read().replace('< "$T/guest.py" 2>/dev/null', "< <(sed 's/^        pass$/        import traceback; traceback.print_exc()/' \"$T/guest.py\")")
+    open(loud, "w", newline="\n").write(text)
+    r = subprocess.run([BASH, "-x", loud, "files"], capture_output=True, text=True, stdin=subprocess.DEVNULL, env={**os.environ, "HOME": me})
+    print("\n".join("why  " + l[:300] for l in (r.stdout + r.stderr).splitlines()[-45:])); os.remove(loud)
 ok("open" in door()[0].splitlines()[-1], "without a question it shows the list and says that it is open")
 for words in (("wallet",), ("",), ("emercoin|",), ("Emercoin",), (".*",), ("../home/questions",), ("--help",), ("emercoin", "ness"), ("ness; echo yes",)):
     ok(door(*words) == NO, f"not on the list, {words}: no")
