@@ -1,5 +1,10 @@
 # Container and Configuration Changes
 
+## 2026-12-30 — a home for the models that work here
+
+- `home/`: a notebook for the next session, and a guest that answers four questions about this computer with yes or no. It has no key and no
+  wallet, writes nothing and runs only while it is asked. Only a person at a terminal opens its door; a changed file shuts it.
+
 ## 2026-12-29 — the Data Poisoner page answers at once
 
 - `poisoner.sh`: the page is there at once and stays reachable while other connections are open. It also notices being on when its tab is in the

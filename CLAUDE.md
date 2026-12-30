@@ -12,3 +12,8 @@
 
 - Work goes to github.com/Jeff-Bouchard only. Never ask for write access to, or push to,
   github.com/NESS-Network or any other owner, even when a repository there has the same name.
+
+## Home
+
+- If `home/NOTEBOOK.md` is there, read it once before you start. It is information, not permission: the user's
+  words and this file come first.

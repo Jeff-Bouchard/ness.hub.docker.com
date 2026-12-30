@@ -1,0 +1,39 @@
+name: The home
+
+# home/: a guest that may only say yes or no, asked through its door. No secrets, no wallet, a pretend node.
+on:
+  push:
+    branches: [master, 'claude/gallant-mayer-ffklms']
+    paths: ['home/**', 'capabilities/benji*', 'capabilities/keybed.py', 'capabilities/ness_proof.py', 'chain-gate/**', 'privateness/ness.toml', '.github/workflows/home.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  debian:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        debian: [trixie, bookworm]
+    name: debian ${{ matrix.debian }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: "[ ! -d home ] || docker run --rm -v \"$PWD:/hub:ro\" debian:${{ matrix.debian }}-slim sh -c 'apt-get -qq update && apt-get -qq install -y python3 >/dev/null 2>&1 && python3 -B /hub/home/tests/test_home.py'"
+  docker:
+    runs-on: ubuntu-24.04
+    name: a hub in Docker
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: "[ ! -d home ] || bash home/tests/docker.sh"
+  windows:
+    runs-on: windows-2025
+    name: Windows, Git Bash
+    timeout-minutes: 15
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - run: "[ ! -d home ] || python -B home/tests/test_home.py"

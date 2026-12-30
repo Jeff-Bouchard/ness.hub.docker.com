@@ -1,0 +1,4 @@
+emercoin|Is the Emercoin node here on the main chain, up to date and connected?
+record|Is dpo:PrivateNESS.Network held by its pinned address and not run out?
+ness|Is the NESS node here on the NESS chain, connected, with 5 % burn and 6 decimals?
+files|Do the files that keep a model away from keys match their fingerprints?
