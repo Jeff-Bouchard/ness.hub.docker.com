@@ -27,7 +27,7 @@ ID="$(docker run -d --name lbrtynet --entrypoint python nessnetwork/chain-gate -
 door() { HOME="$W/me" bash "$W/hub/home/door.sh" "$@" < /dev/null; }
 ok "$(door ness)" no "shut: no"
 door | grep -q "The door is shut" && ok 1 1 "the list says that it is shut"
-(cd "$W/hub/home" && for f in guest.py questions prints; do sha256sum < "$f"; done | sha256sum | cut -c1-64) > "$W/me/.ness/home.pin"
+(cd "$W/hub/home" && for f in guest.py questions prints; do sha256sum < "$f" | cut -c1-64; done | sha256sum | cut -c1-64) > "$W/me/.ness/home.pin"
 for i in $(seq 1 20); do docker exec "$ID" python -c 'import socket; socket.create_connection(("127.0.0.1", 46660), 1)' 2>/dev/null && break; sleep .5; done
 for q in emercoin record ness; do ok "$(door $q)" yes "open, asked inside the hub's network: $q is yes"; done
 docker stop -t 1 "$ID" >/dev/null; ok "$(door ness)" no "the hub is stopped: no"

@@ -19,7 +19,7 @@ no() { echo no; exit 1; }
 T="$(mktemp -d)" || no
 trap 'rm -rf "${T:?}"' EXIT
 for f in $PARTS; do cp "$HOME_DIR/$f" "$T/$f" 2>/dev/null || no; done
-print() { (cd "$T" && for f in $PARTS; do sha256sum < "$f"; done | sha256sum | cut -c1-64); }
+print() { (cd "$T" && for f in $PARTS; do sha256sum < "$f" | cut -c1-64; done | sha256sum | cut -c1-64); }
 NOW="$(print)"; [ ${#NOW} = 64 ] || no
 is_open() { [ -f "$PIN" ] && [ "$(cat "$PIN" 2>/dev/null)" = "$NOW" ]; }
 list() { while IFS='|' read -r name text; do printf '  %-9s %s\n' "$name" "$text"; done < "$T/questions"; }

@@ -72,7 +72,7 @@ def fresh():
 
 def fingerprint():
     one = lambda b: hashlib.sha256(b).hexdigest()
-    return one("".join(one(open(f"{hub}/home/{f}", "rb").read()) + "  -\n" for f in ("guest.py", "questions", "prints")).encode())
+    return one("".join(one(open(f"{hub}/home/{f}", "rb").read()) + "\n" for f in ("guest.py", "questions", "prints")).encode())
 
 
 def is_open():
@@ -115,7 +115,7 @@ if bad:         # the guest never says why, so the test does: every step of the 
     open(loud, "w", newline="\n").write(text)
     r = subprocess.run([BASH, "-x", loud, "files"], capture_output=True, text=True, stdin=subprocess.DEVNULL, env={**os.environ, "HOME": me})
     print("\n".join("why  " + l[:300] for l in (r.stdout + r.stderr).splitlines()[-45:])); os.remove(loud)
-ok("open" in door()[0].splitlines()[-1], "without a question it shows the list and says that it is open")
+ok("The door is open" in door()[0], "without a question it shows the list and says that it is open")
 for words in (("wallet",), ("",), ("emercoin|",), ("Emercoin",), (".*",), ("../home/questions",), ("--help",), ("emercoin", "ness"), ("ness; echo yes",)):
     ok(door(*words) == NO, f"not on the list, {words}: no")
 for f in ("guest.py", "questions", "prints"):
